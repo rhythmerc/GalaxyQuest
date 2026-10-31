@@ -953,6 +953,10 @@ vr::Setting sSettings[] = {
     {"vignette", 0.0f, 1.0f, 0.0f, NUMBER(sVignetteStrength)},
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
     {"turn_with_camera", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.turnWithCamera)},
+    {"horizon_lock", 0.0f, 90.0f, 0.0f, [] { return sRigParams.horizonLock * 57.29578f; }, [](float x) { sRigParams.horizonLock = x / 57.29578f; }},
+    {"relevel_blink", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.relevelBlink)},
+    {"relevel_speed", 5.0f, 180.0f, 0.0f, [] { return sRigParams.relevelRate * 57.29578f; }, [](float x) { sRigParams.relevelRate = x / 57.29578f; }},
+    {"small_planet_view", 0.0f, 1.0f, 0.0f, NUMBER(sRigParams.smallPlanetView)},
     {"diorama_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sDioramaTilt)},
     {"skip_hold", 0.0f, 10.0f, 0.0f, [] { return sSkipHold; },
      [](float x) {
@@ -1567,6 +1571,45 @@ void init() {
 // refreshes), for port_perf_render.
 static int64_t sRenderNs = 0, sUploadNs = 0;
 
+// The diorama's event log (always on): each reset of the world (a jump
+// behind a blink) with its cause, and every 10 s of diorama how much its
+// horizon tilted on its own (the world's up turning between resets)
+// against how much Mario's gravity turned.
+struct HorizonStats {
+    float time = 0.0f, tilt = 0.0f, tiltMax = 0.0f, tiltBusy = 0.0f, gravity = 0.0f;
+    int resets = 0;
+} sHorizon;
+
+void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
+    if (sRig.snapped) {
+        sHorizon.resets++;
+        if (wasValid) {
+            const gpu::CameraInfo& cam = gpu::renderer().camera();
+            if (!strcmp(sRig.snapCause, "moved")) {
+                port_log("vr event: diorama reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
+                         (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
+            } else {
+                port_log("vr event: diorama reset (%s %.0f deg)", sRig.snapCause, sRig.snapAmount * 57.29578f);
+            }
+        }
+        return;
+    }
+    if (dt <= 0.0f) return;
+    float step = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(prevUp, sRig.up))));
+    float rate = step / dt;
+    sHorizon.time += dt;
+    sHorizon.tilt += step;
+    sHorizon.tiltMax = fmaxf(sHorizon.tiltMax, rate);
+    if (rate > 2.0f / 57.29578f) sHorizon.tiltBusy += dt;  // over 2 deg/s
+    sHorizon.gravity += sRig.gravityRate * dt;
+    if (sHorizon.time >= 10.0f) {
+        port_log("vr event: horizon tilted %.0f deg in %.0f s (%.1f deg/s avg, %.0f max; tilting %.0f%% of the time), Mario's gravity %.0f deg; %d resets",
+                 sHorizon.tilt * 57.29578f, sHorizon.time, sHorizon.tilt * 57.29578f / sHorizon.time, sHorizon.tiltMax * 57.29578f,
+                 100.0f * sHorizon.tiltBusy / sHorizon.time, sHorizon.gravity * 57.29578f, sHorizon.resets);
+        sHorizon = HorizonStats();
+    }
+}
+
 void beginFrame(const FrameInfo& frame) {
     decideMultiview();
     int64_t frameStartNs = port_host_time_ns();
@@ -1610,7 +1653,9 @@ void beginFrame(const FrameInfo& frame) {
     if (sVrMode) {
         bool wasValid = sRig.valid;
         xm::Vec3 prevPivot = sRig.pivot;
+        xm::Vec3 prevUp = sRig.up;
         sStageFromView = updateRig(sRig, sRigParams, r.camera(), dt);
+        logRig(wasValid, prevUp, dt);
         static const bool sRigLog = getenv("PETARI_RIGLOG") != nullptr;
         if (sRigLog && wasValid && (sRig.snapped || sRig.turnRate > 1.0f)) {
             const float* w = r.camera().watch;
@@ -2110,12 +2155,12 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         // watched point (Mario) and project it with the game camera, so the
         // game's pointer ray passes through what the player aims at.
         xm::Vec3 d = xm::normalize(dir);
-        float t = xm::dot(sRigParams.anchor - origin, d);
+        float t = xm::dot(sRig.anchor - origin, d);
         if (t < 0.05f) t = 0.05f;
         // The laser runs on to where the game found the first surface in its
         // way, or to where star bits aim in open space.
         bool reachKnown = port_host_time_ns() - sReachAt.load() < 250000000;
-        sAimLength = reachKnown ? fmaxf(0.05f, sReachWorld.load() * sRigParams.scale) : t;
+        sAimLength = reachKnown ? fmaxf(0.05f, sReachWorld.load() * sRig.scale) : t;
         xm::Vec3 w = stageToWorld(sRig, sRigParams, origin + d * t);
         const float* v = cam.view;
         float vx = v[0] * w.x + v[1] * w.y + v[2] * w.z + v[3];

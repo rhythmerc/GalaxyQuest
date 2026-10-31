@@ -40,6 +40,10 @@
 #endif
 #include "Game/System/StarPointerOnOffController.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
+#ifdef TARGET_PC
+#include "Game/Demo/DemoDirector.hpp"
+#include "Game/Demo/DemoFunction.hpp"
+#endif
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/DemoUtil.hpp"
 #include "Game/Util/DrawUtil.hpp"
@@ -570,6 +574,81 @@ void GameScene::drawMirror() const {
 
 #ifdef TARGET_PC
 namespace {
+    // A game name (Shift-JIS) for the log: other bytes escaped.
+    void escapeName(const char* name, char* out, size_t size) {
+        if (name == nullptr) {
+            snprintf(out, size, "-");
+            return;
+        }
+        char* o = out;
+        for (const u8* p = (const u8*)name; *p && o < out + size - 5; p++) {
+            if (*p >= 0x20 && *p < 0x7F) {
+                *o++ = (char)*p;
+            } else {
+                o += snprintf(o, 5, "\\x%02x", *p);
+            }
+        }
+        *o = 0;
+    }
+
+    // The diorama's event log (always on, a line per change, for working
+    // through the game's events): the presentation and why it is flat, and
+    // the game camera in use.
+    void logVrEvents(u32 flags, s32 pointerMode) {
+        static u32 sLoggedFlat = ~0u;
+        u32 flat = flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_FLAT_DEMO | PORT_GX_CAMERA_FLAT_TRANSIT | PORT_GX_CAMERA_FLAT_ARRIVING |
+                            PORT_GX_CAMERA_FLAT_FIRST_PERSON | PORT_GX_CAMERA_FLAT_DOME | PORT_GX_CAMERA_FLAT_FILE_SELECT | PORT_GX_CAMERA_POINTER_UI);
+        const DemoDirector* demo = DemoFunction::getDemoDirector();
+        static const char* sLoggedDemo = nullptr;
+        const char* demoName = demo != nullptr ? demo->getCurrentDemoName() : nullptr;
+        if (flat != sLoggedFlat || demoName != sLoggedDemo) {
+            sLoggedFlat = flat;
+            sLoggedDemo = demoName;
+            char why[160] = "";
+            if (flags & PORT_GX_CAMERA_FLAT_DEMO) {
+                char name[64], by[64];
+                escapeName(demoName, name, sizeof(name));
+                escapeName(demo != nullptr && demo->_2C != nullptr ? demo->_2C->mName : nullptr, by, sizeof(by));
+                snprintf(why + strlen(why), sizeof(why) - strlen(why), " demo \"%s\" (by %s)", name, by);
+            }
+            if (flags & PORT_GX_CAMERA_FLAT_TRANSIT) strcat(why, " transit");
+            if (flags & PORT_GX_CAMERA_FLAT_ARRIVING) strcat(why, " arriving");
+            if (flags & PORT_GX_CAMERA_FLAT_FIRST_PERSON) strcat(why, " first-person");
+            if (flags & PORT_GX_CAMERA_FLAT_DOME) strcat(why, " dome");
+            if (flags & PORT_GX_CAMERA_FLAT_FILE_SELECT) strcat(why, " file-select");
+            char stage[64];
+            escapeName(MR::getCurrentStageName(), stage, sizeof(stage));
+            port_log("vr event: %s%s%s, pointer %s (mode %d), stage %s", (flags & PORT_GX_CAMERA_DIORAMA) ? "diorama" : "flat screen",
+                     why[0] ? ":" : "", why, (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world", (int)pointerMode, stage);
+        }
+        // The game camera, when it changes.
+        CameraDirector* director = MR::getCameraDirector();
+        CameraMan* man = director->getCurrentCameraMan();
+        const char* kind = "other";
+        const CameraParamChunk* chunk = nullptr;
+        if (man == director->mCameraManGame) {
+            kind = "game";
+            chunk = director->mCameraManGame->mChunk;
+        } else if (man == director->mCameraManEvent) {
+            kind = "event";
+            chunk = director->mCameraManEvent->mChunk;
+        } else if (man == director->mCameraManPause) {
+            kind = "pause";
+        } else if (man == director->mCameraManSubjective) {
+            kind = "subjective";
+        }
+        static const CameraMan* sLoggedMan = nullptr;
+        static const CameraParamChunk* sLoggedChunk = nullptr;
+        if (man != sLoggedMan || chunk != sLoggedChunk) {
+            sLoggedMan = man;
+            sLoggedChunk = chunk;
+            char id[96];
+            escapeName(chunk != nullptr && chunk->mParamChunkID != nullptr ? chunk->mParamChunkID->mName : nullptr, id, sizeof(id));
+            const char* type = chunk != nullptr ? director->mHolder->getNameStrOf(chunk->mCameraTypeIndex) : "-";
+            port_log("vr event: camera %s %s %s", kind, type, id);
+        }
+    }
+
     // Debug (PETARI_CAMLOG=1): which game camera is active, where it watches
     // and where the VR eye is, relative to the player and his gravity, twice
     // a second and whenever the camera changes.  "blocked" means the map lies
@@ -699,6 +778,13 @@ void GameScene::draw3D() const {
         bool arriving = isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera)) || isNerve(GET_NERVE(GameScene, GameSceneScenarioStarter));
         if (!MR::isStageFileSelect() && !MR::isDemoActive() && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
+        } else {
+            if (MR::isDemoActive()) flags |= PORT_GX_CAMERA_FLAT_DEMO;
+            if (transit) flags |= PORT_GX_CAMERA_FLAT_TRANSIT;
+            if (arriving) flags |= PORT_GX_CAMERA_FLAT_ARRIVING;
+            if (MR::isFirstPersonCamera()) flags |= PORT_GX_CAMERA_FLAT_FIRST_PERSON;
+            if (domeSelect) flags |= PORT_GX_CAMERA_FLAT_DOME;
+            if (MR::isStageFileSelect()) flags |= PORT_GX_CAMERA_FLAT_FILE_SELECT;
         }
         if (pointerMode <= StarPointerMode_PictureBook || domeSelect) {
             flags |= PORT_GX_CAMERA_POINTER_UI;
@@ -757,14 +843,8 @@ void GameScene::draw3D() const {
         memcpy(&cam[25], &flags, 4);
         cam[26] = MR::getAspect();
         port_gx_camera(cam);
-        // The presentation hints as they change, for the log.
-        static s32 sLoggedHints = -1;
-        s32 hints = (flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_POINTER_UI)) | (MR::isDemoActive() ? 0x10000 : 0);
-        if (hints != sLoggedHints) {
-            sLoggedHints = hints;
-            port_log("vr hints: %s, pointer %s (mode %d)%s", (flags & PORT_GX_CAMERA_DIORAMA) ? "diorama" : "flat screen",
-                     (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world", (int)pointerMode, MR::isDemoActive() ? ", cutscene" : "");
-        }
+        // The presentation and the game camera as they change, for the log.
+        logVrEvents(flags, pointerMode);
     }
 #endif
     MR::loadProjectionMtx();

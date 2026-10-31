@@ -177,11 +177,19 @@ const Item kDioramaItems[] = {
     {"diorama_height", "Height", "Mario below your eyes", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
     {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintDioramaTilt, nullptr, tiltText},
     {"diorama_scale", "World size", "1.0 is the usual size", kStepper, 0.5f, 3.0f, 0.1f, "%.1f"},
+    {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
+};
+// How the diorama moves with Mario (and what softens it).
+const Item kComfortItems[] = {
     {"follow_smoothing", "Follow smoothing", "How gently the world follows Mario", kStepper, 0.0f, 0.5f, 0.02f, "%.2f s"},
     {"turn_smoothing", "Turn smoothing", "How gently it turns with gravity", kStepper, 0.0f, 1.5f, 0.05f, "%.2f s"},
     {"vignette", "Turn vignette", "Darker edges while the world turns", kStepper, 0.0f, 1.0f, 0.1f, "%.1f"},
-    {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
     {"turn_with_camera", "Turn with the camera", "The world swings with the game camera", kSwitch},
+    {"horizon_lock", "Horizon lock", "How far Mario's gravity may tilt before the world levels", kStepper, 0.0f, 60.0f, 5.0f, nullptr, nullptr,
+     nullptr, nullptr, tiltText},
+    {"relevel_blink", "Level with a blink", "Instead of turning the world smoothly", kSwitch},
+    {"relevel_speed", "Levelling speed", "How fast the world turns level", kStepper, 10.0f, 120.0f, 5.0f, "%.0f deg/s"},
+    {"small_planet_view", "Small planet view", "Look down more and shrink the world on small planets", kStepper, 0.0f, 1.0f, 0.25f, "%.2f"},
 };
 const Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},
@@ -211,9 +219,11 @@ struct Tab {
 const int kMaxItems = 9;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
-const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Picture", kPictureItems), TAB("Game", kGameItems)};
+const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
+                     TAB("Game", kGameItems)};
 FITS(kScreenItems);
 FITS(kDioramaItems);
+FITS(kComfortItems);
 FITS(kPictureItems);
 FITS(kGameItems);
 #undef TAB

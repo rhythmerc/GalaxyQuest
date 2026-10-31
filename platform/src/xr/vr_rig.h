@@ -31,11 +31,35 @@ struct RigParams {
     bool turnWithCamera = false;             // the old way: the yaw follows the game camera, smoothed
     float jumpDeadZone = 350.0f;             // game units Mario rises off the ground before the world follows
     float landingHalfLife = 0.25f;           // seconds: back on Mario after landing
+    // Horizon lock: the world's up holds still while Mario's stays within
+    // this angle of it (and the eye above his horizon); beyond, it re-levels
+    // to his, turning at up to relevelRate, or at once behind a blink.  0:
+    // the up follows his continually (rotHalfLife), as before.
+    float horizonLock = 0.524f;              // radians (30 deg)
+    float relevelRate = 0.70f;               // radians per second (40 deg)
+    bool relevelBlink = false;
+    // Small planets (curved ground): the view looks down more steeply and the
+    // world shrinks, so the planet shows over its curve.  The ground's radius
+    // is estimated from how fast Mario's gravity turns as he walks;
+    // curveFar and nearer radii (game units) bring the view in from 0 to
+    // smallPlanetView at curveNear and below.
+    float smallPlanetView = 1.0f;            // 0 = off
+    float curveRaise = 0.436f;               // radians (25 deg) the view goes higher at most
+    float curvePullBack = 0.35f;             // the world this much smaller at most
+    float curveFar = 3000.0f, curveNear = 800.0f;
 };
 
 struct RigState {
     bool valid = false;
     bool snapped = false;  // the last update jumped instead of gliding
+    // Why it jumped (the event log): "first", "moved" (the target jumped
+    // snapAmount game units), "gravity" (Mario's up jumped snapAmount
+    // radians), "lag" (the up trailed his by snapAmount radians), "turn" (a
+    // snap turn).
+    const char* snapCause = "";
+    float snapAmount = 0.0f;
+    float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
+    float gravityRateSmooth = 0.0f;  // the same over the last ~0.2 s
     float turnRate = 0.0f; // radians per second the world turned in the last update
     xm::Vec3 pivot{0, 0, 0};
     xm::Vec3 up{0, 1, 0};
@@ -52,6 +76,19 @@ struct RigState {
     // changed suddenly (a switch, a room's wall), not by Mario running round
     // a small planet (that it keeps up with).
     xm::Vec3 recentUp{0, 1, 0};
+    xm::Vec3 lastGravity{0, 1, 0};  // Mario's up at the last update
+    // Horizon lock: re-levelling now, and how fast it turns (eased in).
+    bool relevelling = false;
+    float relevelSpeed = 0.0f;
+    // The ground's curvature (radians of gravity per game unit walked) and
+    // the sample it is measured from; curveAmount 0..1 eases the view.
+    float curvature = 0.0f, curveAmount = 0.0f;
+    xm::Vec3 curvePos{0, 0, 0}, curveUp{0, 1, 0};
+    bool curveSampled = false;
+    // Where Mario is held and the world's scale this update (the params'
+    // anchor and scale moved by the small-planet view).
+    xm::Vec3 anchor{0.0f, -0.8f, -1.5f};
+    float scale = 1.0f / 500.0f;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

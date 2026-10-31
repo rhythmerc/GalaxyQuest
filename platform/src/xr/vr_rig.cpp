@@ -13,6 +13,8 @@ xm::Vec3 flatten(xm::Vec3 v, xm::Vec3 n) { return v - n * xm::dot(v, n); }
 
 float blend(float dt, float halfLife) { return halfLife > 0.0f ? 1.0f - exp2f(-dt / halfLife) : 1.0f; }
 
+float angleBetween(xm::Vec3 a, xm::Vec3 b) { return acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(a, b)))); }
+
 // Rotation taking unit vector a to unit vector b (the shortest way).
 xm::Quat rotationBetween(xm::Vec3 a, xm::Vec3 b) {
     xm::Vec3 c = xm::cross(a, b);
@@ -32,6 +34,14 @@ xm::Vec3 turn(xm::Vec3 v, xm::Vec3 axis, float angle) {
     float h = angle * 0.5f;
     xm::Quat q{axis.x * sinf(h), axis.y * sinf(h), axis.z * sinf(h), cosf(h)};
     return xm::rotate(q, v);
+}
+
+// How high the eye is above Mario's horizon (radians), for the world's
+// current up and facing: the eye sits at the anchor from Mario.
+float eyeElevation(const RigState& rig, xm::Vec3 up) {
+    xm::Vec3 eye = rig.up * -rig.anchor.y + rig.forward * rig.anchor.z;  // from Mario, metres (anchor z < 0: behind)
+    float height = xm::dot(eye, up);
+    return atan2f(height, xm::length(eye - up * height));
 }
 
 }  // namespace
@@ -88,7 +98,51 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.centred = centre;
 
-    bool cut = !rig.valid || xm::length(target - rig.pivot) > params.snapDistance;
+    float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
+    bool cut = !rig.valid || moved > params.snapDistance;
+    float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
+    rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
+    if (gravityStep < 0.3f && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {  // walking: not gravity switches, not flights
+        rig.gravityRateSmooth += (rig.gravityRate - rig.gravityRateSmooth) * blend(dt, 0.2f);
+    }
+    rig.lastGravity = up;
+
+    // How curved the ground is: the angle Mario's gravity turns per unit he
+    // walks on it, averaged over the last few hundred units walked (standing
+    // still keeps it; in the air it is not sampled, gravity there changes
+    // for other reasons).
+    if (centre && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {
+        xm::Vec3 p = vec(cam.player);
+        if (!rig.curveSampled) {
+            rig.curvePos = p;
+            rig.curveUp = up;
+            rig.curveSampled = true;
+        } else {
+            float walked = xm::length(p - rig.curvePos);
+            if (walked > 60.0f) {
+                float turned = angleBetween(rig.curveUp, up);
+                if (turned < 0.6f) {  // not a gravity switch
+                    rig.curvature += (turned / walked - rig.curvature) * fminf(1.0f, walked / 600.0f);
+                }
+                rig.curvePos = p;
+                rig.curveUp = up;
+            }
+        }
+    } else {
+        rig.curveSampled = false;
+    }
+    float radius = rig.curvature > 1e-6f ? 1.0f / rig.curvature : 1e9f;
+    float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / (params.curveFar - params.curveNear))) * params.smallPlanetView;
+    rig.curveAmount += (curveGoal - rig.curveAmount) * blend(dt, 0.8f);
+    // Mario's place and the world's scale for this update: on curved ground
+    // the eye goes round him to look down more steeply (same distance) and
+    // the world shrinks.
+    {
+        float d0 = sqrtf(params.anchor.y * params.anchor.y + params.anchor.z * params.anchor.z);
+        float e = fminf(1.4f, atan2f(-params.anchor.y, -params.anchor.z) + rig.curveAmount * params.curveRaise);
+        rig.anchor = {params.anchor.x, -d0 * sinf(e), -d0 * cosf(e)};
+        rig.scale = params.scale * (1.0f - rig.curveAmount * params.curvePullBack);
+    }
     // A sudden change of gravity (a gravity switch, walking over the edge of
     // a box-shaped room) or a snap turn: done at once behind a blink (the
     // caller fades from black), not as a turn of the whole world.  Sudden:
@@ -97,9 +151,31 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool flip = rig.valid && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > params.gravitySnapAngle;
     // So does an up trailing Mario's very far (thrown round a small planet).
     flip = flip || (rig.valid && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > params.maxUpLag);
+    // The horizon lock's re-levelling, with a blink.
+    float lockAngle = params.horizonLock + rig.curveAmount * 0.35f;  // wider on small planets
+    bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink &&
+                        (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
+    flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     rig.snapped = cut || flip || snapTurn;
+    if (cut) {
+        rig.snapCause = rig.valid ? "moved" : "first";
+        rig.snapAmount = moved;
+    } else if (flip) {
+        float jump = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up))));
+        float lag = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up))));
+        bool sudden = jump > params.gravitySnapAngle;
+        rig.snapCause = sudden ? "gravity" : lag > params.maxUpLag ? "lag" : "relevel";
+        rig.snapAmount = sudden ? jump : lag;
+    } else if (snapTurn) {
+        rig.snapCause = "turn";
+        rig.snapAmount = rig.pendingTurn;
+    }
     rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
+    if (rig.snapped) {
+        rig.relevelling = false;
+        rig.relevelSpeed = 0.0f;
+    }
     if (cut) {
         if (centre) {
             target = target + up * rig.lift;
@@ -108,6 +184,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.pivot = target;
         rig.up = up;
         rig.forward = fwd;  // a new area: the game camera's yaw
+        rig.curvature = 0.0f;  // measured afresh there
+        rig.curveSampled = false;
         rig.valid = true;
     }
     if (!cut && flip) {
@@ -129,14 +207,40 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         float n = xm::length(along);
         xm::Vec3 goal = rig.pivot + (d - along) + (n > params.followDeadZone ? along * (1.0f - params.followDeadZone / n) : xm::Vec3{0, 0, 0});
         rig.pivot = rig.pivot + (goal - rig.pivot) * blend(dt, params.posHalfLife);
-        // The up follows Mario's gently.  While he runs round a small planet
-        // away from the player it trails behind, and the eye (placed from the
-        // trailing up) sank towards his horizon, then below it and into the
-        // planet: while the eye is under minEyeElevation above his horizon
-        // the up catches up faster, just as much as that needs.
-        xm::Vec3 eye = rig.up * -params.anchor.y + rig.forward * params.anchor.z;  // from Mario, metres (anchor z < 0: behind)
-        float height = xm::dot(eye, up);
-        float elevation = atan2f(height, xm::length(eye - up * height));
+        float elevation = eyeElevation(rig, up);
+        if (params.horizonLock > 0.0f) {
+            // Horizon lock: the world's up holds while Mario's stays within
+            // the lock angle of it and the eye above his horizon; then it
+            // re-levels to his, eased in to relevelRate and out as it
+            // arrives, and holds again.
+            float lag = angleBetween(rig.up, up);
+            if (!rig.relevelling && (lag > lockAngle || elevation < params.minEyeElevation)) {
+                rig.relevelling = true;
+            }
+            if (rig.relevelling) {
+                // At least as fast as Mario's gravity turns (running round a
+                // small planet), or the lag only grows.
+                float rate = fminf(fmaxf(params.relevelRate, rig.gravityRateSmooth * 1.2f), params.relevelRate * 2.5f);
+                rig.relevelSpeed = fminf(rate, rig.relevelSpeed + rate * 3.0f * dt);
+                float step = fminf(rig.relevelSpeed * dt, lag * blend(dt, 0.15f) + 0.2f * rate * dt);
+                if (lag - step < 0.0175f) {  // within a degree: done
+                    step = lag;
+                    rig.relevelling = false;
+                    rig.relevelSpeed = 0.0f;
+                }
+                if (lag > 1e-5f) {
+                    xm::Vec3 axis = xm::cross(rig.up, up);
+                    rig.up = xm::length(axis) > 1e-6f ? xm::normalize(turn(rig.up, xm::normalize(axis), fminf(step, lag))) : up;
+                }
+            }
+        }
+        // The up follows Mario's gently (horizon_lock 0).  While he runs round
+        // a small planet away from the player it trails behind, and the eye
+        // (placed from the trailing up) sank towards his horizon, then below
+        // it and into the planet: while the eye is under minEyeElevation
+        // above his horizon the up catches up faster, just as much as that
+        // needs.
+        if (params.horizonLock <= 0.0f) {
         float halfLife = params.rotHalfLife;
         bool catchUp = elevation < params.minEyeElevation;
         if (catchUp) {
@@ -151,6 +255,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             nextUp = turn(rig.up, xm::normalize(xm::cross(rig.up, nextUp)), maxStep);
         }
         rig.up = nextUp;
+        }
         // The yaw goes along with the up as it turns; it follows the game
         // camera only in the old way (turn_with_camera).
         xm::Vec3 f = xm::rotate(rotationBetween(prevUp, rig.up), rig.forward);
@@ -178,7 +283,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     rot.at(0, 0) = r.x, rot.at(0, 1) = r.y, rot.at(0, 2) = r.z;
     rot.at(1, 0) = u.x, rot.at(1, 1) = u.y, rot.at(1, 2) = u.z;
     rot.at(2, 0) = b.x, rot.at(2, 1) = b.y, rot.at(2, 2) = b.z;
-    xm::Mat4 stageFromWorld = xm::translation(params.anchor) * xm::scale(params.scale) * rot * xm::translation(rig.pivot * -1.0f);
+    xm::Mat4 stageFromWorld = xm::translation(rig.anchor) * xm::scale(rig.scale) * rot * xm::translation(rig.pivot * -1.0f);
 
     // World-from-view: inverse of the (rigid) view matrix.
     xm::Mat4 worldFromView = xm::Mat4::identity();
@@ -208,7 +313,8 @@ xm::Vec3 stageDirToWorld(const RigState& rig, xm::Vec3 d) {
 }
 
 xm::Vec3 stageToWorld(const RigState& rig, const RigParams& params, xm::Vec3 p) {
-    return rig.pivot + stageDirToWorld(rig, (p - params.anchor) * (1.0f / params.scale));
+    (void)params;
+    return rig.pivot + stageDirToWorld(rig, (p - rig.anchor) * (1.0f / rig.scale));
 }
 
 // A cone from the eye that is 3 cm wide at the eye and 20 cm at the player,

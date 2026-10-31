@@ -163,6 +163,11 @@ void port_vr_transit_begin_flight(const void* host);
 void port_vr_transit_end(const void* host);  // only if `host` began it
 const void* port_vr_transit_host(void);
 int port_vr_transit_is_flight(void);
+// A flight that does not hold Mario through the game's rush (a crater's
+// JumpHole launching him through its planet): the object ends it itself,
+// port_vr_transit_end; the diorama shows it as a launch star's flight.
+void port_vr_transit_begin_free_flight(const void* host);
+int port_vr_transit_is_free(void);
 // Mario was moved somewhere else at once (a pipe's exit): the diorama goes
 // there behind a blink (PORT_GX_CAMERA_TELEPORT on the next camera) instead
 // of gliding through whatever lies between.  port_vr_take_teleport: 1 once

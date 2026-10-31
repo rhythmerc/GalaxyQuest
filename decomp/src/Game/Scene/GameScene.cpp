@@ -790,7 +790,18 @@ void GameScene::draw3D() const {
                 sTeleportPending = 0;
             }
         }
-        if (MR::isExistMario()) {
+        // A free flight (a crater's JumpHole) is not held by the rush: its
+        // object ends it, or 10 s do.
+        static s32 sFreeFlightFrames = 0;
+        sFreeFlightFrames = port_vr_transit_is_free() ? sFreeFlightFrames + 1 : 0;
+        if (sFreeFlightFrames > 600) {
+            port_vr_transit_end(port_vr_transit_host());
+            sFreeFlightFrames = 0;
+        }
+        if (MR::isExistMario() && port_vr_transit_is_free()) {
+            flight = true;
+            carried = true;
+        } else if (MR::isExistMario()) {
             const HitSensor* rush = MR::isPlayerInRush() ? MarioAccess::getPlayerActor()->_924 : nullptr;
             if (rush == nullptr) {
                 port_vr_transit_end(port_vr_transit_host());

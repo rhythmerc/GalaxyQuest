@@ -889,7 +889,14 @@ extern "C" void port_vr_transit_begin_flight(const void* host) {
     sTransitHost.store(host);
 }
 
+extern "C" void port_vr_transit_begin_free_flight(const void* host) {
+    sTransitFlight.store(2);
+    sTransitHost.store(host);
+}
+
 extern "C" int port_vr_transit_is_flight(void) { return sTransitHost.load() != nullptr && sTransitFlight.load(); }
+
+extern "C" int port_vr_transit_is_free(void) { return sTransitHost.load() != nullptr && sTransitFlight.load() == 2; }
 
 namespace {
 std::atomic<int> sTeleport{0};

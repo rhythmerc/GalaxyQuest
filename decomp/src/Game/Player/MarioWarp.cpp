@@ -310,6 +310,15 @@ void MarioWarp::updateJump() {
 bool MarioWarp::start() {
     _52 = 0;
     _58 = 0;
+#ifdef TARGET_PC
+    // A warp cube (a crater through its planet, _45 0) or a warp pod (1)
+    // carries Mario across to its pair: the diorama follows him as through
+    // a launch star's flight, shrunk, so the eye stays outside the planet he
+    // goes through (port_vr_transit_begin_free_flight; close() ends it).
+    if (_45 == 0 || _45 == 1) {
+        port_vr_transit_begin_free_flight(this);
+    }
+#endif
     switch (_45) {
     case 0:
     case 2:
@@ -480,6 +489,9 @@ bool MarioWarp::update() {
 }
 
 bool MarioWarp::close() {
+#ifdef TARGET_PC
+    port_vr_transit_end(this);
+#endif
     getPlayer()->mMovementStates._1 = true;
     getPlayer()->mMovementStates.jumping = false;
     Mario* player = getPlayer();

@@ -1954,7 +1954,10 @@ bool pollPlatform(App&, int timeoutMs) {
         gShotDir = ext + "/vrshots";
         mkdir(gShotDir.c_str(), 0770);
     }
-    vr::loadSettings((ext + "/petari_vr.ini").c_str());  // before the swapchains are sized
+    // PETARI_VRINI (petari_debug.env): another settings file, so tests keep
+    // away from the player's.
+    const char* ini = getenv("PETARI_VRINI");
+    vr::loadSettings(ini && *ini ? ini : (ext + "/petari_vr.ini").c_str());  // before the swapchains are sized
     initEgl(a);
     initInstance(a);
     initActions(a);

@@ -121,7 +121,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 #else
-    // Desktop (platform/desktop): the same window and library slot.
+    // Desktop (platform/desktop): the same window and library slot.  Test
+    // runs are silent (SDL's dummy audio driver, which still drains the
+    // game's audio at the device's pace) unless PETARI_AUDIO=1.
+    if (!envSet("PETARI_AUDIO")) setenv("SDL_AUDIODRIVER", "dummy", 0);
     char path[512];
     port_game_lib_path(path, sizeof(path));
     void* lib = port_load_game(path);

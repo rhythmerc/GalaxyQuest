@@ -149,4 +149,45 @@ if(ANDROID)
   add_executable(petari_headless platform/android/headless.c)
   target_link_libraries(petari_headless PRIVATE log dl m)
   target_include_directories(petari_headless PRIVATE platform/include)
+else()
+  # Desktop (Linux, for development): the same libgame.so, run against the
+  # desktop's OpenXR runtime (Monado) by `galaxyquest`, or headless by
+  # `petari_headless`.  Build with clang and libc++ (as the NDK does):
+  #   cmake -B build-linux -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+  # libgame.so is linked at 0x98000000 inside the game's 32-bit address
+  # window, and the executables that load it are not PIE, so glibc maps it
+  # there (platform/desktop/load_game.c).
+  find_path(OPENXR_INCLUDE_DIR openxr/openxr.h REQUIRED)
+  find_library(OPENXR_LOADER openxr_loader REQUIRED)
+  find_library(EGL_LIBRARY EGL REQUIRED)
+  find_library(GLES_LIBRARY GLESv2 REQUIRED)
+  find_package(SDL2 REQUIRED)
+
+  # The NDK's defaults, which the code is built and linked against there.
+  set_target_properties(decomp PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_compile_options(decomp PRIVATE -ffunction-sections -fdata-sections)
+  target_compile_options(game PRIVATE -ffunction-sections -fdata-sections)
+  # The game's operator new (JKRHeap) aligns to 4 or 8, not the 16 clang
+  # assumes on x86-64, where it then zeroes new objects with aligned SSE
+  # stores that fault (AArch64's vector stores don't mind).
+  foreach(t decomp game)
+    target_compile_options(${t} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++ -fnew-alignment=8>)
+  endforeach()
+  target_include_directories(game PRIVATE ${OPENXR_INCLUDE_DIR})
+  # -Bsymbolic and a static C++ runtime: game code, the C++ runtime's
+  # included, must bind to the game's operator new/delete (the JKR heaps).
+  target_link_options(game PRIVATE -fuse-ld=lld -stdlib=libc++ -static-libstdc++ -Wl,-Bsymbolic -Wl,--gc-sections
+    -Wl,--image-base=0x98000000 -Wl,-z,max-page-size=4096)
+  target_link_libraries(game PRIVATE -l:libc++abi.a ${OPENXR_LOADER} ${EGL_LIBRARY} ${GLES_LIBRARY} SDL2::SDL2 dl m pthread)
+
+  add_executable(galaxyquest platform/desktop/main.c platform/desktop/load_game.c)
+  add_executable(petari_headless platform/android/headless.c platform/desktop/load_game.c)
+  target_include_directories(petari_headless PRIVATE platform/include)
+  foreach(t galaxyquest petari_headless)
+    set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+    target_compile_options(${t} PRIVATE -fno-pie)
+    target_link_options(${t} PRIVATE -no-pie)
+    target_link_libraries(${t} PRIVATE dl m)
+    add_dependencies(${t} game)
+  endforeach()
 endif()

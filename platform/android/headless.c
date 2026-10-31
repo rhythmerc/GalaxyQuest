@@ -10,7 +10,11 @@
 //
 // Controller 0 is a connected Wii remote + Nunchuk at rest.  PETARI_INPUT
 // scripts it (see port/input_script.h).
+#ifdef __ANDROID__
 #include <android/dlext.h>
+#else
+#include "../desktop/load_game.h"
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <math.h>
@@ -94,6 +98,7 @@ int main(int argc, char** argv) {
     }
     int seconds = argc > 3 ? atoi(argv[3]) : 60;
 
+#ifdef __ANDROID__
     void* win = mmap((void*)kWindowBase, kWindowSize, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
     if (win != (void*)kWindowBase) {
         fprintf(stderr, "cannot reserve %p: got %p errno %d\n", (void*)kWindowBase, win, errno);
@@ -115,6 +120,12 @@ int main(int argc, char** argv) {
         fprintf(stderr, "dlopen %s: %s\n", path, dlerror());
         return 1;
     }
+#else
+    // Desktop (platform/desktop): the same window and library slot.
+    char path[512];
+    port_game_lib_path(path, sizeof(path));
+    void* lib = port_load_game(path);
+#endif
 
     int* toStderr = (int*)dlsym(lib, "port_log_to_stderr");
     if (toStderr) {

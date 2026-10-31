@@ -36,6 +36,13 @@ static inline unsigned int __rlwimi(unsigned int a, unsigned int s, int sh, int 
 }
 
 static inline int __abs(int x) { return x < 0 ? -x : x; }
+#ifdef __GLIBC__
+// glibc's <math.h> declares __fabs and __fabsf itself (extern): a static
+// definition after that keeps external linkage under -fms-extensions, and
+// every C file defined them.  The game's names go to port_ ones instead.
+#define __fabsf port_fabsf
+#define __fabs port_fabs
+#endif
 static inline float __fabsf(float x) { return fabsf(x); }
 static inline double __fabs(double x) { return fabs(x); }
 static inline float __fnabsf(float x) { return -fabsf(x); }

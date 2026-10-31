@@ -4,10 +4,13 @@
 #include <EGL/eglext.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <string>
 #include <vector>
 
 #include "gl_renderer.h"
@@ -58,7 +61,16 @@ bool initContext() {
             }
         },
         nullptr);
-    gpu::setShaderCachePath(getenv("PETARI_SHADER_CACHE") ? getenv("PETARI_SHADER_CACHE") : "/data/local/tmp/petari/shaders.bin");
+#ifdef __ANDROID__
+    std::string cache = "/data/local/tmp/petari/shaders.bin";
+#else
+    // ~/.cache/GalaxyQuest (the desktop app keeps its own in its files folder).
+    std::string cache = getenv("XDG_CACHE_HOME") && *getenv("XDG_CACHE_HOME") ? getenv("XDG_CACHE_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.cache";
+    cache += "/GalaxyQuest";
+    mkdir(cache.c_str(), 0755);
+    cache += "/headless_shaders.bin";
+#endif
+    gpu::setShaderCachePath(getenv("PETARI_SHADER_CACHE") ? getenv("PETARI_SHADER_CACHE") : cache.c_str());
     return gpu::renderer().init();
 }
 

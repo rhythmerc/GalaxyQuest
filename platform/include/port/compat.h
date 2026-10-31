@@ -12,6 +12,18 @@
 // Declare the C library's printf family (including bionic's FORTIFY inline
 // wrappers) before the renames below, so the macros only affect game code.
 #include <stdio.h>
+#ifndef __ANDROID__
+// Likewise glibc's wide-string functions (noexcept, and const overloads in
+// C++), which the renames below would otherwise turn into clashing
+// declarations of the port_ ones.  bionic's headers bring in <float.h> by
+// themselves.
+#include <wchar.h>
+#include <float.h>
+#endif
+#if !defined(__aarch64__) && !defined(__ANDROID__)
+// AArch64's va_list type, which some game headers name directly.
+typedef __builtin_va_list __va_list;
+#endif
 
 #ifdef __cplusplus
 extern "C" {

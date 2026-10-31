@@ -4,12 +4,21 @@
 // Quest requirements verified against Meta's docs (2026-09-28): Khronos loader
 // initialised through xrInitializeLoaderKHR + XrLoaderInitInfoAndroidKHR,
 // XR_KHR_android_create_instance, Touch Plus via XR_META_touch_controller_plus.
+//
+// On the desktop (Linux, for development against Monado) the same app runs
+// from platform/desktop/main.c: the GLES context goes to the runtime through
+// XR_MNDX_egl_enable, and there is no activity or Java side.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl32.h>
+#ifdef __ANDROID__
 #include <android/log.h>
 #include <android_native_app_glue.h>
 #include <jni.h>
+#else
+#include <signal.h>
+#include <atomic>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -21,7 +30,11 @@
 #include <thread>
 #include <vector>
 
+#ifdef __ANDROID__
 #define XR_USE_PLATFORM_ANDROID
+#else
+#define XR_USE_PLATFORM_EGL
+#endif
 #define XR_USE_GRAPHICS_API_OPENGL_ES
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -58,7 +71,9 @@ struct Swapchain {
 };
 
 struct App {
+#ifdef __ANDROID__
     android_app* android = nullptr;
+#endif
 
     // EGL
     EGLDisplay display = EGL_NO_DISPLAY;
@@ -253,19 +268,28 @@ bool hasExtension(const std::vector<XrExtensionProperties>& exts, const char* na
 }
 
 void initInstance(App& a) {
+#ifdef __ANDROID__
     PFN_xrInitializeLoaderKHR initLoader = nullptr;
     XR_CHECK(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction*)&initLoader));
     XrLoaderInitInfoAndroidKHR loaderInfo{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
     loaderInfo.applicationVM = a.android->activity->vm;
     loaderInfo.applicationContext = a.android->activity->clazz;
     XR_CHECK(initLoader((const XrLoaderInitInfoBaseHeaderKHR*)&loaderInfo));
+#endif
 
     uint32_t count = 0;
     XR_CHECK(xrEnumerateInstanceExtensionProperties(nullptr, 0, &count, nullptr));
     std::vector<XrExtensionProperties> exts(count, {XR_TYPE_EXTENSION_PROPERTIES});
     XR_CHECK(xrEnumerateInstanceExtensionProperties(nullptr, count, &count, exts.data()));
 
+#ifdef __ANDROID__
     std::vector<const char*> enable = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+#else
+    if (!hasExtension(exts, XR_MNDX_EGL_ENABLE_EXTENSION_NAME)) {
+        port_fatal("the OpenXR runtime has no %s (GLES through EGL): use Monado", XR_MNDX_EGL_ENABLE_EXTENSION_NAME);
+    }
+    std::vector<const char*> enable = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_MNDX_EGL_ENABLE_EXTENSION_NAME};
+#endif
     a.hasRefreshRate = hasExtension(exts, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     if (a.hasRefreshRate) {
         enable.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -315,12 +339,13 @@ void initInstance(App& a) {
         port_log("XR runtime extensions:%s", names.substr(i, 900).c_str());
     }
 
+    XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+#ifdef __ANDROID__
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = a.android->activity->vm;
     androidInfo.applicationActivity = a.android->activity->clazz;
-
-    XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
     ci.next = &androidInfo;
+#endif
     strcpy(ci.applicationInfo.applicationName, "GalaxyQuest");
     ci.applicationInfo.applicationVersion = 1;
     strcpy(ci.applicationInfo.engineName, "Petari");
@@ -563,7 +588,12 @@ void initActions(App& a) {
 }
 
 void initSession(App& a) {
+#ifdef __ANDROID__
     XrGraphicsBindingOpenGLESAndroidKHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
+#else
+    XrGraphicsBindingEGLMNDX binding{XR_TYPE_GRAPHICS_BINDING_EGL_MNDX};
+    binding.getProcAddress = eglGetProcAddress;
+#endif
     binding.display = a.display;
     binding.config = a.config;
     binding.context = a.context;
@@ -1780,6 +1810,7 @@ void renderFrame(App& a) {
     }
 }
 
+#ifdef __ANDROID__
 // Android's all files access (MANAGE_EXTERNAL_STORAGE), through JNI (the app
 // has no Java code): whether the app has it, and opening the settings page
 // where the player grants it.
@@ -1838,6 +1869,11 @@ void requestAllFilesAccess(App& a) {
     }
     port_log("setup: all files access settings %s", ok ? "opened" : "could not be opened");
 }
+#else
+// The desktop reads any folder the user can.
+bool hasAllFilesAccess(App&) { return true; }
+void requestAllFilesAccess(App&) {}
+#endif
 
 void bootGame(const std::string& dataRoot) {
     port_log("game files: %s", dataRoot.c_str());
@@ -1845,6 +1881,7 @@ void bootGame(const std::string& dataRoot) {
     port_boot(dataRoot.c_str(), gSaveRoot.c_str());
 }
 
+#ifdef __ANDROID__
 void onAppCmd(android_app* app, int32_t cmd) {
     (void)app;
     switch (cmd) {
@@ -1862,19 +1899,43 @@ void onAppCmd(android_app* app, int32_t cmd) {
     }
 }
 
-}  // namespace
+// The activity's events, waiting up to timeoutMs for the first; false once
+// the activity is going away.
+bool pollPlatform(App& a, int timeoutMs) {
+    android_app* app = a.android;
+    int events;
+    android_poll_source* source;
+    while (ALooper_pollOnce(timeoutMs, nullptr, &events, (void**)&source) >= 0) {
+        if (source) {
+            source->process(app, source);
+        }
+        if (app->destroyRequested) {
+            break;
+        }
+        timeoutMs = 0;
+    }
+    return !app->destroyRequested;
+}
+#else
+std::atomic<bool> gQuitRequested{false};
 
-extern "C" __attribute__((visibility("default"))) void port_android_main(android_app* app, uintptr_t windowBase, size_t windowSize) {
-    PortHostAllocScope scope;
-    App& a = gApp;
-    a.android = app;
-    app->onAppCmd = onAppCmd;
+void onQuitSignal(int) { gQuitRequested = true; }
+
+bool pollPlatform(App&, int timeoutMs) {
+    if (timeoutMs > 0 && !gQuitRequested) {
+        usleep(timeoutMs * 1000);
+    }
+    return !gQuitRequested;
+}
+#endif
+
+// The app proper, once the platform has given it its folders: `ext` holds
+// the logs, settings, debug hooks and the default game folder (ext/game),
+// `internal` the saves (internal/nand) and the shader cache.
+[[noreturn]] void runApp(App& a, uintptr_t windowBase, size_t windowSize, const std::string& ext, const std::string& internal) {
     port_mem_set_reserved_window(windowBase, windowSize);
 
-    // Cooked game data is pushed to the app's external files dir; saves go to
-    // internal storage.
-    std::string ext = app->activity->externalDataPath ? app->activity->externalDataPath : "/sdcard/Android/data/com.galaxy.quest/files";
-    std::string saveRoot = std::string(app->activity->internalDataPath) + "/nand";
+    std::string saveRoot = internal + "/nand";
     mkdir(saveRoot.c_str(), 0770);
 
     port_log_file((ext + "/petari_log.txt").c_str());
@@ -1896,7 +1957,7 @@ extern "C" __attribute__((visibility("default"))) void port_android_main(android
     initInstance(a);
     initActions(a);
     initSession(a);
-    gpu::setShaderCachePath((std::string(app->activity->internalDataPath) + "/shaders.bin").c_str());
+    gpu::setShaderCachePath((internal + "/shaders.bin").c_str());
     vr::init();
     initUiLayers(a);
     initPerfMetrics(a);
@@ -1928,19 +1989,7 @@ extern "C" __attribute__((visibility("default"))) void port_android_main(android
     }
 
     bool quit = false;
-    while (!quit && !app->destroyRequested) {
-        int events;
-        android_poll_source* source;
-        int timeout = a.sessionRunning ? 0 : 50;
-        while (ALooper_pollOnce(timeout, nullptr, &events, (void**)&source) >= 0) {
-            if (source) {
-                source->process(app, source);
-            }
-            if (app->destroyRequested) {
-                break;
-            }
-            timeout = 0;
-        }
+    while (!quit && pollPlatform(a, a.sessionRunning ? 0 : 50)) {
         handleEvents(a, quit);
         if (!gBooted) {
             std::string chosen;
@@ -1973,3 +2022,28 @@ extern "C" __attribute__((visibility("default"))) void port_android_main(android
     port_log("exiting");
     _exit(0);
 }
+
+}  // namespace
+
+#ifdef __ANDROID__
+extern "C" __attribute__((visibility("default"))) void port_android_main(android_app* app, uintptr_t windowBase, size_t windowSize) {
+    PortHostAllocScope scope;
+    App& a = gApp;
+    a.android = app;
+    app->onAppCmd = onAppCmd;
+    // Cooked game data is pushed to the app's external files dir; saves go to
+    // internal storage.
+    std::string ext = app->activity->externalDataPath ? app->activity->externalDataPath : "/sdcard/Android/data/com.galaxy.quest/files";
+    runApp(a, windowBase, windowSize, ext, app->activity->internalDataPath);
+}
+#else
+// platform/desktop/main.c: `home` is the app's files folder, for both of the
+// headset's (GALAXYQUEST_HOME, else ~/.local/share/GalaxyQuest).  Ctrl+C (or
+// the runtime ending the session) quits.
+extern "C" __attribute__((visibility("default"))) void port_desktop_main(uintptr_t windowBase, size_t windowSize, const char* home) {
+    PortHostAllocScope scope;
+    signal(SIGINT, onQuitSignal);
+    signal(SIGTERM, onQuitSignal);
+    runApp(gApp, windowBase, windowSize, home, home);
+}
+#endif

@@ -1,9 +1,13 @@
 // Host audio output: the game's AI DMA stream (16-bit stereo, right sample
-// first, normally 32 kHz) played through AAudio.  Blocks go into a ring that
-// AAudio's data callback drains at the device's pace; the AI clock
+// first, normally 32 kHz) played through AAudio (SDL2 on the desktop).  Blocks
+// go into a ring that the device's data callback drains at its pace; the AI clock
 // (ai_dsp.cpp) keeps the ring topped up.  PETARI_WAV=<path> also records the
 // stream to a WAV file.
+#ifdef __ANDROID__
 #include <aaudio/AAudio.h>
+#else
+#include <SDL2/SDL.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +23,13 @@
 namespace {
 
 std::mutex sLock;  // the stream, the resampler and the WAV file
+#ifdef __ANDROID__
 AAudioStream* sStream = nullptr;
+#else
+SDL_AudioDeviceID sDevice = 0;
+// Stands in for the AAudio stream pointer below: non-null while open.
+void* sStream = nullptr;
+#endif
 bool sOpenFailed = false;
 std::atomic<bool> sDisconnected{false};
 int32_t sDeviceRate = 0;
@@ -138,10 +148,9 @@ void writeWavHeader(FILE* f, u32 frames, u32 rate) {
     fseek(f, 0, SEEK_END);
 }
 
-// AAudio's real-time thread: copies queued frames out, silence when there
-// are none.
-aaudio_data_callback_result_t dataCallback(AAudioStream*, void*, void* audioData, int32_t numFrames) {
-    s16* out = (s16*)audioData;
+// The device's real-time thread: copies queued frames out, silence when
+// there are none.
+void fillFromRing(s16* out, int32_t numFrames) {
     u32 r = sRingRead.load(std::memory_order_relaxed);
     u32 avail = sRingWrite.load(std::memory_order_acquire) - r;
     u32 n = avail < (u32)numFrames ? avail : (u32)numFrames;
@@ -160,6 +169,11 @@ aaudio_data_callback_result_t dataCallback(AAudioStream*, void*, void* audioData
         sPlaying = true;
     }
     sRingRead.store(r + n, std::memory_order_release);
+}
+
+#ifdef __ANDROID__
+aaudio_data_callback_result_t dataCallback(AAudioStream*, void*, void* audioData, int32_t numFrames) {
+    fillFromRing((s16*)audioData, numFrames);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
@@ -205,6 +219,45 @@ bool openStream(u32 rate) {
     return true;
 }
 
+void closeStream() {
+    AAudioStream_close(sStream);
+    sStream = nullptr;
+}
+#else
+void sdlCallback(void*, Uint8* stream, int len) { fillFromRing((s16*)stream, len / 4); }
+
+bool openStream(u32 rate) {
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+        port_log("audio: SDL audio init failed: %s", SDL_GetError());
+        return false;
+    }
+    SDL_AudioSpec want{}, have{};
+    want.freq = 48000;  // the device's usual rate; the ring is resampled to what it takes
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 512;
+    want.callback = sdlCallback;
+    sDevice = SDL_OpenAudioDevice(nullptr, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+    if (!sDevice) {
+        port_log("audio: SDL open failed: %s", SDL_GetError());
+        return false;
+    }
+    sDeviceRate = have.freq;
+    sStream = &sDevice;
+    sRingRead.store(sRingWrite.load());
+    sResampler = Resampler();
+    SDL_PauseAudioDevice(sDevice, 0);
+    port_log("audio: SDL %s %d Hz (source %u Hz), %d-frame buffer", SDL_GetCurrentAudioDriver(), sDeviceRate, rate, have.samples);
+    return true;
+}
+
+void closeStream() {
+    SDL_CloseAudioDevice(sDevice);
+    sDevice = 0;
+    sStream = nullptr;
+}
+#endif
+
 }  // namespace
 
 extern "C" void port_audio_submit(const s16* rightLeft, u32 frames, u32 rate) {
@@ -237,8 +290,7 @@ extern "C" void port_audio_submit(const s16* rightLeft, u32 frames, u32 rate) {
 
     if (sStream && sDisconnected.exchange(false)) {
         port_log("audio: output device disconnected, reopening");
-        AAudioStream_close(sStream);
-        sStream = nullptr;
+        closeStream();
     }
     if (!sStream && !sOpenFailed) {
         sOpenFailed = !openStream(rate);

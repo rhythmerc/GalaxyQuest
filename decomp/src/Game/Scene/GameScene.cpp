@@ -598,7 +598,8 @@ namespace {
     void logVrEvents(u32 flags, s32 pointerMode) {
         static u32 sLoggedFlat = ~0u;
         u32 flat = flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_FLAT_DEMO | PORT_GX_CAMERA_FLAT_TRANSIT | PORT_GX_CAMERA_FLAT_ARRIVING |
-                            PORT_GX_CAMERA_FLAT_FIRST_PERSON | PORT_GX_CAMERA_FLAT_DOME | PORT_GX_CAMERA_FLAT_FILE_SELECT | PORT_GX_CAMERA_POINTER_UI);
+                            PORT_GX_CAMERA_FLAT_FIRST_PERSON | PORT_GX_CAMERA_FLAT_DOME | PORT_GX_CAMERA_FLAT_FILE_SELECT | PORT_GX_CAMERA_POINTER_UI |
+                            PORT_GX_CAMERA_FLIGHT);
         const DemoDirector* demo = DemoFunction::getDemoDirector();
         static const char* sLoggedDemo = nullptr;
         const char* demoName = demo != nullptr ? demo->getCurrentDemoName() : nullptr;
@@ -619,6 +620,7 @@ namespace {
             if (flags & PORT_GX_CAMERA_FLAT_FILE_SELECT) strcat(why, " file-select");
             char stage[64];
             escapeName(MR::getCurrentStageName(), stage, sizeof(stage));
+            if (flags & PORT_GX_CAMERA_FLIGHT) strcat(why, " launch star flight");
             port_log("vr event: %s%s%s, pointer %s (mode %d), stage %s", (flags & PORT_GX_CAMERA_DIORAMA) ? "diorama" : "flat screen",
                      why[0] ? ":" : "", why, (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world", (int)pointerMode, stage);
         }
@@ -764,13 +766,17 @@ void GameScene::draw3D() const {
         // leave the view mid-flight, while the world turned with the gravity
         // of every planet he passed, and a pipe through a planet would put
         // the viewer inside it (the game camera pulls back to show it whole).
-        bool transit = false;
+        // A launch star's flight is the exception: the diorama follows Mario
+        // through it, the world shrunk and its up held still
+        // (PORT_GX_CAMERA_FLIGHT).
+        bool transit = false, flight = false;
         if (MR::isExistMario()) {
             const HitSensor* rush = MR::isPlayerInRush() ? MarioAccess::getPlayerActor()->_924 : nullptr;
             if (rush == nullptr) {
                 port_vr_transit_end(port_vr_transit_host());
-            } else {
-                transit = rush->mHost == port_vr_transit_host();
+            } else if (rush->mHost == port_vr_transit_host()) {
+                flight = port_vr_transit_is_flight() != 0;
+                transit = !flight;
             }
         }
         // A galaxy's opening shots and Mario's flight into it are camera
@@ -779,6 +785,7 @@ void GameScene::draw3D() const {
         bool arriving = isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera)) || isNerve(GET_NERVE(GameScene, GameSceneScenarioStarter));
         if (!MR::isStageFileSelect() && !MR::isDemoActive() && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
+            if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
         } else {
             if (MR::isDemoActive()) flags |= PORT_GX_CAMERA_FLAT_DEMO;
             if (transit) flags |= PORT_GX_CAMERA_FLAT_TRANSIT;
@@ -836,7 +843,9 @@ void GameScene::draw3D() const {
             CameraDirector* director = MR::getCameraDirector();
             bool eventCamera = director->getCurrentCameraMan() == director->mCameraManEvent;
             f32 watchDistance = pose->mWatchPos.distance(*player);
-            sShowingElsewhere = eventCamera && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
+            // (A launch star's flight camera watches the far end of the
+            // flight: the diorama stays on Mario through it.)
+            sShowingElsewhere = eventCamera && !(flags & PORT_GX_CAMERA_FLIGHT) && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }

@@ -109,6 +109,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_CAMERA_FLAT_FIRST_PERSON 512  // the first-person view
 #define PORT_GX_CAMERA_FLAT_DOME 1024         // choosing a galaxy in an observatory dome
 #define PORT_GX_CAMERA_FLAT_FILE_SELECT 2048
+#define PORT_GX_CAMERA_FLIGHT 4096  // a launch star carries Mario (the diorama follows him through the flight)
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the
@@ -154,8 +155,13 @@ int port_vr_diorama(void);
 // player is still bound to that object the VR layer shows the game camera
 // on the virtual screen instead of the diorama.
 void port_vr_transit_begin(const void* host);
+// A launch star's flight (SpinDriver, SuperSpinDriver): shown in the
+// diorama, which follows Mario through it (PORT_GX_CAMERA_FLIGHT); other
+// transits (pipes) stay on the flat screen.
+void port_vr_transit_begin_flight(const void* host);
 void port_vr_transit_end(const void* host);  // only if `host` began it
 const void* port_vr_transit_host(void);
+int port_vr_transit_is_flight(void);
 // The pause menu reports each frame whether its buttons wait for a choice;
 // meanwhile the VR layer shows its settings panel beside it.
 void port_vr_pause_menu(int selecting);

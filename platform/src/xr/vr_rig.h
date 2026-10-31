@@ -49,6 +49,15 @@ struct RigParams {
     float curveRaise = 0.436f;               // radians (25 deg) the view goes higher at most
     float curvePullBack = 0.35f;             // the world this much smaller at most
     float curveFar = 3000.0f, curveNear = 800.0f;
+    // A launch star's flight (PORT_GX_CAMERA_FLIGHT): the world's up holds,
+    // the pivot follows Mario closely (flightFollow, no dead zone) and the
+    // world shrinks to flightScale.  After it, until he is down and level
+    // again, the up turns to his gravity at up to landingTurnRate (a blink
+    // only past landingMaxLag) and the size comes back.
+    float flightScale = 0.45f;
+    float flightFollow = 0.06f;              // seconds
+    float landingTurnRate = 1.57f;           // radians per second (90 deg)
+    float landingMaxLag = 2.6f;              // radians (150 deg)
 };
 
 struct RigState {
@@ -91,6 +100,10 @@ struct RigState {
     // anchor and scale moved by the small-planet view).
     xm::Vec3 anchor{0.0f, -0.8f, -1.5f};
     float scale = 1.0f / 500.0f;
+    // Launch star flights: in one, landing after one, and how far the world
+    // is shrunk for it (0..1).
+    bool inFlight = false, landing = false;
+    float flightAmount = 0.0f;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

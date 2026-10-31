@@ -148,6 +148,13 @@ SpinDriver::SpinDriver(const char* pName)
 
 void SpinDriver::init(const JMapInfoIter& rIter) {
     MR::initDefaultPos(this, rIter);
+#ifdef TARGET_PC
+    // Debug (PETARI_SPINLOG): where each launch star is, to put Mario on one
+    // with PETARI_WARP.
+    if (getenv("PETARI_SPINLOG")) {
+        OSReport("spinlog: SpinDriver at %.0f %.0f %.0f\n", mPosition.x, mPosition.y, mPosition.z);
+    }
+#endif
     initModelManagerWithAnm("SpinDriver", nullptr, false);
 
     MR::connectToSceneNoSilhouettedMapObjStrongLight(this);
@@ -556,7 +563,7 @@ void SpinDriver::exeShootStart() {
 
         startCamera();
 #ifdef TARGET_PC
-        port_vr_transit_begin(this);
+        port_vr_transit_begin_flight(this);
 #endif
     }
 

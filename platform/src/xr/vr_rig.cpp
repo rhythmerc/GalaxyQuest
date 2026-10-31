@@ -86,9 +86,17 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // else (PORT_GX_CAMERA_CENTRE_PLAYER off: event cameras aimed far away).
     xm::Vec3 target = vec(cam.watch);
     bool centre = player && (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) != 0;
+    // A launch star's flight, and the landing after it (until Mario is down
+    // and the world level again).
+    bool flight = (cam.flags & PORT_GX_CAMERA_FLIGHT) != 0;
+    bool grounded = (cam.flags & PORT_GX_CAMERA_GROUNDED) != 0;
+    if (flight && !rig.inFlight) rig.landing = false;
+    if (!flight && rig.inFlight) rig.landing = true;
+    rig.inFlight = flight;
+    bool flying = flight || (rig.landing && !grounded);
     if (centre) {
         xm::Vec3 p = vec(cam.player);
-        if (rig.valid && rig.centred && !(cam.flags & PORT_GX_CAMERA_GROUNDED)) {
+        if (rig.valid && rig.centred && !grounded && !flight && !rig.landing) {
             rig.lift = fminf(params.jumpDeadZone, fmaxf(0.0f, rig.lift + xm::dot(p - rig.lastPlayer, up)));
         } else {
             rig.lift -= rig.lift * blend(dt, params.landingHalfLife);
@@ -99,7 +107,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     rig.centred = centre;
 
     float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
-    bool cut = !rig.valid || moved > params.snapDistance;
+    bool cut = !rig.valid || moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
     if (gravityStep < 0.3f && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {  // walking: not gravity switches, not flights
@@ -143,17 +151,23 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.anchor = {params.anchor.x, -d0 * sinf(e), -d0 * cosf(e)};
         rig.scale = params.scale * (1.0f - rig.curveAmount * params.curvePullBack);
     }
+    // Shrunk through a flight: the world streams past at a calmer pace.
+    float flightGoal = flying ? 1.0f : 0.0f;
+    rig.flightAmount += (flightGoal - rig.flightAmount) * blend(dt, flightGoal > rig.flightAmount ? 0.25f : 0.6f);
+    rig.scale *= 1.0f - rig.flightAmount * (1.0f - params.flightScale);
     // A sudden change of gravity (a gravity switch, walking over the edge of
     // a box-shaped room) or a snap turn: done at once behind a blink (the
     // caller fades from black), not as a turn of the whole world.  Sudden:
     // away from where it was a moment ago; running round a small planet turns
     // it steadily, and the world turns with it smoothly.
-    bool flip = rig.valid && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > params.gravitySnapAngle;
+    // (Not in a flight, whose up holds, nor landing after one: that turns
+    // smoothly to the planet arrived at.)
+    bool flip = rig.valid && !flight && !rig.landing && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > params.gravitySnapAngle;
     // So does an up trailing Mario's very far (thrown round a small planet).
-    flip = flip || (rig.valid && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > params.maxUpLag);
+    flip = flip || (rig.valid && !flight && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > (rig.landing ? params.landingMaxLag : params.maxUpLag));
     // The horizon lock's re-levelling, with a blink.
     float lockAngle = params.horizonLock + rig.curveAmount * 0.35f;  // wider on small planets
-    bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink &&
+    bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink && !flight && !rig.landing &&
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
@@ -175,6 +189,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (rig.snapped) {
         rig.relevelling = false;
         rig.relevelSpeed = 0.0f;
+        if (cut) rig.landing = false;
     }
     if (cut) {
         if (centre) {
@@ -206,9 +221,27 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 along = flatten(d, rig.up);
         float n = xm::length(along);
         xm::Vec3 goal = rig.pivot + (d - along) + (n > params.followDeadZone ? along * (1.0f - params.followDeadZone / n) : xm::Vec3{0, 0, 0});
-        rig.pivot = rig.pivot + (goal - rig.pivot) * blend(dt, params.posHalfLife);
+        if (flying) {
+            rig.pivot = rig.pivot + d * blend(dt, params.flightFollow);  // closely, every way
+        } else {
+            rig.pivot = rig.pivot + (goal - rig.pivot) * blend(dt, params.posHalfLife);
+        }
         float elevation = eyeElevation(rig, up);
-        if (params.horizonLock > 0.0f) {
+        if (flight) {
+            // The up holds through the flight.
+        } else if (rig.landing) {
+            // After it: turn to the gravity of where he is going, eased out
+            // as it arrives; done once he is down and level.
+            float lag = angleBetween(rig.up, up);
+            float step = fminf(params.landingTurnRate * dt, lag * blend(dt, 0.2f) + 0.1f * params.landingTurnRate * dt);
+            if (lag > 1e-5f) {
+                xm::Vec3 axis = xm::cross(rig.up, up);
+                rig.up = xm::length(axis) > 1e-6f ? xm::normalize(turn(rig.up, xm::normalize(axis), fminf(step, lag))) : up;
+            }
+            if (grounded && angleBetween(rig.up, up) < 0.0175f) {
+                rig.landing = false;
+            }
+        } else if (params.horizonLock > 0.0f) {
             // Horizon lock: the world's up holds while Mario's stays within
             // the lock angle of it and the eye above his horizon; then it
             // re-levels to his, eased in to relevelRate and out as it
@@ -240,7 +273,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         // it and into the planet: while the eye is under minEyeElevation
         // above his horizon the up catches up faster, just as much as that
         // needs.
-        if (params.horizonLock <= 0.0f) {
+        if (params.horizonLock <= 0.0f && !flight && !rig.landing) {
         float halfLife = params.rotHalfLife;
         bool catchUp = elevation < params.minEyeElevation;
         if (catchUp) {

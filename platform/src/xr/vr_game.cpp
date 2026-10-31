@@ -876,9 +876,20 @@ extern "C" int port_vr_diorama(void) { return sDioramaShown.load(); }
 
 namespace {
 std::atomic<const void*> sTransitHost{nullptr};
+std::atomic<int> sTransitFlight{0};
 }  // namespace
 
-extern "C" void port_vr_transit_begin(const void* host) { sTransitHost.store(host); }
+extern "C" void port_vr_transit_begin(const void* host) {
+    sTransitFlight.store(0);
+    sTransitHost.store(host);
+}
+
+extern "C" void port_vr_transit_begin_flight(const void* host) {
+    sTransitFlight.store(1);
+    sTransitHost.store(host);
+}
+
+extern "C" int port_vr_transit_is_flight(void) { return sTransitHost.load() != nullptr && sTransitFlight.load(); }
 
 extern "C" void port_vr_transit_end(const void* host) {
     const void* expected = host;

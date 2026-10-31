@@ -15,11 +15,23 @@ namespace gpu {
 // An "EFB": color + depth-stencil textures the game's draws render into.
 // With two layers (multiview, a layer per eye) the textures are 2D arrays,
 // `fbo` renders to both layers at once and layerFbo[n] reads layer n.
+// With samples (MSAA), `fbo` renders multisampled and the textures hold the
+// resolved picture; layerFbo[0] of a single layer then reads them
+// (readFbo()).  Where the GPU renders to a texture multisampled
+// (EXT_multisampled_render_to_texture, OVR_multiview_multisampled_render_
+// to_texture) the samples live in tile memory and are resolved into the
+// textures as each render pass ends.  Otherwise (desktop GPUs without it)
+// `fbo` has multisampled renderbuffers of its own, and the renderer
+// resolves them into the textures (layerFbo[0]) before anything reads them.
 struct EfbTarget {
     GLuint fbo = 0, color = 0, depth = 0;
     int width = 0, height = 0;
     int layers = 1;
     GLuint layerFbo[2] = {0, 0};
+    int samples = 0;  // 0: single-sampled
+    GLuint msColor = 0, msDepth = 0;  // the explicit multisampled renderbuffers (0: none)
+    // A framebuffer reading the (resolved) textures of layer n.
+    GLuint readFbo(int n = 0) const { return layerFbo[n] ? layerFbo[n] : fbo; }
 };
 
 // The frame's main 3D camera as recorded by the game (CMD_CAMERA).
@@ -89,8 +101,12 @@ struct EyeView {
 class Renderer {
 public:
     bool init();
-    // layers = 2: a multiview target (see multiviewSupported()).
-    EfbTarget createTarget(int width, int height, int layers = 1);
+    // layers = 2: a multiview target (see multiviewSupported()).  samples:
+    // MSAA (2 or 4; 0 for none), as far as msaaSamples() allows.
+    EfbTarget createTarget(int width, int height, int layers = 1, int samples = 0);
+    // The samples a target of `layers` gets when `wanted` are asked for: 0
+    // (no MSAA) where the GPU can't, else at most its maximum.
+    int msaaSamples(int wanted, int layers) const;
     // Depth-stencil only (no color), sampled with nearest filtering.
     EfbTarget createDepthTarget(int width, int height);
     void destroyTarget(EfbTarget& t);
@@ -154,5 +170,9 @@ extern int gDebugStopAfterDraws;
 // dropped once dead, whole-target clears, the VR eyes' closing Z clear left
 // out).  On unless PETARI_NO_PASSOPT; tests compare against it off.
 extern bool gPassHygiene;
+// MSAA eye targets draw the frame's sky before the first EFB copy when that
+// comes before it (see execute()).  On unless PETARI_SKY_FIRST=0;
+// PETARI_SKY_FIRST=1 does it without MSAA too (tests: no change).
+extern bool gSkyFirst;
 
 }  // namespace gpu

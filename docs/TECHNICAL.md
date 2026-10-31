@@ -357,6 +357,28 @@ In the diorama:
   the diorama through AMD FidelityFX CAS (the algorithm of `ffx_cas.h`,
   MIT): a 3x3 contrast-adaptive sharpen when the diorama and the eye image
   have the same size, CAS's 12-tap scaling filter otherwise.
+- The `msaa` setting (the panel's Anti-aliasing switch, on by default;
+  `PETARI_MSAA=0|2|4` overrides it) gives the diorama's eye targets 2x
+  MSAA. They render to their textures multisampled
+  (`GL_EXT_multisampled_render_to_texture2` eye by eye,
+  `GL_OVR_multiview_multisampled_render_to_texture` with multiview): the
+  samples stay in tile memory and are resolved into the textures as each
+  render pass ends, so EFB copies, SpaceWarp's depth snapshot and the
+  composite read resolved pictures, at no extra bandwidth. GPUs without
+  the first (desktop) get multisampled renderbuffers resolved by blits
+  (`PETARI_MSAA_BLIT=1` forces them for tests); never on Android. The HUD,
+  the screen's pictures and the copies stay single-sampled. The samples
+  do not outlive a pass: after an EFB copy each pixel goes on with one
+  sample's depth. Good Egg draws its sky after two mid-frame copies, and
+  the sky then filled whole edge pixels or none of them (the edges came
+  out blended with the clear colour or not at all), so MSAA eyes draw the
+  sky sections just before the first copy (`PETARI_SKY_FIRST=0` turns it
+  off; without MSAA the picture is the same). Draws after a copy that lie
+  on earlier geometry (decals, second passes) still lose a few whole
+  pixels where per-sample depth meets the reloaded depth (about 70 an eye
+  in Good Egg, a one-pixel line on Mario's overalls).
+  `PETARI_MV_AB=noaa` compares a capture against the same frame without
+  MSAA (`<shot>_ref.png`).
 - The app asks for Meta's SustainedHigh CPU and GPU level range
   (`XR_EXT_performance_settings`, the `high_clocks` setting). Without it
   the system ran the CPU at level 2 (1.38 GHz) in gameplay. It also queries

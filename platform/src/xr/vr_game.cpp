@@ -8,6 +8,7 @@
 #include <GLES3/gl32.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <atomic>
@@ -452,6 +453,9 @@ bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sSuperRes = true;        // Meta Quest Super Resolution (eye at render size)
 bool sSharpen = false;        // AMD FidelityFX CAS in the composite
 float sSharpness = 0.5f;      // its strength, 0..1
+bool sMsaa = true;            // 2x MSAA on the diorama's eye targets (msaa)
+int sMsaaEnv = -1;            // PETARI_MSAA=0|2|4 (read at init): the samples whatever the setting; -1 none
+int sMsaaDebug = -1;          // vr::setEyeMsaa (the headless A/B check); -1 none
 float sMinScale = 0.8f;       // lowest render scale (min_resolution)
 bool sGiantScreen = true;     // gameplay on the giant virtual screen (giant_screen; the default at first start)
 bool sStereoScreen = false;   // the giant screen's picture as a stereo pair (stereo_screen)
@@ -642,12 +646,16 @@ BlitProgram linkBlit(const char* source, bool layered = false) {
     return b;
 }
 
-void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1) {
-    if (t.width != w || t.height != h || t.layers != layers) {
+void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1, int samples = 0) {
+    samples = gpu::renderer().msaaSamples(samples, layers);
+    if (t.width != w || t.height != h || t.layers != layers || t.samples != samples) {
         if (t.fbo) gpu::renderer().destroyTarget(t);
-        t = gpu::renderer().createTarget(w, h, layers);
+        t = gpu::renderer().createTarget(w, h, layers, samples);
     }
 }
+
+// The diorama's eye targets' MSAA samples (0: none).
+int eyeSamples() { return sMsaaDebug >= 0 ? sMsaaDebug : sMsaaEnv >= 0 ? sMsaaEnv : sMsaa ? 2 : 0; }
 
 // A panel of the given width (height from the texture aspect) at `center`,
 // facing +Z.
@@ -965,6 +973,7 @@ vr::Setting sSettings[] = {
     {"super_resolution", 0.0f, 1.0f, 0.0f, FLAG(sSuperRes)},
     {"sharpening", 0.0f, 1.0f, 0.0f, FLAG(sSharpen)},
     {"sharpening_strength", 0.0f, 1.0f, 0.0f, NUMBER(sSharpness)},
+    {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},
     {"giant_screen", 0.0f, 1.0f, 0.0f, FLAG(sGiantScreen)},
     {"screen_distance", 1.0f, 20.0f, 0.0f, NUMBER(sScreenDistance)},
     {"screen_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sScreenTilt)},
@@ -1535,6 +1544,12 @@ void init() {
     glGenFramebuffers(1, &sMotionFbo);
     glGenVertexArrays(1, &sVao);
     gpu::renderer().init();
+    // PETARI_MSAA=0|2|4: the eyes' MSAA samples, whatever the msaa setting
+    // (read here: petari_debug.env is applied after static initializers).
+    if (const char* m = getenv("PETARI_MSAA")) {
+        sMsaaEnv = atoi(m) >= 2 ? atoi(m) : 0;
+        port_log("vr: MSAA %dx (PETARI_MSAA)", sMsaaEnv);
+    }
     // The game draws a 16:9 picture (its camera's aspect: the console is set
     // to widescreen) squeezed into its 640x456 frame, and the TV stretched it
     // back out.  These targets are 16:9, so the panels showing them keep the
@@ -1640,10 +1655,10 @@ void beginFrame(const FrameInfo& frame) {
     // at swapchainScale()).
     for (int e = 0; e < 2; e++) {
         float f = sScale / swapchainScale();
-        ensureTarget(sEye[e], (int)lroundf(frame.eyes[e].width * f), (int)lroundf(frame.eyes[e].height * f));
+        ensureTarget(sEye[e], (int)lroundf(frame.eyes[e].width * f), (int)lroundf(frame.eyes[e].height * f), 1, eyeSamples());
     }
     if (sMultiview && sEye[0].width == sEye[1].width && sEye[0].height == sEye[1].height) {
-        ensureTarget(sEyes, sEye[0].width, sEye[0].height, 2);
+        ensureTarget(sEyes, sEye[0].width, sEye[0].height, 2, eyeSamples());
     }
     sStereoDone = false;
     // SpaceWarp: this frame's view of the world, for its motion vectors.
@@ -1708,6 +1723,15 @@ void prepareEyes(const FrameInfo& frame) {
     if (!sMultiview || !r.hasFrame() || !sVrMode || sEyes.width != sEye[0].width || sEyes.height != sEye[0].height) {
         return;
     }
+    if (sEyes.samples != sEye[0].samples) {
+        // MSAA the multiview target can't have: the eyes go one by one with it.
+        static bool sLogged = false;
+        if (!sLogged) {
+            sLogged = true;
+            port_log("vr: multiview without the eyes' %dx MSAA here: eye by eye instead", sEye[0].samples);
+        }
+        return;
+    }
     gpu::EyeView ev[2] = {makeEyeView(0, frame), makeEyeView(1, frame)};
     beginEyeTimer(true, 2);
     sStereoDone = r.renderStereo(sEyes, ev, &sHud);
@@ -1733,6 +1757,15 @@ void setMultiview(bool on) {
 }
 
 bool eyesMultiview() { return sStereoDone; }
+
+int setEyeMsaa(int samples) {
+    int had = sEye[0].samples;
+    sMsaaDebug = samples;
+    for (gpu::EfbTarget& t : sEye) {
+        if (t.fbo) ensureTarget(t, t.width, t.height, 1, eyeSamples());
+    }
+    return had;
+}
 
 Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int height) {
     int64_t eyeStartNs = port_host_time_ns();

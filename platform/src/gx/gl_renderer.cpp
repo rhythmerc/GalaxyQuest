@@ -28,6 +28,7 @@ namespace gpu {
 
 int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLSTOP")) : -1;
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
+bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 
 // ---------------------------------------------------------------------------
 // Deferred GL deletes (texture images die on whichever thread drops them)
@@ -346,6 +347,21 @@ struct Renderer::Impl {
     FramebufferTextureMultiview framebufferTextureMultiview = nullptr;
     GLuint copyProgramMv = 0;
     GLint copyRectLocMv = -1, copyModeLocMv = -1;
+    // MSAA on the eye targets.  Rendering to textures multisampled: EXT_
+    // multisampled_render_to_texture2 (depth textures too) for a single
+    // layer, OVR_multiview_multisampled_render_to_texture for multiview.
+    // Without the first (desktop GPUs), msaaExplicit: multisampled
+    // renderbuffers resolved by blits (never on Android, where a resolve to
+    // memory at every EFB copy would cost a tiler its bandwidth).
+    typedef void (*FramebufferTexture2DMultisample)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+    typedef void (*FramebufferTextureMultisampleMultiview)(GLenum, GLenum, GLuint, GLint, GLsizei, GLint, GLsizei);
+    FramebufferTexture2DMultisample framebufferTexture2DMultisample = nullptr;
+    FramebufferTextureMultisampleMultiview framebufferTextureMultisampleMultiview = nullptr;
+    bool msaaExplicit = false;
+    int maxSamples = 0;  // of rendering to textures multisampled (GL_MAX_SAMPLES_EXT), or of renderbuffers
+    // The explicit kind: the multisampled renderbuffers into the textures.
+    void resolveMsaa(EfbTarget& t);
+    std::vector<int> itemOrder;  // execute(): the items in the order replayed (empty: as recorded)
 
     // The frame being replayed.
     std::unique_ptr<Prepared> cur;
@@ -445,6 +461,7 @@ void main() {
 
 void Renderer::Impl::init() {
     gPassHygiene = getenv("PETARI_NO_PASSOPT") == nullptr;
+    gSkyFirst = !(getenv("PETARI_SKY_FIRST") && !strcmp(getenv("PETARI_SKY_FIRST"), "0"));
     for (FrameBuffers& fb : frameBufs) {
         glGenBuffers(6, fb.buf);
     }
@@ -466,7 +483,8 @@ void Renderer::Impl::init() {
     std::string exts;
     for (GLint i = 0; i < numExt; i++) {
         const char* e = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
-        if (strstr(e, "parallel") || strstr(e, "binary") || strstr(e, "multiview") || strstr(e, "buffer_storage") || strstr(e, "QCOM") || strstr(e, "foveat")) {
+        if (strstr(e, "parallel") || strstr(e, "binary") || strstr(e, "multiview") || strstr(e, "multisample") || strstr(e, "buffer_storage") ||
+            strstr(e, "QCOM") || strstr(e, "foveat")) {
             exts += e;
             exts += ' ';
         }
@@ -512,6 +530,38 @@ void Renderer::Impl::init() {
         if (!copyProgramMv) framebufferTextureMultiview = nullptr;
     }
     port_log("gl: multiview %s", framebufferTextureMultiview ? "available" : mv2 ? "off (PETARI_NO_MULTIVIEW)" : "not supported");
+
+    // MSAA for the eye targets (Renderer::createTarget's samples).
+    bool msrtt2 = false, mvMsrtt = false;
+    for (GLint i = 0; i < numExt; i++) {
+        const char* e = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+        if (!strcmp(e, "GL_EXT_multisampled_render_to_texture2")) msrtt2 = true;
+        if (!strcmp(e, "GL_OVR_multiview_multisampled_render_to_texture")) mvMsrtt = true;
+    }
+    if (msrtt2) {
+        framebufferTexture2DMultisample = (FramebufferTexture2DMultisample)eglGetProcAddress("glFramebufferTexture2DMultisampleEXT");
+    }
+    if (mvMsrtt && framebufferTextureMultiview) {
+        framebufferTextureMultisampleMultiview =
+            (FramebufferTextureMultisampleMultiview)eglGetProcAddress("glFramebufferTextureMultisampleMultiviewOVR");
+    }
+    if (framebufferTexture2DMultisample || framebufferTextureMultisampleMultiview) {
+        glGetIntegerv(0x8D57, &maxSamples);  // GL_MAX_SAMPLES_EXT
+    }
+#ifndef __ANDROID__
+    // PETARI_MSAA_BLIT=1: the explicit kind even where the extension is
+    // (desktop tests of it).
+    if (debugEnv("PETARI_MSAA_BLIT")) framebufferTexture2DMultisample = nullptr;
+    if (!framebufferTexture2DMultisample) {
+        msaaExplicit = true;
+        GLint rb = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &rb);
+        if (!maxSamples) maxSamples = rb;
+    }
+#endif
+    port_log("gl: MSAA up to %dx: %s; multiview %s", maxSamples,
+             framebufferTexture2DMultisample ? "rendering to textures multisampled" : msaaExplicit ? "renderbuffers resolved by blits" : "none",
+             framebufferTextureMultisampleMultiview ? "rendering to textures multisampled" : "without MSAA");
     loadShaderCache();
     ready = true;
 }
@@ -1726,12 +1776,15 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
     // Source rectangle in target pixels (GL origin bottom-left).
     int sx0 = (int)lroundf(x * fx), sx1 = (int)lroundf((x + w) * fx);
     int sy1 = src.height - (int)lroundf(y * fy), sy0 = src.height - (int)lroundf((y + h) * fy);
+    // MSAA: the copy reads the resolved textures (rendering to them
+    // multisampled resolves as the pass ends, at the next bind).
+    resolveMsaa(src);
 
     if (toXfb) {
         if (!vr) {
             int dw = sx1 - sx0, dh = sy1 - sy0;
             CopyTex& xfb = copyTex(kXfbCopyKey, dw, dh);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, src.fbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, src.readFbo());
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, xfb.fbo);
             glDisable(GL_SCISSOR_TEST);
             glBlitFramebuffer(sx0, sy0, sx1, sy1, 0, 0, dw, dh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -2126,8 +2179,65 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, recVbo);
 
     int stopAfter = gDebugStopAfterDraws;
-    for (const Item& it : items) {
-        int index = (int)(&it - items.data());
+    // MSAA: the sky before the first EFB copy.  A copy ends the render pass
+    // and its resolve leaves each pixel one sample's depth (rendering to a
+    // texture multisampled keeps no samples across passes); a sky drawn at
+    // the far plane after it then fails or passes on a whole edge pixel, so
+    // the scene's edges came out blended with the clear colour (a fringe)
+    // or as aliased as without MSAA.  The frame's sky sections (in their
+    // order) go just before the first copy instead, while the samples still
+    // hold the scene drawn so far; the rest follows as recorded.  Only when
+    // a copy comes before the sky, and the sky neither copies nor samples
+    // copies (outside the HUD).  (Right after the clear does not do: Good
+    // Egg covers the whole EFB before its first copy.)  Without MSAA the
+    // picture is the same (PETARI_SKY_FIRST=1 PETARI_MV_AB=sky: identical).
+    std::vector<int>& order = itemOrder;
+    order.clear();
+    if (vrEye && gSkyFirst && (efb.samples > 0 || debugEnv("PETARI_SKY_FIRST"))) {
+        int firstCopy = -1, firstSky = -1;
+        bool ok = true, inSky = false, inHud = false;
+        for (size_t i = 0; i < items.size() && ok; i++) {
+            const Item& it = items[i];
+            if (it.type == IT_MARKER) {
+                if (it.marker == MARK_HUD_BEGIN || it.marker == MARK_HUD_END) inHud = it.marker == MARK_HUD_BEGIN;
+                if (it.marker == MARK_SKY_BEGIN || it.marker == MARK_SKY_END) inSky = it.marker == MARK_SKY_BEGIN;
+                if (it.marker == MARK_SKY_BEGIN) {
+                    ok = !inHud;
+                    if (firstSky < 0) firstSky = (int)i;
+                }
+            } else if (it.type == IT_COPY) {
+                ok = !inSky;
+                if (firstCopy < 0) firstCopy = (int)i;
+            } else if (inSky) {
+                for (int u = 0; u < 8; u++) {
+                    if ((it.texMask & (1u << u)) && it.tex[u] != ~0u && (it.tex[u] & 0x80000000u)) ok = false;
+                }
+            }
+        }
+        if (ok && firstSky >= 0 && firstCopy >= 0 && firstCopy < firstSky) {
+            for (int i = 0; i < firstCopy; i++) order.push_back(i);
+            for (int pass = 0; pass < 2; pass++) {
+                inSky = false;
+                for (size_t i = firstCopy; i < items.size(); i++) {
+                    const Item& it = items[i];
+                    bool begin = it.type == IT_MARKER && it.marker == MARK_SKY_BEGIN;
+                    bool end = it.type == IT_MARKER && it.marker == MARK_SKY_END;
+                    if (begin) inSky = true;
+                    if ((inSky || end) == (pass == 0)) order.push_back((int)i);
+                    if (end) inSky = false;
+                }
+            }
+            static bool sLogged = false;
+            if (!sLogged) {
+                sLogged = true;
+                port_log("gl: MSAA eyes draw the sky (item %d) before the first EFB copy (item %d)", firstSky, firstCopy);
+            }
+        }
+    }
+    size_t itemCount = order.empty() ? items.size() : order.size();
+    for (size_t oi = 0; oi < itemCount; oi++) {
+        int index = order.empty() ? (int)oi : order[oi];
+        const Item& it = items[index];
         if (it.type == IT_MARKER && (it.marker == MARK_ZCLEAR_BEGIN || it.marker == MARK_ZCLEAR_END)) {
             inZClear = it.marker == MARK_ZCLEAR_BEGIN;
             continue;
@@ -2150,11 +2260,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             if (it.marker == MARK_SCENE_DEPTH && tagPlayer && cur == &efb) {
                 // The scene's depth and the player tags, at the snapshot's
                 // size (nearest sample); under multiview each eye's from its
-                // layer.
+                // layer.  With MSAA, from the textures: the samples resolved
+                // into them as the pass ends (one sample's depth and stencil
+                // for each pixel).
+                resolveMsaa(efb);
                 glDisable(GL_SCISSOR_TEST);
                 for (int v = 0; v < (multiview ? 2 : 1); v++) {
                     EfbTarget& snap = *eyes[v].depthSnapshot;
-                    glBindFramebuffer(GL_READ_FRAMEBUFFER, multiview ? efb.layerFbo[v] : efb.fbo);
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, efb.readFbo(v));
                     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap.fbo);
                     glBlitFramebuffer(0, 0, efb.width, efb.height, 0, 0, snap.width, snap.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
                                       GL_NEAREST);
@@ -2316,6 +2429,9 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         clearTarget(*hud, true);
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
     }
+    // The picture for the composite (explicit MSAA renderbuffers; rendering
+    // to the textures multisampled resolves them itself).
+    resolveMsaa(efb);
 }
 
 // ---------------------------------------------------------------------------
@@ -2331,7 +2447,22 @@ bool Renderer::init() {
     return sImpl->ready;
 }
 
-EfbTarget Renderer::createTarget(int width, int height, int layers) {
+int Renderer::msaaSamples(int wanted, int layers) const {
+    if (!sImpl || wanted < 2 || sImpl->maxSamples < 2) return 0;
+    bool can = layers > 1 ? sImpl->framebufferTextureMultisampleMultiview != nullptr
+                          : sImpl->framebufferTexture2DMultisample != nullptr || sImpl->msaaExplicit;
+    return can ? (wanted < sImpl->maxSamples ? wanted : sImpl->maxSamples) : 0;
+}
+
+EfbTarget Renderer::createTarget(int width, int height, int layers, int samples) {
+    samples = msaaSamples(samples, layers);
+    auto complete = [&](const char* what) {
+        GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (st != GL_FRAMEBUFFER_COMPLETE) {
+            port_log("gl: %s target %dx%d incomplete (0x%x)", what, width, height, st);
+        }
+        return st == GL_FRAMEBUFFER_COMPLETE;
+    };
     if (layers > 1) {
         // Multiview: 2D arrays, rendered to as a whole (fbo) and read layer
         // by layer (layerFbo).
@@ -2351,18 +2482,28 @@ EfbTarget Renderer::createTarget(int width, int height, int layers) {
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glGenFramebuffers(1, &t.fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-        sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, 0, layers);
-        sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, 0, layers);
-        GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        if (st != GL_FRAMEBUFFER_COMPLETE) {
-            port_log("gl: multiview target %dx%d incomplete (0x%x)", width, height, st);
+        bool ok = false;
+        if (samples) {
+            // The samples stay in tile memory: each pass's end resolves them
+            // into the layers.
+            sImpl->framebufferTextureMultisampleMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, samples, 0, layers);
+            sImpl->framebufferTextureMultisampleMultiview(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, samples, 0, layers);
+            ok = complete("multiview MSAA");
         }
+        if (!ok) {
+            samples = 0;
+            sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, 0, layers);
+            sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, 0, layers);
+            complete("multiview");
+        }
+        t.samples = samples;
         for (int l = 0; l < layers && l < 2; l++) {
             glGenFramebuffers(1, &t.layerFbo[l]);
             glBindFramebuffer(GL_FRAMEBUFFER, t.layerFbo[l]);
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, l);
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, l);
         }
+        if (samples) port_log("gl: multiview target %dx%d, %dx MSAA (rendered to the textures multisampled)", width, height, samples);
         return t;
     }
     EfbTarget t;
@@ -2381,13 +2522,60 @@ EfbTarget Renderer::createTarget(int width, int height, int layers) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glGenFramebuffers(1, &t.fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.color, 0);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0);
-    GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (st != GL_FRAMEBUFFER_COMPLETE) {
-        port_log("gl: EFB target %dx%d incomplete (0x%x)", width, height, st);
+    bool ok = false;
+    if (samples && sImpl->framebufferTexture2DMultisample) {
+        // The samples stay in tile memory: each pass's end resolves them
+        // into the textures.
+        sImpl->framebufferTexture2DMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.color, 0, samples);
+        sImpl->framebufferTexture2DMultisample(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0, samples);
+        ok = complete("EFB MSAA");
+    } else if (samples) {
+        // Multisampled renderbuffers of its own, resolved into the textures
+        // by Impl::resolveMsaa.
+        glGenRenderbuffers(1, &t.msColor);
+        glBindRenderbuffer(GL_RENDERBUFFER, t.msColor);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, width, height);
+        glGenRenderbuffers(1, &t.msDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, t.msDepth);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, width, height);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, t.msColor);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, t.msDepth);
+        ok = complete("EFB MSAA renderbuffer");
+        if (!ok) {
+            glDeleteRenderbuffers(1, &t.msColor);  // detached from the bound framebuffer too
+            glDeleteRenderbuffers(1, &t.msDepth);
+            t.msColor = t.msDepth = 0;
+        }
+    }
+    if (!ok) {
+        samples = 0;
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.color, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0);
+        complete("EFB");
+    }
+    t.samples = samples;
+    if (samples) {
+        // What reads the textures as a framebuffer (blits, SpaceWarp's
+        // snapshot) goes through one of their own, single-sampled.
+        glGenFramebuffers(1, &t.layerFbo[0]);
+        glBindFramebuffer(GL_FRAMEBUFFER, t.layerFbo[0]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.color, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0);
+        complete("EFB resolve");
+        port_log("gl: EFB target %dx%d, %dx MSAA (%s)", width, height, samples,
+                 t.msColor ? "renderbuffers resolved by blits" : "rendered to the textures multisampled");
     }
     return t;
+}
+
+void Renderer::Impl::resolveMsaa(EfbTarget& t) {
+    if (!t.msColor) return;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, t.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.layerFbo[0]);
+    glDisable(GL_SCISSOR_TEST);
+    glBlitFramebuffer(0, 0, t.width, t.height, 0, 0, t.width, t.height, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                      GL_NEAREST);
 }
 
 EfbTarget Renderer::createDepthTarget(int width, int height) {
@@ -2427,6 +2615,8 @@ bool Renderer::setFoveation(EfbTarget& t, float focalX, float focalY, float gain
 
 void Renderer::destroyTarget(EfbTarget& t) {
     glDeleteFramebuffers(2, t.layerFbo);
+    glDeleteRenderbuffers(1, &t.msColor);
+    glDeleteRenderbuffers(1, &t.msDepth);
     glDeleteFramebuffers(1, &t.fbo);
     glDeleteTextures(1, &t.color);
     glDeleteTextures(1, &t.depth);

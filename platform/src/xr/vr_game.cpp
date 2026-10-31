@@ -891,6 +891,14 @@ extern "C" void port_vr_transit_begin_flight(const void* host) {
 
 extern "C" int port_vr_transit_is_flight(void) { return sTransitHost.load() != nullptr && sTransitFlight.load(); }
 
+namespace {
+std::atomic<int> sTeleport{0};
+}  // namespace
+
+extern "C" void port_vr_teleport(void) { sTeleport.store(1); }
+
+extern "C" int port_vr_take_teleport(void) { return sTeleport.exchange(0); }
+
 extern "C" void port_vr_transit_end(const void* host) {
     const void* expected = host;
     sTransitHost.compare_exchange_strong(expected, nullptr);
@@ -1596,7 +1604,7 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
         sHorizon.resets++;
         if (wasValid) {
             const gpu::CameraInfo& cam = gpu::renderer().camera();
-            if (!strcmp(sRig.snapCause, "moved")) {
+            if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport")) {
                 port_log("vr event: diorama reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
                          (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
             } else {

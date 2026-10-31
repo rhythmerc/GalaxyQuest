@@ -107,7 +107,10 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     rig.centred = centre;
 
     float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
-    bool cut = !rig.valid || moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
+    // Moved elsewhere at once (a pipe's exit): there behind a blink, the
+    // world keeping its facing.
+    bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
+    bool cut = !rig.valid || teleport || moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
     if (gravityStep < 0.3f && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {  // walking: not gravity switches, not flights
@@ -173,7 +176,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     rig.snapped = cut || flip || snapTurn;
     if (cut) {
-        rig.snapCause = rig.valid ? "moved" : "first";
+        rig.snapCause = !rig.valid ? "first" : teleport ? "teleport" : "moved";
         rig.snapAmount = moved;
     } else if (flip) {
         float jump = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up))));
@@ -197,8 +200,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.lift = 0.0f;
         }
         rig.pivot = target;
+        if (teleport) {
+            // The facing carried over to the new up, as for a gravity flip.
+            xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
+            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+        } else {
+            rig.forward = fwd;  // a new area: the game camera's yaw
+        }
         rig.up = up;
-        rig.forward = fwd;  // a new area: the game camera's yaw
         rig.curvature = 0.0f;  // measured afresh there
         rig.curveSampled = false;
         rig.valid = true;

@@ -177,6 +177,13 @@ void EarthenPipe::init(const JMapInfoIter& rIter) {
     }
 
     makeActorAppeared();
+#ifdef TARGET_PC
+    // Debug (PETARI_SPINLOG): where each pipe is, to put Mario on one with
+    // PETARI_WARP.
+    if (getenv("PETARI_SPINLOG")) {
+        OSReport("spinlog: EarthenPipe at %.0f %.0f %.0f\n", mPosition.x, mPosition.y, mPosition.z);
+    }
+#endif
 }
 
 void EarthenPipe::makeActorAppeared() {
@@ -275,6 +282,9 @@ void EarthenPipe::exePlayerIn() {
 
     if (MR::isBckStopped(mHostActor) && !MR::isPlayerDead()) {
         _F0.setInline(_B0->getBaseMtx());
+#ifdef TARGET_PC
+        port_vr_teleport();  // Mario is now at the other pipe
+#endif
         if (_B0->tryShowUp()) {
             setNerve(GET_NERVE(EarthenPipe, EarthenPipeNrvTargetPipeShowUp));
         } else {

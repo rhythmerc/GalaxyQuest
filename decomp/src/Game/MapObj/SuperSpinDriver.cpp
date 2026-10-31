@@ -56,13 +56,6 @@ SuperSpinDriver::SuperSpinDriver(const char* pName, s32 color)
 
 void SuperSpinDriver::init(const JMapInfoIter& rIter) {
     MR::initDefaultPos(this, rIter);
-#ifdef TARGET_PC
-    // Debug (PETARI_SPINLOG): where each launch star is, to put Mario on one
-    // with PETARI_WARP.
-    if (getenv("PETARI_SPINLOG")) {
-        OSReport("spinlog: SuperSpinDriver at %.0f %.0f %.0f\n", mPosition.x, mPosition.y, mPosition.z);
-    }
-#endif
     initModelManagerWithAnm("SuperSpinDriver", nullptr, false);
     MR::connectToSceneNoSilhouettedMapObjStrongLight(this);
 
@@ -98,6 +91,14 @@ void SuperSpinDriver::init(const JMapInfoIter& rIter) {
 
     MR::useStageSwitchSleep(this, rIter);
     initAppearState(rIter);
+#ifdef TARGET_PC
+    // Debug (PETARI_SPINLOG): where each launch star is (to put Mario on one
+    // with PETARI_WARP), and whether it waits for a switch to appear.
+    if (getenv("PETARI_SPINLOG")) {
+        OSReport("spinlog: SuperSpinDriver at %.0f %.0f %.0f%s\n", mPosition.x, mPosition.y, mPosition.z,
+                 isNerve(GET_NERVE(SuperSpinDriver, SuperSpinDriverNrvWait)) ? ", active" : ", waits for a switch");
+    }
+#endif
 }
 
 void SuperSpinDriver::initAfterPlacement() {

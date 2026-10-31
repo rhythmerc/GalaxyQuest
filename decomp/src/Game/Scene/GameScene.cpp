@@ -766,17 +766,37 @@ void GameScene::draw3D() const {
         // leave the view mid-flight, while the world turned with the gravity
         // of every planet he passed, and a pipe through a planet would put
         // the viewer inside it (the game camera pulls back to show it whole).
-        // A launch star's flight is the exception: the diorama follows Mario
-        // through it, the world shrunk and its up held still
-        // (PORT_GX_CAMERA_FLIGHT).
-        bool transit = false, flight = false;
+        // Launch stars and pipes are the exception now: the diorama follows
+        // Mario through a launch star's flight, the world shrunk and its up
+        // held still (PORT_GX_CAMERA_FLIGHT), and goes to a pipe's exit
+        // behind a blink (PORT_GX_CAMERA_TELEPORT).  The flat screen stays
+        // for any other transit.
+        bool transit = false, flight = false, carried = false;
+        // A teleport is raised when the pipe swaps its matrix, but Mario's
+        // position follows a frame or so later: the flag goes on the frame
+        // he has actually moved (over 300 units; at most 10 frames on).
+        // Taken every frame, so stale ones never fire later.
+        static s32 sTeleportPending = 0;
+        static TVec3f sTeleportFrom(0.0f, 0.0f, 0.0f);
+        bool teleported = false;
+        if (port_vr_take_teleport() && MR::isExistMario()) {
+            sTeleportPending = 10;
+            sTeleportFrom = *MR::getPlayerCenterPos();
+        }
+        if (sTeleportPending > 0) {
+            bool moved = MR::isExistMario() && MR::getPlayerCenterPos()->distance(sTeleportFrom) > 300.0f;
+            if (moved || --sTeleportPending == 0) {
+                teleported = true;
+                sTeleportPending = 0;
+            }
+        }
         if (MR::isExistMario()) {
             const HitSensor* rush = MR::isPlayerInRush() ? MarioAccess::getPlayerActor()->_924 : nullptr;
             if (rush == nullptr) {
                 port_vr_transit_end(port_vr_transit_host());
             } else if (rush->mHost == port_vr_transit_host()) {
                 flight = port_vr_transit_is_flight() != 0;
-                transit = !flight;
+                carried = true;  // launch stars and pipes, the only transits so far
             }
         }
         // A galaxy's opening shots and Mario's flight into it are camera
@@ -786,6 +806,7 @@ void GameScene::draw3D() const {
         if (!MR::isStageFileSelect() && !MR::isDemoActive() && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
+            if (teleported) flags |= PORT_GX_CAMERA_TELEPORT;
         } else {
             if (MR::isDemoActive()) flags |= PORT_GX_CAMERA_FLAT_DEMO;
             if (transit) flags |= PORT_GX_CAMERA_FLAT_TRANSIT;
@@ -845,7 +866,7 @@ void GameScene::draw3D() const {
             f32 watchDistance = pose->mWatchPos.distance(*player);
             // (A launch star's flight camera watches the far end of the
             // flight: the diorama stays on Mario through it.)
-            sShowingElsewhere = eventCamera && !(flags & PORT_GX_CAMERA_FLIGHT) && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
+            sShowingElsewhere = eventCamera && !carried && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }

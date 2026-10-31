@@ -4,7 +4,7 @@
 // the giant screen (its distance and tilt, the room around it, its
 // stereoscopic 3D), the diorama (where Mario stands, the view's tilt, how
 // the world follows him), the picture
-// (SpaceWarp, Super Resolution, sharpening, the render resolution, the
+// (SpaceWarp, Super Resolution, sharpening, anti-aliasing, the render resolution, the
 // display's refresh rate) and the game (its language, the camera's turns,
 // spinning with a shake, skipping cutscenes).  A change applies at once
 // (the paused scene behind the menu moves), except the two that are read at
@@ -188,6 +188,7 @@ const Item kPictureItems[] = {
     {"super_resolution", "Super resolution", "Sharper upscaling by the headset", kSwitch},
     {"sharpening", "FidelityFX CAS", "Contrast adaptive sharpening", kSwitch},
     {"sharpening_strength", "CAS strength", "From 0 (least) to 1 (most)", kStepper, 0.0f, 1.0f, 0.1f, "%.1f", sharpenOn},
+    {"msaa", "Anti-aliasing", "2x MSAA: smoother edges in the diorama", kSwitch},
     {"min_resolution", "Lowest resolution", nullptr, kStepper, 0.5f, 1.25f, 0.05f, "%.2f", nullptr, hintScale},
     {"resolution", "Highest resolution", "Used while the GPU has time to spare", kStepper, 0.5f, 2.0f, 0.05f, "%.2f"},
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},

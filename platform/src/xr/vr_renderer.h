@@ -101,6 +101,9 @@ void init();
 //   sharpening        1 to sharpen (and scale) the diorama with AMD
 //                     FidelityFX CAS as it is composited; 0 (default) off
 //   sharpening_strength  CAS strength, 0 .. 1 (default 0.5)
+//   msaa              1 (default) for 2x MSAA on the diorama's eyes
+//                     ("Anti-aliasing" on the settings panel); 0 off.
+//                     PETARI_MSAA=0|2|4 overrides it (read at start)
 //   invert_camera     1 (default) swaps the right stick's left and right
 //                     where they turn the camera: pushing it right turns the
 //                     view to the right (the camera goes round Mario to the
@@ -234,6 +237,10 @@ void prepareEyes(const FrameInfo& frame);
 // whether prepareEyes drew the current eyes.
 void setMultiview(bool on);
 bool eyesMultiview();
+// Debug (the same): the eye targets' MSAA samples from now on (-1: the
+// msaa setting and PETARI_MSAA again); the single-view eyes are remade at
+// once.  Returns the samples they had.
+int setEyeMsaa(int samples);
 Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int height);
 
 // SpaceWarp (Meta's XR_FB_space_warp).  setMotionSize: the size of the

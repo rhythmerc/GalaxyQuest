@@ -225,6 +225,15 @@ void noteMissedRefreshes(int count);
 struct Extent {
     int width, height;
 };
+// Before rendering both eyes of `frame` with renderEye (not for eyes a
+// refresh apart, which see the head at different times): draws the
+// diorama's two eyes in one multiview pass where it can, so renderEye only
+// composites them.  Otherwise renderEye replays the frame for each eye.
+void prepareEyes(const FrameInfo& frame);
+// Debug (the headless simulator's A/B check): multiview on or off, and
+// whether prepareEyes drew the current eyes.
+void setMultiview(bool on);
+bool eyesMultiview();
 Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int height);
 
 // SpaceWarp (Meta's XR_FB_space_warp).  setMotionSize: the size of the

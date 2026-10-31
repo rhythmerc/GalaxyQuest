@@ -37,6 +37,10 @@ struct ShaderUid {
     uint32_t zTex;        // BP 0xF5: Z texture type (bits 0-1) and op (bits 2-3)
     uint32_t cutaway;     // VR cutaway variant (see gpu::EyeView); has a discard
     uint32_t screenTexGens;  // bit n: texgen n maps positions to their screen position (VR: the eye's)
+    // Multiview (GL_OVR_multiview2): both VR eyes in one pass, into the
+    // layers of an array target; the eye's data is picked by the view.
+    uint32_t multiview;
+    uint32_t arrayTex;    // bit n (multiview): unit n samples an EFB copy, an array texture with a layer per eye
 
     bool operator==(const ShaderUid& o) const { return memcmp(this, &o, sizeof(*this)) == 0; }
 };
@@ -105,7 +109,9 @@ struct PixelState {
     float efbSize[4];        // efb width/height for indirect/fog helpers
 };
 
-struct alignas(16) EyeBlock {
+// One eye's (or picture's) data; EyeBlock holds one per view, a single
+// pass uses the first.
+struct alignas(16) EyeData {
     float vrView[4][4];      // game view space -> eye space (rows)
     float vrProj[4][4];      // eye space -> clip (rows)
     int32_t vrFlags[4];      // x: 1 rendering for a VR eye, 2 one picture of the flat screen's stereo pair
@@ -114,6 +120,10 @@ struct alignas(16) EyeBlock {
     float vrEyePos[4];       // the eye in game view space (lights at the camera move there)
     float vrStereo[4];       // the stereo pair's shift (see gpu::EyeView::stereo)
     float vrStereo2[4];      // x: the pointer cursor's shift, y: 1 = the cursor goes with the HUD (gpu::EyeView::pointer)
+};
+
+struct alignas(16) EyeBlock {
+    EyeData eyes[2];  // by view (gl_ViewID_OVR); [0] outside multiview
 };
 
 }  // namespace gpu

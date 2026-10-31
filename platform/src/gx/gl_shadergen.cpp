@@ -28,17 +28,42 @@ const char* kUniformBlocks = R"(
 layout(std430, binding = 0) readonly buffer RowBuf { vec4 rows[]; };
 layout(std430, binding = 1) readonly buffer RecBuf { uint recs[]; };
 layout(std430, binding = 2) readonly buffer StateBuf { vec4 st[]; };
-layout(std140, binding = 2) uniform EyeBlock {
-    vec4 vrView[4];
-    vec4 vrProj[4];
-    ivec4 vrFlags;
-    vec4 vrFocus;
-    vec4 vrCut;
-    vec4 vrEyePos;
-    vec4 vrStereo;
-    vec4 vrStereo2;
+struct EyeData {
+    vec4 view[4];
+    vec4 proj[4];
+    ivec4 flags;
+    vec4 focus;
+    vec4 cut;
+    vec4 eyePos;
+    vec4 stereo;
+    vec4 stereo2;
 };
+layout(std140, binding = 2) uniform EyeBlock { EyeData eyes[2]; };
+#define vrView eyes[VIEW].view
+#define vrProj eyes[VIEW].proj
+#define vrFlags eyes[VIEW].flags
+#define vrFocus eyes[VIEW].focus
+#define vrCut eyes[VIEW].cut
+#define vrEyePos eyes[VIEW].eyePos
+#define vrStereo eyes[VIEW].stereo
+#define vrStereo2 eyes[VIEW].stereo2
 )";
+
+// The version, and with multiview the extension and the view: the vertex
+// shader's gl_ViewID_OVR, passed on to the fragment shader.  VIEW indexes
+// the eye block (0 outside multiview).
+void header(Out& o, const ShaderUid& u, bool vertex) {
+    o.w("#version 320 es\n");
+    if (u.multiview) {
+        if (vertex) {
+            o.w("#extension GL_OVR_multiview2 : require\nlayout(num_views = 2) in;\n");
+        }
+        o.w("precision highp float;\nprecision highp int;\n");
+        o.w(vertex ? "flat out uint v_view;\n#define VIEW gl_ViewID_OVR\n" : "flat in uint v_view;\n#define VIEW v_view\n");
+    } else {
+        o.w("precision highp float;\nprecision highp int;\n#define VIEW 0u\n");
+    }
+}
 
 }  // namespace
 
@@ -92,7 +117,7 @@ ShaderUid makeShaderUid(const uint32_t* bp, const uint32_t* xf, uint32_t vtxFlag
 // ---------------------------------------------------------------------------
 std::string genVertexShader(const ShaderUid& u) {
     Out o;
-    o.w("#version 320 es\nprecision highp float;\nprecision highp int;\n");
+    header(o, u, true);
     o.s += kUniformBlocks;
     uint32_t f = u.vtxFlags;
     o.w("layout(location = 0) in vec3 a_pos;\n");
@@ -120,6 +145,7 @@ std::string genVertexShader(const ShaderUid& u) {
     o.w("vec3 mulRows(uint r, vec4 v) { return vec3(dot(rows[r], v), dot(rows[r + 1u], v), dot(rows[r + 2u], v)); }\n");
     o.w("#define L(i) st[lbase + uint(i)]\n");
     o.w("void main() {\n");
+    if (u.multiview) o.w("  v_view = gl_ViewID_OVR;\n");
     o.w("  uint rb = vtxRec[u_firstOrdinal + uint(gl_VertexID)] * %uu;\n", (unsigned)kRecWords);
     o.w("  uint lbase = recs[rb + %uu];\n  uint pjbase = recs[rb + %uu];\n", (unsigned)kRecLights, (unsigned)kRecProj);
     o.w("  v_pix = recs[rb + %uu];\n", (unsigned)kRecPixel);
@@ -432,10 +458,18 @@ const char* alphaTest(uint32_t func, const char* ref) {
 
 std::string genFragmentShader(const ShaderUid& u) {
     Out o;
-    o.w("#version 320 es\nprecision highp float;\nprecision highp int;\n");
+    header(o, u, false);
     o.s += kUniformBlocks;
+    // smpN(uv, bias): unit N's texel; an EFB copy under multiview is an
+    // array texture with a layer per eye.
     for (int i = 0; i < 8; i++) {
-        o.w("layout(binding = %d) uniform sampler2D s_tex%d;\n", i, i);
+        if (u.multiview && ((u.arrayTex >> i) & 1)) {
+            o.w("layout(binding = %d) uniform highp sampler2DArray s_tex%d;\n", i, i);
+            o.w("vec4 smp%d(vec2 uv, float bias) { return texture(s_tex%d, vec3(uv, float(VIEW)), bias); }\n", i, i);
+        } else {
+            o.w("layout(binding = %d) uniform sampler2D s_tex%d;\n", i, i);
+            o.w("vec4 smp%d(vec2 uv, float bias) { return texture(s_tex%d, uv, bias); }\n", i, i);
+        }
     }
     o.w("flat in uint v_pix;\n");
     o.w("in vec4 v_clr0;\nin vec4 v_clr1;\n");
@@ -486,7 +520,7 @@ std::string genFragmentShader(const ShaderUid& u) {
         uint32_t scale = (u.indScale[s / 2] >> ((s & 1) * 8)) & 0xFF;
         uint32_t scaleS = scale & 15, scaleT = (scale >> 4) & 15;
         if (coord < u.numTexGens) {
-            o.w("  vec3 ind%u = floor(texture(s_tex%u, projUv(v_tex%u) / vec2(%.1f, %.1f), texSize[%u].x).abg * 255.0 + 0.5);\n", s, map, coord,
+            o.w("  vec3 ind%u = floor(smp%u(projUv(v_tex%u) / vec2(%.1f, %.1f), texSize[%u].x).abg * 255.0 + 0.5);\n", s, map, coord,
                 (double)(1u << (scaleS & 15)), (double)(1u << (scaleT & 15)), map);
         } else {
             o.w("  vec3 ind%u = vec3(0.0);\n", s);
@@ -525,7 +559,7 @@ std::string genFragmentShader(const ShaderUid& u) {
             }
         }
         if (en) {
-            o.w("  tex = ivec4(round(texture(s_tex%u, %s, texSize[%u].x)%s * 255.0));\n", map, uv.c_str(), map, swapString(u, tswap).c_str());
+            o.w("  tex = ivec4(round(smp%u(%s, texSize[%u].x)%s * 255.0));\n", map, uv.c_str(), map, swapString(u, tswap).c_str());
             if (u.zTex) {
                 o.w("  ztex = tex;\n");
             }
@@ -670,7 +704,7 @@ std::string genFragmentShader(const ShaderUid& u) {
         } else if (!strcmp(vis, "red")) {
             o.w("  o_color = vec4(1.0, 0.0, 0.0, 1.0);\n");
         } else if (!strcmp(vis, "tex")) {
-            o.w("  o_color = vec4(texture(s_tex0, projUv(v_tex0)).rgb, 1.0);\n");
+            o.w("  o_color = vec4(smp0(projUv(v_tex0), 0.0).rgb, 1.0);\n");
         }
     }
     o.w("}\n");

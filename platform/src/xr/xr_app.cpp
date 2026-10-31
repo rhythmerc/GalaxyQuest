@@ -1412,6 +1412,7 @@ void renderPair(App& a, int s, const vr::FrameInfo& frame, const XrView views[2]
         swi.timeout = XR_INFINITE_DURATION;
         XR_CHECK(xrWaitSwapchainImage(sc.handle, &swi));
     }
+    vr::prepareEyes(frame);
     for (int e = 0; e < 2; e++) {
         Swapchain& sc = a.eyes[s][e];
         vr::Extent used = vr::renderEye(e, frame, sc.fbos[idx[e]], sc.width, sc.height);
@@ -1553,6 +1554,7 @@ void renderFrame(App& a) {
         for (int e = 0; e < 2; e++) {
             idx[e] = acquireImage(a.eyes[s][e]);
         }
+        vr::prepareEyes(frame);
         for (int e = 0; e < 2; e++) {
             Swapchain& sc = a.eyes[s][e];
             vr::Extent used = vr::renderEye(e, frame, sc.fbos[idx[e]], sc.width, sc.height);

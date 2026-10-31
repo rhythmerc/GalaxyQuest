@@ -43,7 +43,18 @@ void main() {
 // pixel (kBlitPlain, kBlitCas1, kBlitCasScaled).
 const char* kBlitFs = R"(#version 320 es
 precision mediump float;
+#ifdef LAYERED
+uniform mediump sampler2DArray uTex;  // the multiview eyes, a layer each
+uniform int uLayer;
+vec4 srcTex(vec2 uv) { return texture(uTex, vec3(uv, float(uLayer))); }
+vec4 srcFetch(ivec2 p) { return texelFetch(uTex, ivec3(p, uLayer), 0); }
+ivec2 srcSize() { return textureSize(uTex, 0).xy; }
+#else
 uniform sampler2D uTex;
+vec4 srcTex(vec2 uv) { return texture(uTex, uv); }
+vec4 srcFetch(ivec2 p) { return texelFetch(uTex, p, 0); }
+ivec2 srcSize() { return textureSize(uTex, 0); }
+#endif
 uniform float uBrightness;
 uniform float uVignette;  // 0 = off .. 1 = strong
 uniform vec4 uWipe;       // closed (0..1), kind (0 fade, 1 ring), ring centre uv
@@ -71,7 +82,7 @@ void main() {
 )";
 
 const char* kBlitPlain = R"(
-vec3 sourceColor() { return texture(uTex, vUv).rgb; }
+vec3 sourceColor() { return srcTex(vUv).rgb; }
 )";
 
 // AMD FidelityFX CAS (contrast adaptive sharpening), after CasFilter in
@@ -101,7 +112,7 @@ vec3 sourceColor() { return texture(uTex, vUv).rgb; }
 // kBlitCas1: diorama and eye image the same size (Super Resolution).
 const char* kBlitCas1 = R"(
 uniform float uCasPeak;
-vec3 casLoad(ivec2 p) { return texelFetch(uTex, clamp(p, ivec2(0), textureSize(uTex, 0) - 1), 0).rgb; }
+vec3 casLoad(ivec2 p) { return srcFetch(clamp(p, ivec2(0), srcSize() - 1)).rgb; }
 vec3 sourceColor() {
     ivec2 sp = ivec2(gl_FragCoord.xy);
     vec3 a = casLoad(sp + ivec2(-1, -1));
@@ -131,7 +142,7 @@ vec3 sourceColor() {
 const char* kBlitCasScaled = R"(
 uniform float uCasPeak;
 uniform highp vec2 uCasScale;
-vec3 casLoad(ivec2 p) { return texelFetch(uTex, clamp(p, ivec2(0), textureSize(uTex, 0) - 1), 0).rgb; }
+vec3 casLoad(ivec2 p) { return srcFetch(clamp(p, ivec2(0), srcSize() - 1)).rgb; }
 vec3 sourceColor() {
     highp vec2 pp = gl_FragCoord.xy * uCasScale - 0.5;
     highp vec2 fp = floor(pp);
@@ -333,10 +344,32 @@ GLint sLayerTex, sLayerMvp, sLayerUvScale;
 // Composite programs: plain, CAS at 1:1, CAS scaling.
 struct BlitProgram {
     GLuint program = 0;
-    GLint tex, brightness, vignette, wipe, wipeColor, casPeak, casScale;
+    GLint tex, brightness, vignette, wipe, wipeColor, casPeak, casScale, layer;
 };
 enum { kBlitPlainProgram, kBlitCas1Program, kBlitCasScaledProgram };
 BlitProgram sBlit[3];
+BlitProgram sBlitLayered[3];  // the same from a layer of the multiview eyes
+
+// Multiview (GL_OVR_multiview2): both eyes of the diorama in one replay,
+// into the layers of sEyes (prepareEyes); renderEye then only composites its
+// layer.  PETARI_MULTIVIEW=0 turns it off.
+bool sMultiview = false;
+bool sMultiviewDecided = false;  // on the first frame: the renderer may start after vr::init
+BlitProgram linkBlit(const char* source, bool layered);
+
+void decideMultiview() {
+    if (sMultiviewDecided) return;
+    sMultiviewDecided = true;
+    sMultiview = gpu::renderer().multiviewSupported() && !(getenv("PETARI_MULTIVIEW") && !strcmp(getenv("PETARI_MULTIVIEW"), "0"));
+    if (sMultiview) {
+        sBlitLayered[kBlitPlainProgram] = linkBlit(kBlitPlain, true);
+        sBlitLayered[kBlitCas1Program] = linkBlit(kBlitCas1, true);
+        sBlitLayered[kBlitCasScaledProgram] = linkBlit(kBlitCasScaled, true);
+    }
+    port_log("vr: multiview %s", sMultiview ? "on" : "off");
+}
+bool sStereoDone = false;  // prepareEyes drew this frame's eyes
+int sStereoFrames = 0, sStereoFallbacks = 0;  // since the last log
 GLint sLaserMvp, sLaserCorners, sLaserColor, sLaserShape, sLaserRing;
 GLuint sMotionProgram, sMotionQuadProgram, sMotionFbo;
 GLint sMotionDepth, sMotionMatrix, sMotionDepthOverride, sMotionMaxDepth, sMotionTag;
@@ -403,6 +436,7 @@ unsigned sSkipsSeen = 0;
 float overlayBrightness() { return (1.0f - sFade) * (1.0f - sWipeDim) * (1.0f - sSkipDim); }
 
 gpu::EfbTarget sEye[2], sHud, sFlat;
+gpu::EfbTarget sEyes;  // both eyes as layers (multiview)
 bool sVrMode = false;
 vr::RigState sRig;
 vr::RigParams sRigParams;
@@ -590,11 +624,13 @@ GLuint link(const char* vs, const char* fs) {
 
 // kBlitFs with `source` as its sourceColor() (the common code goes in when
 // compile() formats it).
-BlitProgram linkBlit(const char* source) {
+BlitProgram linkBlit(const char* source, bool layered = false) {
     char fs[8192];
     snprintf(fs, sizeof(fs), kBlitFs, "%s", source);
+    std::string text = fs;
+    if (layered) text.insert(text.find('\n') + 1, "#define LAYERED\n");
     BlitProgram b;
-    b.program = link(kBlitVs, fs);
+    b.program = link(kBlitVs, text.c_str());
     b.tex = glGetUniformLocation(b.program, "uTex");
     b.brightness = glGetUniformLocation(b.program, "uBrightness");
     b.vignette = glGetUniformLocation(b.program, "uVignette");
@@ -602,13 +638,14 @@ BlitProgram linkBlit(const char* source) {
     b.wipeColor = glGetUniformLocation(b.program, "uWipeColor");
     b.casPeak = glGetUniformLocation(b.program, "uCasPeak");
     b.casScale = glGetUniformLocation(b.program, "uCasScale");
+    b.layer = glGetUniformLocation(b.program, "uLayer");
     return b;
 }
 
-void ensureTarget(gpu::EfbTarget& t, int w, int h) {
-    if (t.width != w || t.height != h) {
+void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1) {
+    if (t.width != w || t.height != h || t.layers != layers) {
         if (t.fbo) gpu::renderer().destroyTarget(t);
-        t = gpu::renderer().createTarget(w, h);
+        t = gpu::renderer().createTarget(w, h, layers);
     }
 }
 
@@ -1082,6 +1119,7 @@ const GLenum kTimeElapsed = 0x88BF;  // GL_TIME_ELAPSED_EXT
 const GLenum kGpuDisjoint = 0x8FBB;  // GL_GPU_DISJOINT_EXT
 struct EyeTimer {
     GLuint query = 0;
+    int eyes = 1;  // eyes the query spans (2: a multiview pass), each taken as an equal share
     bool pending = false;
     bool diorama = false;  // timed an eye of the diorama (the scale applies there)
     float scale = 0.0f;
@@ -1188,13 +1226,14 @@ void pollTimers() {
         GLuint ns = 0;
         glGetQueryObjectuiv(t.query, GL_QUERY_RESULT, &ns);
         t.pending = false;
-        if (!disjoint) takeEyeTime(ns / 1e6f, t);
+        for (int e = 0; e < t.eyes && !disjoint; e++) takeEyeTime(ns / 1e6f / t.eyes, t);
     }
 }
 
-void beginEyeTimer(bool diorama) {
+void beginEyeTimer(bool diorama, int eyes = 1) {
     if (!sTimersOk) return;
     EyeTimer& t = sTimers[sTimerNext];
+    t.eyes = eyes;
     if (t.pending) {
         t.pending = false;  // never read: 8 eyes old, the GPU is far behind or the result was lost
     }
@@ -1463,6 +1502,7 @@ void init() {
     sBlit[kBlitPlainProgram] = linkBlit(kBlitPlain);
     sBlit[kBlitCas1Program] = linkBlit(kBlitCas1);
     sBlit[kBlitCasScaledProgram] = linkBlit(kBlitCasScaled);
+
     sQuadProgram = link(kQuadVs, kQuadFs);
     sQuadTex = glGetUniformLocation(sQuadProgram, "uTex");
     sQuadMvp = glGetUniformLocation(sQuadProgram, "uMvp");
@@ -1513,6 +1553,7 @@ void init() {
 static int64_t sRenderNs = 0, sUploadNs = 0;
 
 void beginFrame(const FrameInfo& frame) {
+    decideMultiview();
     int64_t frameStartNs = port_host_time_ns();
     static double lastTime = 0;
     double now = frame.time;
@@ -1601,6 +1642,10 @@ void beginFrame(const FrameInfo& frame) {
         float f = sScale / swapchainScale();
         ensureTarget(sEye[e], (int)lroundf(frame.eyes[e].width * f), (int)lroundf(frame.eyes[e].height * f));
     }
+    if (sMultiview && sEye[0].width == sEye[1].width && sEye[0].height == sEye[1].height) {
+        ensureTarget(sEyes, sEye[0].width, sEye[0].height, 2);
+    }
+    sStereoDone = false;
     // SpaceWarp: this frame's view of the world, for its motion vectors.
     sMotionOn = frame.motion && sMotionW > 0;
     if (sMotionOn) {
@@ -1637,11 +1682,65 @@ void beginFrame(const FrameInfo& frame) {
     sRenderNs = port_host_time_ns() - frameStartNs;
 }
 
+// The diorama's camera for one eye.
+gpu::EyeView makeEyeView(int eye, const FrameInfo& frame) {
+    gpu::Renderer& r = gpu::renderer();
+    const EyeInfo& ei = frame.eyes[eye];
+    gpu::EyeView ev;
+    ev.index = eye;
+    xm::Mat4 eyeFromView = ei.view * sStageFromView;
+    toRowMajor(eyeFromView, ev.view);
+    toRowMajor(ei.proj, ev.proj);
+    setCutaway(ev, eyeFromView, r.camera(), sCutAmount, sCutawayTest ? 3.0f : 1.0f);
+    // The eye in game view space (game units): lights on the game's
+    // camera are lit from it.
+    xm::Mat4 viewFromEye = xm::inverse(eyeFromView);
+    ev.eyePos[0] = viewFromEye.at(0, 3);
+    ev.eyePos[1] = viewFromEye.at(1, 3);
+    ev.eyePos[2] = viewFromEye.at(2, 3);
+    ev.depthSnapshot = sMotionOn ? &sSnap[eye] : nullptr;
+    return ev;
+}
+
+void prepareEyes(const FrameInfo& frame) {
+    sStereoDone = false;
+    gpu::Renderer& r = gpu::renderer();
+    if (!sMultiview || !r.hasFrame() || !sVrMode || sEyes.width != sEye[0].width || sEyes.height != sEye[0].height) {
+        return;
+    }
+    gpu::EyeView ev[2] = {makeEyeView(0, frame), makeEyeView(1, frame)};
+    beginEyeTimer(true, 2);
+    sStereoDone = r.renderStereo(sEyes, ev, &sHud);
+    endEyeTimer();
+    if (sStereoDone) {
+        sHudFresh = true;
+        sHudDraws = r.hudDrawCount();
+        sSnapTaken[0] = sSnapTaken[1] = sMotionOn && r.snapshotTaken();
+        sStereoFrames++;
+    } else {
+        sStereoFallbacks++;  // its programs are still compiling (or EFB copies in its HUD)
+    }
+    if (sStereoFrames + sStereoFallbacks >= 600) {
+        port_log("vr: multiview %d of %d frames (the rest eye by eye)", sStereoFrames, sStereoFrames + sStereoFallbacks);
+        sStereoFrames = sStereoFallbacks = 0;
+    }
+}
+
+void setMultiview(bool on) {
+    decideMultiview();
+    sMultiview = on && gpu::renderer().multiviewSupported() && sBlitLayered[kBlitPlainProgram].program;
+    sStereoDone = false;
+}
+
+bool eyesMultiview() { return sStereoDone; }
+
 Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int height) {
     int64_t eyeStartNs = port_host_time_ns();
     sWipeDim = 0.0f;
     gpu::Renderer& r = gpu::renderer();
-    beginEyeTimer(r.hasFrame() && sVrMode);
+    // A multiview pass (prepareEyes) was timed on its own.
+    bool stereo = sStereoDone && r.hasFrame() && sVrMode;
+    if (!stereo) beginEyeTimer(r.hasFrame() && sVrMode);
     const EyeInfo& ei = frame.eyes[eye];
     xm::Mat4 viewProj = ei.proj * ei.view;
     Extent used{width, height};
@@ -1655,25 +1754,18 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         if (sSuperRes && (sUiLayers || !settingsShown()) && sEye[eye].width <= width && sEye[eye].height <= height) {
             used = {sEye[eye].width, sEye[eye].height};
         }
-        gpu::EyeView ev;
-        ev.index = eye;
         xm::Mat4 eyeFromView = ei.view * sStageFromView;
-        toRowMajor(eyeFromView, ev.view);
-        toRowMajor(ei.proj, ev.proj);
-        setCutaway(ev, eyeFromView, r.camera(), sCutAmount, sCutawayTest ? 3.0f : 1.0f);
-        // The eye in game view space (game units): lights on the game's
-        // camera are lit from it.
-        xm::Mat4 viewFromEye = xm::inverse(eyeFromView);
-        ev.eyePos[0] = viewFromEye.at(0, 3);
-        ev.eyePos[1] = viewFromEye.at(1, 3);
-        ev.eyePos[2] = viewFromEye.at(2, 3);
-        ev.depthSnapshot = sMotionOn ? &sSnap[eye] : nullptr;
-        r.render(sEye[eye], &ev, &sHud, eye == 0 ? gpu::HudMode::Target : gpu::HudMode::Skip);
-        if (eye == 0) {
-            sHudFresh = true;
-            sHudDraws = r.hudDrawCount();
+        if (!stereo) {
+            gpu::EyeView ev = makeEyeView(eye, frame);
+            r.render(sEye[eye], &ev, &sHud, eye == 0 ? gpu::HudMode::Target : gpu::HudMode::Skip);
+            if (eye == 0) {
+                sHudFresh = true;
+                sHudDraws = r.hudDrawCount();
+            }
+            sSnapTaken[eye] = sMotionOn && r.snapshotTaken();
         }
-        sSnapTaken[eye] = sMotionOn && r.snapshotTaken();
+        // The diorama's picture: this eye's target, or its layer of sEyes.
+        const gpu::EfbTarget& src = stereo ? sEyes : sEye[eye];
 
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         // The composite covers the whole image: no need to load its old
@@ -1688,18 +1780,19 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         // FidelityFX CAS sharpens the diorama as it goes in (and scales it
         // when the sizes differ).
-        bool sameSize = used.width == sEye[eye].width && used.height == sEye[eye].height;
-        const BlitProgram& blit = sBlit[!sSharpen ? kBlitPlainProgram : sameSize ? kBlitCas1Program : kBlitCasScaledProgram];
+        bool sameSize = used.width == src.width && used.height == src.height;
+        const BlitProgram& blit = (stereo ? sBlitLayered : sBlit)[!sSharpen ? kBlitPlainProgram : sameSize ? kBlitCas1Program : kBlitCasScaledProgram];
         glUseProgram(blit.program);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, sEye[eye].color);
+        glBindTexture(stereo ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, src.color);
         glBindSampler(0, 0);
         glUniform1i(blit.tex, 0);
+        if (stereo) glUniform1i(blit.layer, eye);
         glUniform1f(blit.brightness, (1.0f - sFade) * (1.0f - sSkipDim));
         glUniform1f(blit.vignette, sVignette);
         if (sSharpen) {
             glUniform1f(blit.casPeak, -1.0f / (8.0f + (5.0f - 8.0f) * sSharpness));
-            glUniform2f(blit.casScale, (float)sEye[eye].width / used.width, (float)sEye[eye].height / used.height);
+            glUniform2f(blit.casScale, (float)src.width / used.width, (float)src.height / used.height);
         }
         // The game's screen wipe, across the whole view.
         int wipeKind;

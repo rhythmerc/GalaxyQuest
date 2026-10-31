@@ -27,6 +27,7 @@ extern "C" void port_headless_write_png(const char* path, const unsigned char* r
 namespace gpu {
 
 int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLSTOP")) : -1;
+bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 
 // ---------------------------------------------------------------------------
 // Deferred GL deletes (texture images die on whichever thread drops them)
@@ -200,16 +201,19 @@ u64 hashWords(const u32* w, size_t n) {
 struct CopyTex {
     GLuint tex = 0, fbo = 0;
     int w = 0, h = 0;
+    int layers = 1;  // 2: a multiview copy (2D array, a layer per eye)
     u64 frame = 0;  // frame whose replay last wrote it
 };
 
 // EFB copies land in textures keyed like texture memory: by destination
 // address, one set per render slot (flat view, left eye, right eye), so a
 // texture read before this frame's copy to its address still holds the
-// previous frame's copy of the same view, as on the console.  The EFB->XFB
-// copy (flat view only) has a key of its own.
+// previous frame's copy of the same view, as on the console.  Multiview
+// renders copy both eyes at once into slot 3 (arrays).  The EFB->XFB copy
+// (flat view only) has a key of its own.
 inline u64 copyKey(u32 slot, u32 addr) { return ((u64)slot << 32) | (addr >> 5); }
 const u64 kXfbCopyKey = ~0ull;
+const u32 kMultiviewCopySlot = 3;
 
 }  // namespace
 
@@ -221,6 +225,18 @@ struct Prepared {
     std::vector<Item> items;
     std::vector<ShaderUid> uids;
     std::vector<GLuint> cutProgs;  // cutaway variants of uids' programs, 0 until resolved
+    // Multiview variants by item (plain and cutaway), 0 until resolved;
+    // mvOk: -1 not yet checked, 0 the frame can't go through multiview.
+    std::vector<GLuint> mvProgs, mvCutProgs;
+    int mvOk = -1;
+    // Where the EFB's depth is last touched (render-pass hygiene on the
+    // tiler; analyzeDepth): the last item outside the HUD reading or writing
+    // it, counting the closing Z clear (lastDepthUse) or not
+    // (lastDepthUseNoZClear), and whether nothing outside the HUD uses depth
+    // after that Z clear, so VR eyes with the HUD on a target of its own can
+    // leave it out (zclearSkippable).
+    int lastDepthUse = -1, lastDepthUseNoZClear = -1;
+    bool zclearSkippable = false;
     std::vector<float> rows;    // vec4 matrix rows
     std::vector<u32> recs;      // kRecWords per draw record
     std::vector<float> states;  // vec4 light / projection / pixel states
@@ -325,6 +341,11 @@ struct Renderer::Impl {
     int frameBufNext = 0;
     GLuint copyProgram = 0, copyVao = 0;
     GLint copyRectLoc = -1, copyModeLoc = -1, copyDepthLoc = -1;
+    // Multiview (GL_OVR_multiview2): the copy program for layered EFBs.
+    typedef void (*FramebufferTextureMultiview)(GLenum, GLenum, GLuint, GLint, GLint, GLsizei);
+    FramebufferTextureMultiview framebufferTextureMultiview = nullptr;
+    GLuint copyProgramMv = 0;
+    GLint copyRectLocMv = -1, copyModeLocMv = -1;
 
     // The frame being replayed.
     std::unique_ptr<Prepared> cur;
@@ -363,9 +384,14 @@ struct Renderer::Impl {
     void upload(Prepared& p, bool syncPrograms);
     void workerMain();
     void requestLatest();
-    void execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode, Renderer& r);
+    // `views` eyes (2: multiview into a two-layer efb) or none (eyes null).
+    void execute(EfbTarget& efb, const EyeView* eyes, int views, EfbTarget* hud, HudMode hudMode, Renderer& r);
     void doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr);
-    CopyTex& copyTex(u64 key, int w, int h);
+    CopyTex& copyTex(u64 key, int w, int h, int layers = 1);
+    void analyzeDepth(Prepared& p);
+    // Resolves the current frame's multiview programs (queuing the missing
+    // ones); true when the frame can be rendered with them now.
+    bool resolveMultiview(bool cut);
     void evictCopies();
     bool snapshotTaken = false;    // the last execute() filled eye->depthSnapshot
     int hudDraws = 0;              // draws the last execute() sent to the HUD target
@@ -418,6 +444,7 @@ void main() {
 )";
 
 void Renderer::Impl::init() {
+    gPassHygiene = getenv("PETARI_NO_PASSOPT") == nullptr;
     for (FrameBuffers& fb : frameBufs) {
         glGenBuffers(6, fb.buf);
     }
@@ -456,6 +483,35 @@ void Renderer::Impl::init() {
     copyRectLoc = glGetUniformLocation(copyProgram, "u_rect");
     copyModeLoc = glGetUniformLocation(copyProgram, "u_mode");
     glGenVertexArrays(1, &copyVao);
+
+    // Multiview: the extension, and the copy program reading the layer of
+    // the view it draws.
+    bool mv2 = false;
+    for (GLint i = 0; i < numExt; i++) {
+        if (!strcmp((const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i), "GL_OVR_multiview2")) mv2 = true;
+    }
+    if (mv2 && !debugEnv("PETARI_NO_MULTIVIEW")) {
+        framebufferTextureMultiview = (FramebufferTextureMultiview)eglGetProcAddress("glFramebufferTextureMultiviewOVR");
+    }
+    if (framebufferTextureMultiview) {
+        auto replaced = [](std::string t, const char* from, const char* to) {
+            for (size_t at = t.find(from); at != std::string::npos; at = t.find(from, at + strlen(to))) t.replace(at, strlen(from), to);
+            return t;
+        };
+        std::string mvVs = replaced(kCopyVs, "#version 320 es\n", "#version 320 es\n#extension GL_OVR_multiview2 : require\nlayout(num_views = 2) in;\nflat out uint v_view;\n");
+        mvVs = replaced(mvVs, "void main() {\n", "void main() {\n    v_view = gl_ViewID_OVR;\n");
+        std::string mvFs = replaced(kCopyFs, "uniform sampler2D", "uniform highp sampler2DArray");
+        mvFs = replaced(mvFs, "in vec2 v_uv;\n", "in vec2 v_uv;\nflat in uint v_view;\n");
+        mvFs = replaced(mvFs, ", v_uv)", ", vec3(v_uv, float(v_view)))");
+        GLuint mvs = compileShader(GL_VERTEX_SHADER, mvVs.c_str()), mfs = compileShader(GL_FRAGMENT_SHADER, mvFs.c_str());
+        copyProgramMv = linkProgram(mvs, mfs);
+        glDeleteShader(mvs);
+        glDeleteShader(mfs);
+        copyRectLocMv = glGetUniformLocation(copyProgramMv, "u_rect");
+        copyModeLocMv = glGetUniformLocation(copyProgramMv, "u_mode");
+        if (!copyProgramMv) framebufferTextureMultiview = nullptr;
+    }
+    port_log("gl: multiview %s", framebufferTextureMultiview ? "available" : mv2 ? "off (PETARI_NO_MULTIVIEW)" : "not supported");
     loadShaderCache();
     ready = true;
 }
@@ -741,22 +797,30 @@ GLuint Renderer::Impl::sampler(u32 mode0, u32 mode1, u32 levels) {
     return s;
 }
 
-CopyTex& Renderer::Impl::copyTex(u64 key, int w, int h) {
+CopyTex& Renderer::Impl::copyTex(u64 key, int w, int h, int layers) {
     CopyTex& c = copies[key];
-    if (c.tex && (c.w != w || c.h != h)) {
+    if (c.tex && (c.w != w || c.h != h || c.layers != layers)) {
         glDeleteTextures(1, &c.tex);
         glDeleteFramebuffers(1, &c.fbo);
         c.tex = c.fbo = 0;
     }
     if (!c.tex) {
         glGenTextures(1, &c.tex);
-        glBindTexture(GL_TEXTURE_2D, c.tex);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
         glGenFramebuffers(1, &c.fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, c.fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c.tex, 0);
+        if (layers > 1) {
+            glBindTexture(GL_TEXTURE_2D_ARRAY, c.tex);
+            glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, w, h, layers);
+            glBindFramebuffer(GL_FRAMEBUFFER, c.fbo);
+            framebufferTextureMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, c.tex, 0, 0, layers);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, c.tex);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+            glBindFramebuffer(GL_FRAMEBUFFER, c.fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c.tex, 0);
+        }
         c.w = w;
         c.h = h;
+        c.layers = layers;
     }
     c.frame = cur->number;
     return c;
@@ -1537,6 +1601,39 @@ void Renderer::Impl::upload(Prepared& p, bool syncPrograms) {
         }
     }
     p.cutProgs.assign(p.uids.size(), 0);
+    p.mvProgs.clear();
+    p.mvCutProgs.clear();
+    p.mvOk = -1;
+    analyzeDepth(p);
+}
+
+void Renderer::Impl::analyzeDepth(Prepared& p) {
+    p.lastDepthUse = p.lastDepthUseNoZClear = -1;
+    p.zclearSkippable = false;
+    bool inHud = false, inZClear = false, sawZClear = false, usedAfterZClear = false;
+    for (size_t i = 0; i < p.items.size(); i++) {
+        const Item& it = p.items[i];
+        bool use = false;
+        if (it.type == IT_MARKER) {
+            if (it.marker == MARK_HUD_BEGIN || it.marker == MARK_HUD_END) inHud = it.marker == MARK_HUD_BEGIN;
+            if (it.marker == MARK_ZCLEAR_BEGIN) inZClear = sawZClear = true;
+            if (it.marker == MARK_ZCLEAR_END) inZClear = false;
+            use = it.marker == MARK_SCENE_DEPTH;  // SpaceWarp's snapshot reads depth and stencil
+        } else if (inHud) {
+            continue;
+        } else if (it.type == IT_DRAW) {
+            use = it.depthTest || it.depthWrite;
+        } else if (it.type == IT_COPY) {
+            bool zcopy = (it.copyPixFmt & 7) == 3;
+            bool zclear = ((it.copy[9] >> 11) & 1) && ((it.copyZmode >> 4) & 1);
+            use = zcopy || zclear;
+        }
+        if (!use) continue;
+        p.lastDepthUse = (int)i;
+        if (!inZClear) p.lastDepthUseNoZClear = (int)i;
+        if (sawZClear && !inZClear) usedAfterZClear = true;
+    }
+    p.zclearSkippable = sawZClear && !usedAfterZClear;
 }
 
 // Worker thread: builds the newest requested frame.
@@ -1651,7 +1748,9 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         }
         if (dw < 1) dw = 1;
         if (dh < 1) dh = 1;
-        CopyTex& dst = copyTex(copyKey(copySlot, (cp[3] & 0xFFFFFF) << 5), dw, dh);
+        // From a multiview EFB, both eyes' copies at once (layer per eye).
+        bool layered = src.layers > 1;
+        CopyTex& dst = copyTex(copyKey(copySlot, (cp[3] & 0xFFFFFF) << 5), dw, dh, src.layers);
         u32 fmt = ((ctrl >> 4) & 7) | (((ctrl >> 3) & 1) << 3);
         bool intensity = (ctrl >> 15) & 1;
         bool zcopy = (it.copyPixFmt & 7) == 3;
@@ -1701,14 +1800,16 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glUseProgram(copyProgram);
-        glUniform4f(copyRectLoc, sx0 / (float)src.width, sy0 / (float)src.height, sx1 / (float)src.width, sy1 / (float)src.height);
-        glUniform1i(copyModeLoc, mode);
+        GLenum srcTarget = layered ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+        glUseProgram(layered ? copyProgramMv : copyProgram);
+        glUniform4f(layered ? copyRectLocMv : copyRectLoc, sx0 / (float)src.width, sy0 / (float)src.height, sx1 / (float)src.width,
+                    sy1 / (float)src.height);
+        glUniform1i(layered ? copyModeLocMv : copyModeLoc, mode);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, src.color);
+        glBindTexture(srcTarget, src.color);
         glBindSampler(0, 0);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, src.depth);
+        glBindTexture(srcTarget, src.depth);
         glBindSampler(1, 0);
         glBindVertexArray(copyVao);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1727,10 +1828,28 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
 
     if (clear) {
         glBindFramebuffer(GL_FRAMEBUFFER, src.fbo);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
         u32 cm = it.copyCmode;
         bool colorUpd = (cm >> 3) & 1, alphaUpd = (cm >> 4) & 1, zUpd = (it.copyZmode >> 4) & 1;
+        // A clear of the whole target goes without the scissor, after
+        // dropping what it replaces, so the tiler starts the next pass from
+        // the clear instead of loading the old contents.  Depth is cleared
+        // with its stencil (one D24S8 buffer; the stencil only holds
+        // SpaceWarp's player tags): clearing half of it means loading it.
+        bool whole = gPassHygiene && sx0 <= 0 && sy0 <= 0 && sx1 >= src.width && sy1 >= src.height;
+        if (whole) {
+            GLenum drop[3];
+            GLsizei n = 0;
+            if (colorUpd && alphaUpd) drop[n++] = GL_COLOR_ATTACHMENT0;
+            if (zUpd) {
+                drop[n++] = GL_DEPTH_ATTACHMENT;
+                drop[n++] = GL_STENCIL_ATTACHMENT;
+            }
+            if (n) glInvalidateFramebuffer(GL_FRAMEBUFFER, n, drop);
+            glDisable(GL_SCISSOR_TEST);
+        } else {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
+        }
         GLbitfield mask = 0;
         if (colorUpd || alphaUpd) {
             glColorMask(colorUpd, colorUpd, colorUpd, alphaUpd);
@@ -1747,6 +1866,11 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
             glDepthMask(GL_TRUE);
             glClearDepthf((cp[8] & 0xFFFFFF) / 16777215.0f);
             mask |= GL_DEPTH_BUFFER_BIT;
+            if (gPassHygiene) {
+                glStencilMask(0xFF);
+                glClearStencil(0);
+                mask |= GL_STENCIL_BUFFER_BIT;
+            }
         }
         if (mask) {
             glClear(mask);
@@ -1754,7 +1878,9 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
     }
 }
 
-void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode, Renderer& r) {
+void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, EfbTarget* hud, HudMode hudMode, Renderer& r) {
+    const EyeView* eye = eyes;  // the (first) eye
+    bool multiview = views == 2;
     const std::vector<Item>& items = cur->items;
     const std::vector<std::shared_ptr<TexImage>>& textures = cur->frame->textures;
     u32 nativeW = cur->nativeW, nativeH = cur->nativeH;
@@ -1767,20 +1893,24 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
     memset(&eb, 0, sizeof(eb));
     // A VR eye, as opposed to a flat replay or one of its stereo pair.
     bool vrEye = eye && !eye->flatStereo;
-    if (vrEye) {
-        for (int i = 0; i < 16; i++) {
-            eb.vrView[i / 4][i % 4] = eye->view[i];
-            eb.vrProj[i / 4][i % 4] = eye->proj[i];
+    for (int v = 0; eye && v < (multiview ? 2 : 1); v++) {
+        const EyeView& ev = eyes[v];
+        EyeData& ed = eb.eyes[v];
+        if (vrEye) {
+            for (int i = 0; i < 16; i++) {
+                ed.vrView[i / 4][i % 4] = ev.view[i];
+                ed.vrProj[i / 4][i % 4] = ev.proj[i];
+            }
+            ed.vrFlags[0] = 1;
+            memcpy(ed.vrFocus, ev.focus, sizeof(ed.vrFocus));
+            memcpy(ed.vrCut, ev.cut, sizeof(ed.vrCut));
+            memcpy(ed.vrEyePos, ev.eyePos, sizeof(ed.vrEyePos));
+        } else {
+            ed.vrFlags[0] = 2;
+            memcpy(ed.vrStereo, ev.stereo, sizeof(ed.vrStereo));
+            ed.vrStereo2[0] = ev.pointer[0];
+            ed.vrStereo2[1] = ev.pointer[1];
         }
-        eb.vrFlags[0] = 1;
-        memcpy(eb.vrFocus, eye->focus, sizeof(eb.vrFocus));
-        memcpy(eb.vrCut, eye->cut, sizeof(eb.vrCut));
-        memcpy(eb.vrEyePos, eye->eyePos, sizeof(eb.vrEyePos));
-    } else if (eye) {
-        eb.vrFlags[0] = 2;
-        memcpy(eb.vrStereo, eye->stereo, sizeof(eb.vrStereo));
-        eb.vrStereo2[0] = eye->pointer[0];
-        eb.vrStereo2[1] = eye->pointer[1];
     }
     eyeUbo = eyeUbos[eyeUboNext];
     eyeUboNext = (eyeUboNext + 1) % 8;
@@ -1791,16 +1921,16 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
     // the background on first use (a draw keeps its plain program until
     // then).  The variants are only used while needed: their discard costs
     // the GPU its early depth rejection.
-    bool cutActive = vrEye && eye->focus[3] > 0.0f;
+    bool cutActive = vrEye && (eye->focus[3] > 0.0f || (multiview && eyes[1].focus[3] > 0.0f));
     std::vector<GLuint>& cutProgs = this->cur->cutProgs;
-    copySlot = eye ? 1 + (eye->index & 1) : 0;
+    copySlot = multiview ? kMultiviewCopySlot : eye ? 1 + (eye->index & 1) : 0;
     // PETARI_COPYDUMP_EYE=1: the left eye's copies instead of the flat replay's.
     static const bool sDumpEye = debugEnv("PETARI_COPYDUMP_EYE") != nullptr;
-    dumpingCopies = (sDumpEye ? (eye && eye->index == 0) : !eye) && debugEnv("PETARI_COPYDUMP") && copyDumpFrame != this->cur->number;
+    dumpingCopies = !multiview && (sDumpEye ? (eye && eye->index == 0) : !eye) && debugEnv("PETARI_COPYDUMP") && copyDumpFrame != this->cur->number;
     if (dumpingCopies) {
         copyDumpFrame = this->cur->number;
     }
-    if (cutActive) {
+    if (cutActive && !multiview) {
         const std::vector<ShaderUid>& frameUids = this->cur->uids;
         for (size_t i = 0; i < frameUids.size() && i < cutProgs.size(); i++) {
             if (!cutProgs[i] && !frameUids[i].hud) {
@@ -1829,8 +1959,12 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     };
     clearTarget(efb, false);
-    if (hudMode == HudMode::Target) {
+    // The HUD target is cleared when its first draw comes (or at the end),
+    // so the EFB's pass is not broken by it before the scene is drawn.
+    bool hudCleared = hudMode != HudMode::Target;
+    if (!hudCleared && !gPassHygiene) {
         clearTarget(*hud, true);
+        hudCleared = true;
     }
     bool inHudSection = false;
     // SpaceWarp: the player's draws tag the stencil buffer (see
@@ -1844,7 +1978,15 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
     }
 
     EfbTarget* cur = &efb;
-    glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+    // Framebuffers are bound only when something is drawn, copied or cleared
+    // in them: a bind with nothing after it ends the pass before (on the
+    // tiler, a store) for nothing.
+    glBindFramebuffer(GL_FRAMEBUFFER, efb.fbo);
+    EfbTarget* bound = &efb;
+    // The VR eyes' closing Z clear, when nothing reads the depth after it.
+    bool skipZClear = gPassHygiene && eye && !eye->flatStereo && hudMode == HudMode::Target && this->cur->zclearSkippable;
+    int lastDepthUse = skipZClear ? this->cur->lastDepthUseNoZClear : this->cur->lastDepthUse;
+    bool efbDepthDropped = false, inZClear = false;
     GLuint lastProgram = ~0u, lastVao = ~0u;
     GLint ordinalLoc = -1;
     // GL state the batches so far left: only changes go to the driver (a
@@ -1864,6 +2006,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         GLenum cullFace;
         int stencilMask, stencilRef;
         GLuint tex[8], samp[8];
+        GLuint texArray[8];  // GL_TEXTURE_2D_ARRAY bindings (multiview EFB copies)
         int unit;
         void forget() { memset(this, 0xFF, sizeof(*this)); }
     } gs;
@@ -1936,14 +2079,15 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             gs.cullFace = face;
         }
     };
-    auto bindTexture = [&gs](int u, GLuint tex, GLuint samp) {
-        if (gs.tex[u] != tex) {
+    auto bindTexture = [&gs](int u, GLuint tex, GLuint samp, bool array = false) {
+        GLuint& bound = array ? gs.texArray[u] : gs.tex[u];
+        if (bound != tex) {
             if (gs.unit != u) {
                 glActiveTexture(GL_TEXTURE0 + u);
                 gs.unit = u;
             }
-            glBindTexture(GL_TEXTURE_2D, tex);
-            gs.tex[u] = tex;
+            glBindTexture(array ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, tex);
+            bound = tex;
         }
         if (gs.samp[u] != samp) {
             glBindSampler(u, samp);
@@ -1963,6 +2107,18 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             gs.stencilRef = ref;
         }
     };
+    auto bindCur = [&]() {
+        if (cur == hud && !hudCleared) {
+            clearTarget(*hud, true);
+            hudCleared = true;
+            bound = hud;
+            gs.forget();
+        }
+        if (bound != cur) {
+            glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+            bound = cur;
+        }
+    };
     glBindBufferBase(GL_UNIFORM_BUFFER, 2, eyeUbo);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, rowBuf);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, recBuf);
@@ -1971,6 +2127,19 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
 
     int stopAfter = gDebugStopAfterDraws;
     for (const Item& it : items) {
+        int index = (int)(&it - items.data());
+        if (it.type == IT_MARKER && (it.marker == MARK_ZCLEAR_BEGIN || it.marker == MARK_ZCLEAR_END)) {
+            inZClear = it.marker == MARK_ZCLEAR_BEGIN;
+            continue;
+        }
+        if (inZClear && skipZClear) {
+            static bool sLogged = false;
+            if (!sLogged) {
+                sLogged = true;
+                port_log("gl: the VR eyes leave out the closing Z clear (nothing reads their depth after it)");
+            }
+            continue;
+        }
         if (stopAfter >= 0 && it.type == IT_DRAW) {
             if (stopAfter < (int)it.draws) {
                 break;
@@ -1980,14 +2149,17 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         if (it.type == IT_MARKER) {
             if (it.marker == MARK_SCENE_DEPTH && tagPlayer && cur == &efb) {
                 // The scene's depth and the player tags, at the snapshot's
-                // size (nearest sample).
-                EfbTarget& snap = *eye->depthSnapshot;
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, efb.fbo);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap.fbo);
+                // size (nearest sample); under multiview each eye's from its
+                // layer.
                 glDisable(GL_SCISSOR_TEST);
-                glBlitFramebuffer(0, 0, efb.width, efb.height, 0, 0, snap.width, snap.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
-                                  GL_NEAREST);
-                glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+                for (int v = 0; v < (multiview ? 2 : 1); v++) {
+                    EfbTarget& snap = *eyes[v].depthSnapshot;
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, multiview ? efb.layerFbo[v] : efb.fbo);
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap.fbo);
+                    glBlitFramebuffer(0, 0, efb.width, efb.height, 0, 0, snap.width, snap.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                                      GL_NEAREST);
+                }
+                bound = nullptr;
                 gs.forget();
                 snapshotTaken = true;
                 continue;
@@ -1997,8 +2169,19 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             }
             inHudSection = it.marker == MARK_HUD_BEGIN;
             if (hudMode == HudMode::Target) {
+                // Leaving the EFB with its depth no longer needed: dropped
+                // while its pass is open, so the tiler never stores it.
+                if (gPassHygiene && inHudSection && cur == &efb && bound == &efb && !efbDepthDropped && index > lastDepthUse) {
+                    const GLenum depthOnly[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+                    glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
+                    efbDepthDropped = true;
+                    static bool sLogged = false;
+                    if (!sLogged) {
+                        sLogged = true;
+                        port_log("gl: EFB depth dropped at the HUD (item %d, last depth use %d)", index, lastDepthUse);
+                    }
+                }
                 cur = inHudSection ? hud : &efb;
-                glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
             }
             continue;
         }
@@ -2009,8 +2192,9 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         if (it.type == IT_COPY) {
             static const bool noCopies = debugEnv("PETARI_NOCOPY") != nullptr;  // perf experiments
             if (noCopies && !((it.copy[9] >> 14) & 1)) continue;
+            bindCur();
             doCopy(it, *cur, r, eye != nullptr);
-            glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+            bound = nullptr;  // doCopy bound others
             lastProgram = ~0u;
             lastVao = ~0u;
             gs.forget();
@@ -2019,6 +2203,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         if (!it.program || !it.idxCount) {
             continue;
         }
+        bindCur();
         EfbTarget& t = *cur;
         float fx = (float)t.width / (float)nativeW, fy = (float)t.height / (float)nativeH;
         if (it.useVr && vrEye) {
@@ -2073,7 +2258,11 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         }
 
         GLuint prog = it.program;
-        if (cutActive && it.useVr && it.uid < cutProgs.size() && cutProgs[it.uid]) {
+        bool mvDraw = multiview && !toHudTarget;  // into the layered EFB
+        if (mvDraw) {
+            size_t i = (size_t)(&it - items.data());
+            prog = cutActive && it.useVr && this->cur->mvCutProgs[i] ? this->cur->mvCutProgs[i] : this->cur->mvProgs[i];
+        } else if (cutActive && it.useVr && it.uid < cutProgs.size() && cutProgs[it.uid]) {
             prog = cutProgs[it.uid];
         }
         if (prog != lastProgram) {
@@ -2089,7 +2278,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             }
             if (tr & 0x80000000u) {
                 auto cit = copies.find(copyKey(copySlot, (tr & 0x7FFFFFFF) << 5));
-                bindTexture(u, cit != copies.end() ? cit->second.tex : 0, sampler(it.texMode0[u], it.texMode1[u], 1));
+                bindTexture(u, cit != copies.end() ? cit->second.tex : 0, sampler(it.texMode0[u], it.texMode1[u], 1), mvDraw);
             } else if (tr < textures.size()) {
                 bindTexture(u, textures[tr]->glTex, sampler(it.texMode0[u], it.texMode1[u], textures[tr]->levels));
             }
@@ -2115,11 +2304,16 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
     // Nothing reads the depth buffers after the frame (the next frame starts
     // by clearing them; SpaceWarp's snapshot was taken on the way): the
     // tiler need not write them back to memory.
+    // Whichever target is still bound first (binding another would end its
+    // pass and store it); the EFB again only if it is the one bound.
     const GLenum depthOnly[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
-    glBindFramebuffer(GL_FRAMEBUFFER, efb.fbo);
-    glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
-    if (hudMode == HudMode::Target) {
-        glBindFramebuffer(GL_FRAMEBUFFER, hud->fbo);
+    if (bound) {
+        glBindFramebuffer(GL_FRAMEBUFFER, bound->fbo);  // the same: a no-op
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
+    }
+    if (!hudCleared) {
+        // No HUD draws this frame: the target is still shown cleared.
+        clearTarget(*hud, true);
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
     }
 }
@@ -2137,7 +2331,40 @@ bool Renderer::init() {
     return sImpl->ready;
 }
 
-EfbTarget Renderer::createTarget(int width, int height) {
+EfbTarget Renderer::createTarget(int width, int height, int layers) {
+    if (layers > 1) {
+        // Multiview: 2D arrays, rendered to as a whole (fbo) and read layer
+        // by layer (layerFbo).
+        EfbTarget t;
+        t.width = width;
+        t.height = height;
+        t.layers = layers;
+        glGenTextures(1, &t.color);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, t.color);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, width, height, layers);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glGenTextures(1, &t.depth);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, t.depth);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_DEPTH24_STENCIL8, width, height, layers);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glGenFramebuffers(1, &t.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, 0, layers);
+        sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, 0, layers);
+        GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (st != GL_FRAMEBUFFER_COMPLETE) {
+            port_log("gl: multiview target %dx%d incomplete (0x%x)", width, height, st);
+        }
+        for (int l = 0; l < layers && l < 2; l++) {
+            glGenFramebuffers(1, &t.layerFbo[l]);
+            glBindFramebuffer(GL_FRAMEBUFFER, t.layerFbo[l]);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, l);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, l);
+        }
+        return t;
+    }
     EfbTarget t;
     t.width = width;
     t.height = height;
@@ -2199,6 +2426,7 @@ bool Renderer::setFoveation(EfbTarget& t, float focalX, float focalY, float gain
 }
 
 void Renderer::destroyTarget(EfbTarget& t) {
+    glDeleteFramebuffers(2, t.layerFbo);
     glDeleteFramebuffers(1, &t.fbo);
     glDeleteTextures(1, &t.color);
     glDeleteTextures(1, &t.depth);
@@ -2294,7 +2522,85 @@ void Renderer::render(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMod
         }
         return;
     }
-    sImpl->execute(efb, eye, hud, hudMode, *this);
+    sImpl->execute(efb, eye, eye ? 1 : 0, hud, hudMode, *this);
+}
+
+bool Renderer::Impl::resolveMultiview(bool cut) {
+    Prepared& p = *cur;
+    const std::vector<Item>& items = p.items;
+    if (p.mvOk == 0) {
+        return false;
+    }
+    if (p.mvOk < 0) {
+        // The HUD is drawn as for a single eye, from the 2D copies: a frame
+        // with EFB copies in its HUD (made there, or sampled there) is left
+        // to the per-eye path.
+        bool inHud = false;
+        for (const Item& it : items) {
+            if (it.type == IT_MARKER && (it.marker == MARK_HUD_BEGIN || it.marker == MARK_HUD_END)) {
+                inHud = it.marker == MARK_HUD_BEGIN;
+            } else if (inHud && it.type == IT_COPY) {
+                p.mvOk = 0;
+            } else if (inHud && it.type == IT_DRAW) {
+                for (int u = 0; u < 8; u++) {
+                    if ((it.texMask & (1u << u)) && it.tex[u] != ~0u && (it.tex[u] & 0x80000000u)) p.mvOk = 0;
+                }
+            }
+        }
+        if (p.mvOk == 0) {
+            return false;
+        }
+        p.mvOk = 1;
+        p.mvProgs.assign(items.size(), 0);
+        p.mvCutProgs.assign(items.size(), 0);
+    }
+    // Each draw outside the HUD: its program with multiview and the units
+    // sampling EFB copies as arrays (and the cutaway variant of the 3D ones,
+    // while the cutaway is on).  All must be ready.
+    bool ready = true;
+    bool inHud = false;
+    for (size_t i = 0; i < items.size(); i++) {
+        const Item& it = items[i];
+        if (it.type == IT_MARKER && (it.marker == MARK_HUD_BEGIN || it.marker == MARK_HUD_END)) {
+            inHud = it.marker == MARK_HUD_BEGIN;
+            continue;
+        }
+        if (it.type != IT_DRAW || inHud || !it.program || !it.idxCount) {
+            continue;
+        }
+        bool wantCut = cut && it.useVr;
+        if (p.mvProgs[i] && (!wantCut || p.mvCutProgs[i])) {
+            continue;
+        }
+        ShaderUid u = p.uids[it.uid];
+        u.multiview = 1;
+        for (int t = 0; t < 8; t++) {
+            if ((it.texMask & (1u << t)) && it.tex[t] != ~0u && (it.tex[t] & 0x80000000u)) u.arrayTex |= 1u << t;
+        }
+        if (!p.mvProgs[i]) {
+            p.mvProgs[i] = program(u, false);
+        }
+        if (wantCut && !p.mvCutProgs[i]) {
+            u.cutaway = 1;
+            p.mvCutProgs[i] = program(u, false);
+        }
+        ready = ready && p.mvProgs[i] && (!wantCut || p.mvCutProgs[i]);
+    }
+    return ready;
+}
+
+bool Renderer::multiviewSupported() const { return sImpl && sImpl->framebufferTextureMultiview; }
+
+bool Renderer::renderStereo(EfbTarget& efb, const EyeView eyes[2], EfbTarget* hud) {
+    if (!hasFrame() || !multiviewSupported() || efb.layers != 2 || eyes[0].flatStereo) {
+        return false;
+    }
+    bool cut = eyes[0].focus[3] > 0.0f || eyes[1].focus[3] > 0.0f;
+    if (!sImpl->resolveMultiview(cut)) {
+        return false;
+    }
+    sImpl->execute(efb, eyes, 2, hud, HudMode::Target, *this);
+    return true;
 }
 
 bool Renderer::snapshotTaken() const { return sImpl && sImpl->snapshotTaken; }

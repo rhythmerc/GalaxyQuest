@@ -13,9 +13,13 @@
 namespace gpu {
 
 // An "EFB": color + depth-stencil textures the game's draws render into.
+// With two layers (multiview, a layer per eye) the textures are 2D arrays,
+// `fbo` renders to both layers at once and layerFbo[n] reads layer n.
 struct EfbTarget {
     GLuint fbo = 0, color = 0, depth = 0;
     int width = 0, height = 0;
+    int layers = 1;
+    GLuint layerFbo[2] = {0, 0};
 };
 
 // The frame's main 3D camera as recorded by the game (CMD_CAMERA).
@@ -85,7 +89,8 @@ struct EyeView {
 class Renderer {
 public:
     bool init();
-    EfbTarget createTarget(int width, int height);
+    // layers = 2: a multiview target (see multiviewSupported()).
+    EfbTarget createTarget(int width, int height, int layers = 1);
     // Depth-stencil only (no color), sampled with nearest filtering.
     EfbTarget createDepthTarget(int width, int height);
     void destroyTarget(EfbTarget& t);
@@ -107,6 +112,15 @@ public:
     // draws after the frame's camera use the VR camera (or, with
     // eye->flatStereo, the game's camera shifted for a stereo pair).
     void render(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode = HudMode::Inline);
+    // Both VR eyes in one pass (GL_OVR_multiview2) into a two-layer target:
+    // layer n is what render() with eyes[n] draws, the HUD goes to `hud` as
+    // for the left eye (HudMode::Target), and each eye's depthSnapshot is
+    // filled from its layer.  Returns false, rendering nothing, until the
+    // frame's multiview programs are compiled (they are queued for the
+    // compile thread) or when the frame can't go through multiview (EFB
+    // copies in its HUD); the caller then renders the eyes one by one.
+    bool renderStereo(EfbTarget& efb, const EyeView eyes[2], EfbTarget* hud);
+    bool multiviewSupported() const;
     // Whether the last render() reached the scene depth marker and filled
     // eye->depthSnapshot.
     bool snapshotTaken() const;
@@ -136,5 +150,9 @@ void setShaderCachePath(const char* path);
 // Debug: stop replaying after this many draws (-1 = all).  Initialized from
 // PETARI_GLSTOP.
 extern int gDebugStopAfterDraws;
+// Render-pass hygiene for the tiler (lazy binds and HUD clear, depth
+// dropped once dead, whole-target clears, the VR eyes' closing Z clear left
+// out).  On unless PETARI_NO_PASSOPT; tests compare against it off.
+extern bool gPassHygiene;
 
 }  // namespace gpu

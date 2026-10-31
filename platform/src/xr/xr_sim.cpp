@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -175,6 +176,7 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             vr::setAimLength(onPanel);
         }
         vr::beginFrame(fi);
+        vr::prepareEyes(fi);
         for (int e = 0; e < 2; e++) {
             sUsed = vr::renderEye(e, fi, sFbo[e], kW, kH);
         }
@@ -253,6 +255,50 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         port_headless_write_png(path, px.data(), rw * 2, rh);
     }
     port_log("xrsim: %d frames -> %s (eyes %dx%d of %dx%d)", frames, path, rw, rh, kW, kH);
+    // PETARI_MV_AB=1: the same frame rendered eye by eye too (twice, so the
+    // per-eye EFB copies are this frame's), compared with what was just
+    // captured; the difference, 8x, goes to <shot>_ab.png.
+    static const bool sAB = getenv("PETARI_MV_AB") != nullptr;
+    if (sAB) {
+        bool wasMv = vr::eyesMultiview();
+        std::vector<unsigned char> first[2], second((size_t)rw * rh * 4);
+        for (int e = 0; e < 2; e++) {
+            first[e].resize((size_t)rw * rh * 4);
+            glBindFramebuffer(GL_FRAMEBUFFER, sFbo[e]);
+            glReadPixels(0, 0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, first[e].data());
+        }
+        // The reference: eye by eye, without the render-pass hygiene.
+        vr::setMultiview(false);
+        gpu::gPassHygiene = false;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int e = 0; e < 2; e++) vr::renderEye(e, fi, sFbo[e], kW, kH);
+        }
+        gpu::gPassHygiene = getenv("PETARI_NO_PASSOPT") == nullptr;
+        vr::setMultiview(true);
+        std::vector<unsigned char> diff((size_t)rw * 2 * rh * 4);
+        for (int e = 0; e < 2; e++) {
+            glBindFramebuffer(GL_FRAMEBUFFER, sFbo[e]);
+            glReadPixels(0, 0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, second.data());
+            int differ = 0, maxd = 0;
+            for (size_t i = 0; i < second.size(); i += 4) {
+                int d = 0;
+                for (int c = 0; c < 3; c++) d = std::max(d, abs((int)first[e][i + c] - (int)second[i + c]));
+                if (d > 2) differ++;
+                maxd = std::max(maxd, d);
+                size_t y = i / 4 / rw, x = i / 4 % rw;
+                unsigned char* o = &diff[(y * rw * 2 + (size_t)e * rw + x) * 4];
+                o[0] = o[1] = o[2] = (unsigned char)std::min(255, d * 8);
+                o[3] = 255;
+            }
+            port_log("xrsim: A/B %s eye: %d of %d pixels differ by more than 2 (max %d); captured %s", e ? "right" : "left", differ, rw * rh, maxd,
+                     wasMv ? "with multiview" : "eye by eye");
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        std::string abPath = path;
+        if (abPath.size() > 4) abPath.resize(abPath.size() - 4);
+        abPath += "_ab.png";
+        port_headless_write_png(abPath.c_str(), diff.data(), rw * 2, rh);
+    }
     if (sMotion) {
         std::vector<unsigned char> img;
         std::string summary;

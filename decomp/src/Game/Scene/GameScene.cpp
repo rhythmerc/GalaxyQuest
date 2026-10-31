@@ -818,7 +818,15 @@ void GameScene::draw3D() const {
     MR::loadLightPlayer();
     CategoryList::execute(MR::DrawType_0x24);
     CategoryList::execute(MR::DrawType_0x3B);
+#ifdef TARGET_PC
+    // A full-screen draw writing depth only: VR eyes skip it when nothing
+    // reads their depth after it (the HUD has a target of its own).
+    port_gx_marker(PORT_GX_MARK_ZCLEAR_BEGIN);
     MR::clearZBuffer();
+    port_gx_marker(PORT_GX_MARK_ZCLEAR_END);
+#else
+    MR::clearZBuffer();
+#endif
 }
 
 void GameScene::draw2D() const {

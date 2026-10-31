@@ -41,6 +41,7 @@
 #include "Game/System/StarPointerOnOffController.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #ifdef TARGET_PC
+#include "Game/Util/GravityUtil.hpp"
 #include "Game/Demo/DemoDirector.hpp"
 #include "Game/Demo/DemoFunction.hpp"
 #endif
@@ -797,11 +798,31 @@ void GameScene::draw3D() const {
             cam[28] = player->y;
             cam[29] = player->z;
             // The diorama keeps this up: the camera's own idea of up
-            // (its watch-up vector) flips during some camera modes.
-            const TVec3f* gravity = MR::getPlayerGravity();
+            // (its watch-up vector) flips during some camera modes.  It is
+            // the gravity field where Mario is (radial round a planet,
+            // constant over flat ground), not his own gravity, which leans
+            // with the slope under his feet while he stands on it: every
+            // hill and small object tilted the world.  His own where the
+            // field has none (PETARI_UP_MARIO=1: always, as before).
+            static const bool sUpMario = getenv("PETARI_UP_MARIO") != nullptr;
+            const TVec3f* marioGravity = MR::getPlayerGravity();
+            TVec3f field(0.0f, 0.0f, 0.0f);
+            if (!sUpMario) {
+                MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), *player, &field, nullptr, 0);
+            }
+            const TVec3f* gravity = field.dot(field) < 1e-6f ? marioGravity : &field;
+            if (gravity == &field) {
+                field.normalize();
+            }
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
+            static const bool sGravLog = getenv("PETARI_CAMLOG") != nullptr;
+            static s32 sGravLogFrame = 0;
+            if (sGravLog && ++sGravLogFrame % 30 == 0) {
+                OSReport("gravlog: field %.2f %.2f %.2f, Mario's %.2f %.2f %.2f%s\n", -field.x, -field.y, -field.z, -marioGravity->x, -marioGravity->y,
+                         -marioGravity->z, MR::isOnGroundPlayer() ? " on the ground" : "");
+            }
             flags |= PORT_GX_CAMERA_PLAYER;
             if (MR::isOnGroundPlayer()) {
                 flags |= PORT_GX_CAMERA_GROUNDED;

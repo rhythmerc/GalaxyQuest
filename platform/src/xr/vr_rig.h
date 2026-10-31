@@ -33,9 +33,11 @@ struct RigParams {
     float landingHalfLife = 0.25f;           // seconds: back on Mario after landing
     // Horizon lock: the world's up holds still while Mario's stays within
     // this angle of it (and the eye above his horizon); beyond, it re-levels
-    // to his, turning at up to relevelRate, or at once behind a blink.  0:
-    // the up follows his continually (rotHalfLife), as before.
-    float horizonLock = 0.524f;              // radians (30 deg)
+    // to his, turning at up to relevelRate, or at once behind a blink.  0
+    // (the default): the up follows his continually (rotHalfLife).  His up
+    // is the gravity field where he is (GameScene::draw3D), so that already
+    // ignores slopes and objects underfoot and orbits round planets with him.
+    float horizonLock = 0.0f;                // radians
     float relevelRate = 0.70f;               // radians per second (40 deg)
     bool relevelBlink = false;
     // Small planets (curved ground): the view looks down more steeply and the

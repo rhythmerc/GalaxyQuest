@@ -316,8 +316,9 @@ super_resolution = 1
 # strength from 0 (least) to 1 (most).
 sharpening = 0
 sharpening_strength = 0.5
-# 2x MSAA (anti-aliasing) on the diorama: smoother edges. 0 turns it off.
-msaa = 1
+# 2x MSAA (anti-aliasing) on the diorama: smoother edges. Off by default:
+# on the Quest 3 models drawn after some effects vanish and the view flickers.
+msaa = 0
 # Play on a giant 16:9 screen from the game's own camera (1, the default)
 # or in the diorama (0), and how far away that screen is, in metres (it is
 # 5.33 m wide: 61 degrees across at 4.5 m, 30 degrees at 10 m).

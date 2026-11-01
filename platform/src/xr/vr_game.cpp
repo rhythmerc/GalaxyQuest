@@ -453,7 +453,12 @@ bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sSuperRes = true;        // Meta Quest Super Resolution (eye at render size)
 bool sSharpen = false;        // AMD FidelityFX CAS in the composite
 float sSharpness = 0.5f;      // its strength, 0..1
-bool sMsaa = true;            // 2x MSAA on the diorama's eye targets (msaa)
+// 2x MSAA on the diorama's eye targets (msaa).  Off by default: on the
+// Quest 3 (Adreno 740) the multisampled depth does not survive the render
+// pass breaks at EFB copies (EXT_multisampled_render_to_texture leaves it
+// undefined there), so models drawn after a copy (Mario, the file select's
+// heads) vanished and the view flickered black.
+bool sMsaa = false;
 int sMsaaEnv = -1;            // PETARI_MSAA=0|2|4 (read at init): the samples whatever the setting; -1 none
 int sMsaaDebug = -1;          // vr::setEyeMsaa (the headless A/B check); -1 none
 float sMinScale = 0.8f;       // lowest render scale (min_resolution)

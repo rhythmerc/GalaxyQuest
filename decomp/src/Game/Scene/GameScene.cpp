@@ -607,7 +607,7 @@ namespace {
             sLoggedFlat = flat;
             sLoggedDemo = demoName;
             char why[160] = "";
-            if (flags & PORT_GX_CAMERA_FLAT_DEMO) {
+            if ((flags & PORT_GX_CAMERA_FLAT_DEMO) || (demoName != nullptr && MR::isDemoActive())) {  // (kept demos too: talks)
                 char name[64], by[64];
                 escapeName(demoName, name, sizeof(name));
                 escapeName(demo != nullptr && demo->_2C != nullptr ? demo->_2C->mName : nullptr, by, sizeof(by));
@@ -818,13 +818,23 @@ void GameScene::draw3D() const {
         // on the flat screen, as before).
         static const bool sFlatMenu = getenv("PETARI_FLAT_MENU") != nullptr;
         bool flatMenu = sFlatMenu && MR::isStageFileSelect();
-        if (!flatMenu && !MR::isDemoActive() && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
+        // Conversations are demos too (TalkDirector's "\x89\xef\x98\x62",
+        // "talk"): Mario is held while the talk camera frames the speakers,
+        // near him.  The diorama stays up through them, the balloons on the
+        // HUD (PETARI_FLAT_TALK=1: on the flat screen, as before).  Every
+        // other demo is still shown flat.
+        static const bool sFlatTalk = getenv("PETARI_FLAT_TALK") != nullptr;
+        const DemoDirector* demoDirector = DemoFunction::getDemoDirector();
+        const char* demoName = demoDirector != nullptr ? demoDirector->getCurrentDemoName() : nullptr;
+        bool talkDemo = !sFlatTalk && demoName != nullptr && strcmp(demoName, "\x89\xef\x98\x62") == 0;
+        bool flatDemo = MR::isDemoActive() && !talkDemo;
+        if (!flatMenu && !flatDemo && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
             if (MR::isStageFileSelect()) flags |= PORT_GX_CAMERA_MENU;
             if (teleported) flags |= PORT_GX_CAMERA_TELEPORT;
         } else {
-            if (MR::isDemoActive()) flags |= PORT_GX_CAMERA_FLAT_DEMO;
+            if (flatDemo) flags |= PORT_GX_CAMERA_FLAT_DEMO;
             if (transit) flags |= PORT_GX_CAMERA_FLAT_TRANSIT;
             if (arriving) flags |= PORT_GX_CAMERA_FLAT_ARRIVING;
             if (MR::isFirstPersonCamera()) flags |= PORT_GX_CAMERA_FLAT_FIRST_PERSON;

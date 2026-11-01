@@ -873,7 +873,30 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
     sWipeFrame = frame;
 }
 
-extern "C" int port_vr_diorama(void) { return sDioramaShown.load(); }
+namespace {
+std::atomic<int> sFrameDiorama{0};
+}  // namespace
+
+extern "C" void port_vr_set_frame_diorama(int diorama) { sFrameDiorama.store(diorama); }
+
+extern "C" int port_vr_diorama(void) { return sDioramaShown.load() || sFrameDiorama.load(); }
+
+namespace {
+// Nothing to show on the virtual screen: booting (no frame with a camera
+// yet: only loading pictures, the strap screen being skipped; unless
+// PETARI_SHOW_STRAP), a blank frame, or a fully closed fade (a black
+// picture as a floating black rectangle).
+bool screenBlank() {
+    static bool sSeenCamera = getenv("PETARI_SHOW_STRAP") != nullptr;
+    gpu::Renderer& r = gpu::renderer();
+    sSeenCamera = sSeenCamera || (r.hasFrame() && r.camera().valid);
+    int kind;
+    float closed;
+    unsigned int rgb;
+    currentWipe(&kind, &closed, &rgb);
+    return !sSeenCamera || r.frameBlank() || (kind == 0 && closed > 0.995f);
+}
+}  // namespace
 
 namespace {
 std::atomic<const void*> sTransitHost{nullptr};
@@ -1993,7 +2016,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         float dark = 1.0f - sPassAmount;
         glClearColor(0.004f * dark, 0.004f * dark, 0.012f * dark, dark);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (r.hasFrame() && !sUiLayers) {
+        if (r.hasFrame() && !sUiLayers && !screenBlank()) {
             drawPanel(sStereoFrame ? sFlatPair[eye] : sScaledShown ? sFlatPair[0] : sFlat,
                       viewProj * panelModel(screenCenter(), screenWidth(), (float)sFlat.width / sFlat.height),
                       true);
@@ -2273,7 +2296,7 @@ UiLayer uiLayer(int which) {
         // sampled once by the compositor, and steady at the display's rate.
         // A stereo pair goes out as a layer for each eye.
         bool right = which == kScreenRightLayer;
-        l.visible = sUiLayers && !sVrMode && gpu::renderer().hasFrame() && (!right || sStereoShown);
+        l.visible = sUiLayers && !sVrMode && gpu::renderer().hasFrame() && (!right || sStereoShown) && !screenBlank();
         l.changed = right ? sFlatRightFresh : sFlatFresh;
         l.eye = !sStereoShown ? kBothEyes : right ? kRightEye : kLeftEye;
         if (sStereoShown || sScaledShown) {

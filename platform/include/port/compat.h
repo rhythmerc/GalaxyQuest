@@ -150,6 +150,12 @@ void port_vr_pointer_touched(unsigned long long id);
 // the game skips its 2D version, which would only cover the HUD panel.
 void port_vr_wipe(int kind, float closed, unsigned int rgb);
 int port_vr_diorama(void);
+// GameScene, each frame: whether this frame is for the diorama (its camera
+// hint), so the 2D wipes and filters above skip themselves from that very
+// frame on, not only once the VR layer has switched (a frame or more
+// later: the title's opening fade showed as a dark box on the HUD panel).
+void port_vr_set_frame_diorama(int diorama);
+
 // Scripted transits: launch and sling stars report themselves from the
 // launch until they let go of Mario, pipes from Mario stepping in until he
 // jumps out.  The game camera follows those with its own framing (a flight

@@ -122,6 +122,8 @@ public:
     // to the most recently prepared one.  Returns true if the frame changed.
     bool update();
     bool hasFrame() const;
+    // The current frame is blank: nothing drawn at all.
+    bool frameBlank() const;
     uint64_t frameNumber() const;
 
     // Replays the current frame into `efb`.  With `eye`, the perspective 3D

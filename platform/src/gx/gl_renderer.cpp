@@ -2347,9 +2347,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             hudDraws++;
             // The HUD target keeps premultiplied coverage in alpha for the
             // compositor: opaque draws write 1, blended ones accumulate.
+            // Additive ones (glows: destination factor one) add light and
+            // cover nothing, so they leave the coverage alone: counted as
+            // coverage, the title logo's full-screen glow made the whole
+            // panel a white box.
             setColorMask((it.colorMask & 1) ? 15 : 0);
-            setBlend(true, it.blend ? it.srcRGB : GL_ONE, it.blend ? it.dstRGB : GL_ZERO, it.blend ? GL_ONE : GL_CONSTANT_ALPHA,
-                     it.blend ? GL_ONE_MINUS_SRC_ALPHA : GL_ZERO, it.blend ? it.eq : GL_FUNC_ADD, GL_FUNC_ADD, 1.0f);
+            bool additive = it.blend && it.dstRGB == GL_ONE;
+            setBlend(true, it.blend ? it.srcRGB : GL_ONE, it.blend ? it.dstRGB : GL_ZERO, additive ? GL_ZERO : it.blend ? GL_ONE : GL_CONSTANT_ALPHA,
+                     additive ? GL_ONE : it.blend ? GL_ONE_MINUS_SRC_ALPHA : GL_ZERO, it.blend ? it.eq : GL_FUNC_ADD, GL_FUNC_ADD, 1.0f);
         } else {
             setColorMask(it.colorMask);
             if (it.blend || it.dstAlpha) {
@@ -2791,6 +2796,15 @@ bool Renderer::renderStereo(EfbTarget& efb, const EyeView eyes[2], EfbTarget* hu
     }
     sImpl->execute(efb, eyes, 2, hud, HudMode::Target, *this);
     return true;
+}
+
+bool Renderer::frameBlank() const {
+    if (!hasFrame()) return true;
+    bool drawn = false;
+    for (const Item& it : sImpl->cur->items) {
+        drawn = drawn || it.type == IT_DRAW;
+    }
+    return !drawn;
 }
 
 bool Renderer::snapshotTaken() const { return sImpl && sImpl->snapshotTaken; }

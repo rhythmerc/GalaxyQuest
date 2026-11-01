@@ -914,6 +914,7 @@ void GameScene::draw3D() const {
         port_gx_camera(cam);
         // The presentation and the game camera as they change, for the log.
         logVrEvents(flags, pointerMode);
+        port_vr_set_frame_diorama((flags & PORT_GX_CAMERA_DIORAMA) != 0);
     }
 #endif
     MR::loadProjectionMtx();

@@ -52,6 +52,13 @@ LogoScene::~LogoScene() {
 }
 
 void LogoScene::init() {
+#ifdef TARGET_PC
+    // The Wii Remote strap warning (and the censorship notice) are left out:
+    // straight on to loading (PETARI_SHOW_STRAP=1 shows them).
+    if (!getenv("PETARI_SHOW_STRAP")) {
+        initNerve(GET_NERVE_ANON(LogoSceneWaitReadDoneSystemArchive));
+    } else
+#endif
     if (MR::isEqualString(MR::getCurrentRegionPrefix(), "Cn")) {
         initNerve(GET_NERVE_ANON(LogoSceneCensorshipFadein));
     } else {

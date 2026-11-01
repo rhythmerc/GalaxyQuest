@@ -111,6 +111,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_CAMERA_FLAT_FILE_SELECT 2048
 #define PORT_GX_CAMERA_FLIGHT 4096  // a launch star carries Mario (the diorama follows him through the flight)
 #define PORT_GX_CAMERA_TELEPORT 8192  // Mario was just moved elsewhere at once (port_vr_teleport)
+#define PORT_GX_CAMERA_MENU 16384     // the title and file select: a scene composed for the game camera (shown from it)
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

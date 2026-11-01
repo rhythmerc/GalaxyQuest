@@ -499,6 +499,7 @@ xm::Vec3 screenCenter() { return sGiantScreen ? xm::Vec3{0.0f, 0.0f, -sScreenDis
 float screenWidth() { return sGiantScreen ? 5.33f : 3.2f; }
 const xm::Vec3 kHudCenter{0.0f, -0.08f, -1.0f};
 const float kHudWidth = 1.45f;
+const float kMenuDepth = 4.0f;  // metres to the point the title / file select camera watches
 
 // ---------------------------------------------------------------------------
 // The giant screen in stereoscopic 3D (stereo_screen).  The game frame is
@@ -1676,7 +1677,28 @@ void beginFrame(const FrameInfo& frame) {
     // the setting; the diorama fills the view itself.
     float room = sPassthrough && sPassAvailable && sGiantScreen && !sShownVrMode ? 1.0f : 0.0f;
     sPassAmount = room > sPassAmount ? fminf(room, sPassAmount + dt / 0.3f) : fmaxf(room, sPassAmount - dt / 0.3f);
-    if (sVrMode) {
+    if (sVrMode && (r.camera().flags & PORT_GX_CAMERA_MENU)) {
+        // The title and file select are composed for the game camera, with
+        // things close in front of it: shown from it, as a 3D scene round
+        // the player rather than a world round Mario.  The camera sits where
+        // its view exactly fills the HUD panel (so the menus' 2D cursor and
+        // buttons lie over the 3D things they belong to), the world scaled
+        // so the point it watches is kMenuDepth away.
+        const gpu::CameraInfo& cam = r.camera();
+        float fovy = cam.fovy > 1.0f ? cam.fovy : 45.0f;
+        float halfHeight = 0.5f * kHudWidth * (float)sHud.height / (float)sHud.width;
+        float behind = halfHeight / tanf(fovy * 0.5f * 3.14159265f / 180.0f);
+        xm::Vec3 eye = kHudCenter + xm::Vec3{0.0f, 0.0f, behind};
+        float watched = xm::length(xm::Vec3{cam.watch[0] - cam.pos[0], cam.watch[1] - cam.pos[1], cam.watch[2] - cam.pos[2]});
+        float scale = watched > 1.0f ? kMenuDepth / watched : 1.0f / 500.0f;
+        sStageFromView = xm::translation(eye) * xm::scale(scale);
+        sRig.valid = false;  // gameplay starts afresh after it
+        sRig.turnRate = 0.0f;
+        sVignette = 0.0f;
+        sCutAmount = 0.0f;
+        std::lock_guard<std::mutex> lock(sCullLock);
+        sCullValid = false;  // the game culls with its own camera, which this is
+    } else if (sVrMode) {
         bool wasValid = sRig.valid;
         xm::Vec3 prevPivot = sRig.pivot;
         xm::Vec3 prevUp = sRig.up;

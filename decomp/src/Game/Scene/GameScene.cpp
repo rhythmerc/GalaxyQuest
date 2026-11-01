@@ -814,9 +814,14 @@ void GameScene::draw3D() const {
         // work too: shown on the screen, the diorama flew the whole world
         // around the player.
         bool arriving = isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera)) || isNerve(GET_NERVE(GameScene, GameSceneScenarioStarter));
-        if (!MR::isStageFileSelect() && !MR::isDemoActive() && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
+        // The title and file select: in the diorama too (PETARI_FLAT_MENU=1:
+        // on the flat screen, as before).
+        static const bool sFlatMenu = getenv("PETARI_FLAT_MENU") != nullptr;
+        bool flatMenu = sFlatMenu && MR::isStageFileSelect();
+        if (!flatMenu && !MR::isDemoActive() && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
+            if (MR::isStageFileSelect()) flags |= PORT_GX_CAMERA_MENU;
             if (teleported) flags |= PORT_GX_CAMERA_TELEPORT;
         } else {
             if (MR::isDemoActive()) flags |= PORT_GX_CAMERA_FLAT_DEMO;
@@ -824,14 +829,16 @@ void GameScene::draw3D() const {
             if (arriving) flags |= PORT_GX_CAMERA_FLAT_ARRIVING;
             if (MR::isFirstPersonCamera()) flags |= PORT_GX_CAMERA_FLAT_FIRST_PERSON;
             if (domeSelect) flags |= PORT_GX_CAMERA_FLAT_DOME;
-            if (MR::isStageFileSelect()) flags |= PORT_GX_CAMERA_FLAT_FILE_SELECT;
+            if (flatMenu) flags |= PORT_GX_CAMERA_FLAT_FILE_SELECT;
         }
         if (pointerMode <= StarPointerMode_PictureBook || domeSelect) {
             flags |= PORT_GX_CAMERA_POINTER_UI;
         }
         cam[27] = cam[28] = cam[29] = 0.0f;
         cam[30] = cam[31] = cam[32] = 0.0f;
-        if (MR::isExistMario()) {
+        // (The file select stage has a Mario of its own, hidden: not the
+        // player.)
+        if (MR::isExistMario() && !MR::isStageFileSelect()) {
             const TVec3f* player = MR::getPlayerCenterPos();
             cam[27] = player->x;
             cam[28] = player->y;

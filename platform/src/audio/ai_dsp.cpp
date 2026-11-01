@@ -46,7 +46,13 @@ static u16 sMixerLevel = 0x4000;
 
 extern "C" u32 port_dsp_varam_base(void) { return sVaramBase; }
 
+// The mailbox is fed from the game's audio thread.  Its storage must come from
+// the host heap: routed to the thread's current JKRHeap, a deque block landed
+// in a scene heap that is full during a galaxy load (JKRHeap::alloc returns
+// null, and the next mail wrote to address 0: the crash entering Good Egg from
+// the observatory) or is freed with the scene.
 static void queueMail(u32 a, u32 b) {
+    PortHostAllocScope scope;
     std::lock_guard<std::mutex> lk(sMailMutex);
     sMailFromDsp.push_back(a);
     sMailFromDsp.push_back(b);
@@ -158,6 +164,7 @@ u32 DSPReadMailFromDSP(void) {
 }
 
 void DSPSendMailToDSP(u32 mail) {
+    PortHostAllocScope scope;  // sPacket grows on the game's audio thread (see queueMail)
     if (sWaitingCount) {
         sPacket.clear();
         sPacketExpected = mail == 0 ? 1 : mail;

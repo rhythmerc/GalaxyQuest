@@ -23,6 +23,11 @@ public:
     virtual bool hasNextPage();
     virtual void skipMessage();
     virtual bool isTextAppearedAll();
+#ifdef TARGET_PC
+    // Tells the renderer where the balloon is (port_gx_balloon) and marks
+    // its draws, for the diorama to show it at its speaker.
+    virtual void draw() const;
+#endif
 
     void create(const char*, bool, bool);
 

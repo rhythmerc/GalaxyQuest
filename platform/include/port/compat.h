@@ -93,6 +93,14 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_MARK_POINTER_END 9
 #define PORT_GX_MARK_ZCLEAR_BEGIN 10  // the full-screen Z clear ending the 3D scene (MR::clearZBuffer)
 #define PORT_GX_MARK_ZCLEAR_END 11
+#define PORT_GX_MARK_BALLOON_BEGIN 12  // a talk balloon (inside the HUD markers; port_gx_balloon says where)
+#define PORT_GX_MARK_BALLOON_END 13
+// A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
+// words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
+// screen (left, top, right, bottom; fractions of the screen from its top
+// left corner).  The diorama shows it there, as a panel in the world.
+#define PORT_GX_BALLOON_WORDS 7
+void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_WORDS 33
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama

@@ -209,6 +209,9 @@ static void dumpFrame(const gpu::Frame& f, const char* dir) {
         case CMD_MARKER:
             port_log("dump:   marker %u", *c++);
             break;
+        case CMD_BALLOON:
+            c += kBalloonWords;
+            break;
         case CMD_DRAW: {
             u32 prim = c[0], flags = c[1], first = c[2], count = c[3];
             c += 4;

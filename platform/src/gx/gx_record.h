@@ -88,9 +88,10 @@ enum Cmd : uint32_t {
     CMD_EFB_COPY,      // copy id, BP 0x49, 0x4A, 0x4B, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52
     CMD_MARKER,        // kind
     CMD_CAMERA,        // 33 words: view[12] (world->view, 3x4 rows), pos[3], watch[3], up[3], watchUp[3], fovy, flags, aspect, player[3], playerUp[3]
+    CMD_BALLOON,       // 7 words: anchor[3] (world), rect[4] (screen fractions: left, top, right, bottom)
 };
 
-enum : uint32_t { kCameraWords = 33 };
+enum : uint32_t { kCameraWords = 33, kBalloonWords = 7 };
 
 enum Marker : uint32_t {
     MARK_HUD_BEGIN = 1,
@@ -104,6 +105,8 @@ enum Marker : uint32_t {
     MARK_POINTER_END = 9,
     MARK_ZCLEAR_BEGIN = 10,
     MARK_ZCLEAR_END = 11,
+    MARK_BALLOON_BEGIN = 12,
+    MARK_BALLOON_END = 13,
 };
 
 struct Frame {

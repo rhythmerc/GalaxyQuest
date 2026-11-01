@@ -49,6 +49,14 @@ struct CameraInfo {
     float playerUp[3];  // against the player's gravity (world); zero while it has none
 };
 
+// A talk balloon of the frame (CMD_BALLOON): the point it speaks from
+// (world) and its rectangle on the screen (fractions from the top left:
+// left, top, right, bottom).  Its draws go to the balloon target, when set.
+struct BalloonInfo {
+    float anchor[3];
+    float rect[4];
+};
+
 // How draws between the HUD markers are handled.
 enum class HudMode {
     Inline,  // drawn into the EFB like everything else
@@ -147,6 +155,12 @@ public:
 
     // Camera recorded in the current frame (valid = false if none).
     const CameraInfo& camera() const;
+    // Talk balloons recorded in the current frame.
+    const std::vector<BalloonInfo>& balloons() const;
+    // Where the HUD's talk balloons go (HudMode::Target only; null: into the
+    // HUD with the rest), and how many draws the last render() sent there.
+    void setBalloonTarget(EfbTarget* target);
+    int balloonDrawCount() const;
 
     // Texture holding the last EFB->XFB copy of the most recent render().
     GLuint xfbTexture() const { return mXfbTex; }

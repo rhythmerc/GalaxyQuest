@@ -244,6 +244,7 @@ struct Prepared {
     std::vector<u32> vtxRec;    // draw record per vertex ordinal
     std::vector<u32> indices;
     CameraInfo cam;
+    std::vector<BalloonInfo> balloons;
     u32 clearAR = 0, clearGB = 0, clearZ = 0xFFFFFF;
     u32 nativeW = 640, nativeH = 456;
 };
@@ -257,6 +258,7 @@ struct Builder {
     std::vector<float> rows, states;
     std::vector<u32> recs, vtxRec, indices;
     CameraInfo cam;
+    std::vector<BalloonInfo> balloons;
     u32 clearAR = 0, clearGB = 0, clearZ = 0xFFFFFF;
     u32 nativeW = 640, nativeH = 456;
 
@@ -411,6 +413,8 @@ struct Renderer::Impl {
     void evictCopies();
     bool snapshotTaken = false;    // the last execute() filled eye->depthSnapshot
     int hudDraws = 0;              // draws the last execute() sent to the HUD target
+    EfbTarget* balloonTarget = nullptr;  // talk balloons' own target (setBalloonTarget)
+    int balloonDraws = 0;          // draws the last execute() sent to it
     bool dumpingCopies = false;    // PETARI_COPYDUMP, this replay
     u64 copyDumpFrame = ~0ull;     // last frame dumped
 };
@@ -1290,6 +1294,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     lastUidFlags = ~0u;
     drawStateDirty = true;
     cam = CameraInfo();
+    balloons.clear();
     for (u32& t : boundTex) t = ~0u;
     clearAR = f.startBp[0x4F];
     clearGB = f.startBp[0x50];
@@ -1386,6 +1391,14 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 memcpy(cam.playerUp, c + 30, 3 * 4);
             }
             c += kCameraWords;
+            break;
+        }
+        case CMD_BALLOON: {
+            BalloonInfo b;
+            memcpy(b.anchor, c, 3 * 4);
+            memcpy(b.rect, c + 3, 4 * 4);
+            balloons.push_back(b);
+            c += kBalloonWords;
             break;
         }
         case CMD_EFB_COPY: {
@@ -1571,6 +1584,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     std::swap(out.vtxRec, vtxRec);
     std::swap(out.indices, indices);
     out.cam = cam;
+    out.balloons = balloons;
     out.clearAR = clearAR;
     out.clearGB = clearGB;
     out.clearZ = clearZ;
@@ -2025,6 +2039,11 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     bool tagPlayer = eye && eye->depthSnapshot;
     snapshotTaken = false;
     hudDraws = 0;
+    balloonDraws = 0;
+    // Talk balloons go to their own target, cleared at their first draw.
+    EfbTarget* balloons = hudMode == HudMode::Target ? balloonTarget : nullptr;
+    bool balloonsCleared = false;
+    int balloonSections = 0;  // only the first goes there (one balloon panel); the rest stay in the HUD
     if (tagPlayer) {
         glEnable(GL_STENCIL_TEST);
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
@@ -2167,6 +2186,12 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             bound = hud;
             gs.forget();
         }
+        if (balloons && cur == balloons && !balloonsCleared) {
+            clearTarget(*balloons, true);
+            balloonsCleared = true;
+            bound = balloons;
+            gs.forget();
+        }
         if (bound != cur) {
             glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
             bound = cur;
@@ -2277,6 +2302,16 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
                 snapshotTaken = true;
                 continue;
             }
+            if (it.marker == MARK_BALLOON_BEGIN || it.marker == MARK_BALLOON_END) {
+                if (balloons && inHudSection) {
+                    if (it.marker == MARK_BALLOON_BEGIN && balloonSections++ == 0) {
+                        cur = balloons;
+                    } else if (it.marker == MARK_BALLOON_END && cur == balloons) {
+                        cur = hud;
+                    }
+                }
+                continue;
+            }
             if (it.marker != MARK_HUD_BEGIN && it.marker != MARK_HUD_END) {
                 continue;
             }
@@ -2344,7 +2379,11 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
 
         if (toHudTarget) {
-            hudDraws++;
+            if (balloons && cur == balloons) {
+                balloonDraws++;
+            } else {
+                hudDraws++;
+            }
             // The HUD target keeps premultiplied coverage in alpha for the
             // compositor: opaque draws write 1, blended ones accumulate.
             // Additive ones (glows: destination factor one) add light and
@@ -2714,6 +2753,7 @@ void Renderer::render(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMod
         if (sImpl) {
             sImpl->snapshotTaken = false;
             sImpl->hudDraws = 0;
+            sImpl->balloonDraws = 0;
         }
         return;
     }
@@ -2809,6 +2849,14 @@ bool Renderer::frameBlank() const {
 
 bool Renderer::snapshotTaken() const { return sImpl && sImpl->snapshotTaken; }
 int Renderer::hudDrawCount() const { return sImpl ? sImpl->hudDraws : 0; }
+int Renderer::balloonDrawCount() const { return sImpl ? sImpl->balloonDraws : 0; }
+void Renderer::setBalloonTarget(EfbTarget* target) {
+    if (sImpl) sImpl->balloonTarget = target;
+}
+const std::vector<BalloonInfo>& Renderer::balloons() const {
+    static const std::vector<BalloonInfo> none;
+    return hasFrame() ? sImpl->cur->balloons : none;
+}
 
 void setShaderCachePath(const char* path) { sShaderCachePath = path ? path : ""; }
 

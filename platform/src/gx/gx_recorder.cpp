@@ -1149,3 +1149,15 @@ extern "C" void port_gx_camera(const float* camera) {
         cmds.insert(cmds.end(), w, w + gpu::kCameraWords);
     }
 }
+
+// A talk balloon about to be drawn (see CMD_BALLOON).
+extern "C" void port_gx_balloon(const float* balloon) {
+    __PortGXFifoFlush();
+    PortHostAllocScope hostAlloc;
+    if (gpu::sRecorder && gpu::backend() == gpu::sRecorder) {
+        gpu::WordBuffer& cmds = gpu::sRecorder->cmds();
+        cmds.push_back(gpu::CMD_BALLOON);
+        const uint32_t* w = (const uint32_t*)balloon;
+        cmds.insert(cmds.end(), w, w + gpu::kBalloonWords);
+    }
+}

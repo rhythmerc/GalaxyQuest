@@ -16,6 +16,99 @@
 #include <JSystem/JGeometry/TVec.hpp>
 #include <JSystem/JMath/JMath.hpp>
 #include <JSystem/JUtility/JUTVideo.hpp>
+#ifdef TARGET_PC
+#include "Game/LiveActor/LiveActor.hpp"
+#include "Game/Screen/LayoutManager.hpp"
+#include "Game/Util/MtxUtil.hpp"
+#include "port/compat.h"
+#include <stdlib.h>
+
+namespace {
+    // The rectangle (left, top, right, bottom: fractions of the screen from
+    // its top left) round the visible panes that draw something (those with
+    // a material) under `pPane`, placed as Pane::LoadMtx places them: the
+    // corners from GetVtxPos (y down), y reversed for a y-up view, the view
+    // matrix first where the layout multiplies it in at draw time, and the
+    // layout's projection over its view rectangle.
+    void growBalloonRect(const nw4r::lyt::Pane* pPane, const nw4r::lyt::DrawInfo& rInfo, f32* pRect) {
+        if (!pPane->IsVisible()) {
+            return;
+        }
+        f32 w = pPane->mSize.width, h = pPane->mSize.height;
+        if (w > 0.0f && h > 0.0f && pPane->GetMaterial() != nullptr) {
+            const nw4r::ut::Rect& view = rInfo.mViewRect;
+            nw4r::math::MTX34 mtx = pPane->mGlbMtx;
+            if (rInfo.IsMultipleViewMtxOnDraw()) {
+                nw4r::math::MTX34Mult(&mtx, &rInfo.GetViewMtx(), &pPane->mGlbMtx);
+            }
+            nw4r::math::VEC2 vtx = pPane->GetVtxPos();
+            for (s32 i = 0; i < 4; i++) {
+                f32 lx = vtx.x + ((i & 1) ? w : 0.0f);
+                f32 ly = vtx.y + ((i & 2) ? h : 0.0f);
+                if (rInfo.IsYAxisUp()) {
+                    ly = -ly;
+                }
+                f32 gx = mtx.m[0][0] * lx + mtx.m[0][1] * ly + mtx.m[0][3];
+                f32 gy = mtx.m[1][0] * lx + mtx.m[1][1] * ly + mtx.m[1][3];
+                f32 x = (gx - view.left) / (view.right - view.left);
+                f32 y = (gy - view.top) / (view.bottom - view.top);
+                pRect[0] = x < pRect[0] ? x : pRect[0];
+                pRect[1] = y < pRect[1] ? y : pRect[1];
+                pRect[2] = x > pRect[2] ? x : pRect[2];
+                pRect[3] = y > pRect[3] ? y : pRect[3];
+            }
+        }
+        nw4r::lyt::PaneList& children = const_cast< nw4r::lyt::Pane* >(pPane)->GetChildList();
+        for (nw4r::lyt::PaneList::Iterator it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+            growBalloonRect(&*it, rInfo, pRect);
+        }
+    }
+}  // namespace
+
+void TalkBalloon::draw() const {
+    const TalkMessageCtrl* ctrl = mMessageCtrl;
+    if (ctrl == nullptr || ctrl->mHostActor == nullptr || !MR::isExecuteDrawLayout(this)) {
+        LayoutActor::draw();
+        return;
+    }
+    // Round the root pane's children: the root itself spans the screen.
+    const LayoutManager* manager = getLayoutManager();
+    const nw4r::lyt::DrawInfo& info = manager->mDrawInfo;
+    const nw4r::ut::Rect& view = info.mViewRect;
+    f32 rect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    nw4r::lyt::PaneList& top = manager->getPane(nullptr)->GetChildList();
+    for (nw4r::lyt::PaneList::Iterator it = top.GetBeginIter(); it != top.GetEndIter(); ++it) {
+        growBalloonRect(&*it, info, rect);
+    }
+    if (rect[2] <= rect[0] || rect[3] <= rect[1] || view.right == view.left || view.bottom == view.top) {
+        LayoutActor::draw();
+        return;
+    }
+    // The point it speaks from, as TalkMessageCtrl::updateBalloonPos finds
+    // it (before projecting it to the screen).
+    TMtx34f pos;
+    pos.set(ctrl->mHostActor->getBaseMtx());
+    if (ctrl->mMtx != nullptr) {
+        pos.set(ctrl->mMtx);
+    }
+    TPos3f offset = MR::getCameraInvViewMtx();
+    MR::setMtxTrans(offset, 0.0f, 0.0f, 0.0f);
+    MR::addTransMtxLocal(offset, ctrl->mMsgBalloonFollowOffs);
+    f32 balloon[PORT_GX_BALLOON_WORDS] = {
+        pos[0][3] + offset[0][3], pos[1][3] + offset[1][3], pos[2][3] + offset[2][3], rect[0], rect[1], rect[2], rect[3],
+    };
+    static const bool sLog = getenv("PETARI_BALLOONLOG") != nullptr;
+    static s32 sLogFrame = 0;
+    if (sLog && ++sLogFrame % 60 == 1) {
+        OSReport("balloon: anchor %.0f %.0f %.0f, view %.0f %.0f %.0f %.0f, rect %.3f %.3f %.3f %.3f\n", balloon[0], balloon[1], balloon[2], view.left,
+                 view.top, view.right, view.bottom, rect[0], rect[1], rect[2], rect[3]);
+    }
+    port_gx_balloon(balloon);
+    port_gx_marker(PORT_GX_MARK_BALLOON_BEGIN);
+    LayoutActor::draw();
+    port_gx_marker(PORT_GX_MARK_BALLOON_END);
+}
+#endif
 
 void TalkBalloon_FORCE_MATCH_SDATA2() {
     (void)1.0f;

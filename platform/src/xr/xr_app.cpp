@@ -197,6 +197,7 @@ struct App {
     // depth-tested against it (the controllers in front of them).
     bool hasLayerDepth = false;
     Swapchain eyeDepth[2][2];     // [set][eye], like eyes
+    bool eyeDepthStencil = false; // their format has stencil (attached as depth-stencil)
     bool renderModelsDue = false; // the controllers' models are to be (re)loaded
     bool rightClickWas = false;   // the right stick's click, last input update
     int renderModelTries = 0;     // attempts at it so far
@@ -680,16 +681,20 @@ void initSession(App& a) {
         }
     }
 
-    // The controllers' depth for the eye layer (hasLayerDepth): 16 bits do
-    // for things a metre or two away.
+    // The controllers' depth for the eye layer (hasLayerDepth): 24 bits,
+    // like the depth buffer they had before it went to the compositor.
     int64_t depthFormat = 0;
     for (int64_t f : fmts) {
-        if (f == GL_DEPTH_COMPONENT16 || (f == GL_DEPTH24_STENCIL8 && depthFormat == 0)) depthFormat = f;
+        if (f == GL_DEPTH24_STENCIL8 || (f == GL_DEPTH_COMPONENT24 && depthFormat != GL_DEPTH24_STENCIL8) ||
+            (f == GL_DEPTH_COMPONENT16 && depthFormat == 0)) {
+            depthFormat = f;
+        }
     }
     if (a.hasLayerDepth && depthFormat == 0) {
         port_log("XR layer depth: no depth swapchain format: off");
         a.hasLayerDepth = false;
     }
+    a.eyeDepthStencil = depthFormat == GL_DEPTH24_STENCIL8;
     vr::setEyeDepthKept(a.hasLayerDepth);
 
     // Eye images: the headset's recommended size times the swapchain scale
@@ -1502,7 +1507,8 @@ uint32_t acquireEye(App& a, int s, int e) {
         glBindFramebuffer(GL_FRAMEBUFFER, sc.fbos[idx]);
         while (glGetError() != GL_NO_ERROR) {
         }
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, dc.images[d].image, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, a.eyeDepthStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
+                               dc.images[d].image, 0);
         static int sChecked = 0;
         if (sChecked < 2) {
             // Once per eye: is the depth image really attached?
@@ -1858,7 +1864,7 @@ void renderFrame(App& a) {
                 w.farZ = vr::kFarZ;
                 projViews[e].next = &w;
             }
-            if (a.hasLayerDepth) {
+            if (a.hasLayerDepth && vr::controllersHidePanels()) {
                 // The controllers' depth (far everywhere else), for the
                 // panels' depth test.
                 XrCompositionLayerDepthInfoKHR& d = depthInfo[e];
@@ -1903,6 +1909,7 @@ void renderFrame(App& a) {
                 }
                 releaseImage(sc);
                 a.uiHasImage[k] = true;
+                vr::setUiLayerImage(k, sc.images[idx].image);
             }
             XrCompositionLayerQuad& q = quads[quadCount++];
             q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
@@ -1945,7 +1952,7 @@ void renderFrame(App& a) {
     // The eye layer writes its depth (the controllers') into the compositor's
     // depth, which the panels are then tested against.
     XrCompositionLayerDepthTestFB layerDepthTest{XR_TYPE_COMPOSITION_LAYER_DEPTH_TEST_FB};
-    if (layerCount && a.hasLayerDepth) {
+    if (layerCount && a.hasLayerDepth && vr::controllersHidePanels()) {
         layerDepthTest.depthMask = XR_TRUE;
         layerDepthTest.compareOp = XR_COMPARE_OP_ALWAYS_FB;
         layerDepthTest.next = layer.next;

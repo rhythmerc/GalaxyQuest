@@ -36,6 +36,7 @@ vr::Extent sUsed{0, 0};  // part of the eye images rendered (Super Resolution: t
 // PETARI_XRSIM_LAYERS=1: the panels go out as UI layers, as in the headset;
 // their images are composited into the eyes here in the compositor's stead.
 bool sLayers = false;
+bool sDepthLayers = false;  // the layers depth-tested against the controllers
 GLuint sLayerTex[vr::kUiLayerCount], sLayerFbo[vr::kUiLayerCount];
 
 xm::Quat axisAngle(xm::Vec3 axis, float deg) {
@@ -152,7 +153,8 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         sLayers = getenv("PETARI_XRSIM_LAYERS") != nullptr;
         // The layers are depth-tested against the controllers, as with
         // XR_FB_composition_layer_depth_test in the headset.
-        vr::setEyeDepthKept(sLayers && !getenv("PETARI_NO_LAYER_DEPTH"));
+        sDepthLayers = sLayers && !getenv("PETARI_NO_LAYER_DEPTH");
+        vr::setEyeDepthKept(sDepthLayers);
         if (sLayers) {
             glGenTextures(vr::kUiLayerCount, sLayerTex);
             glGenFramebuffers(vr::kUiLayerCount, sLayerFbo);
@@ -259,11 +261,13 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
                 vr::UiLayer l = vr::uiLayer(k);
                 if (!l.visible) continue;
                 if (l.changed) vr::drawUiLayer(k, sLayerFbo[k]);
+                vr::setUiLayerImage(k, sLayerTex[k]);
                 for (int e = 0; e < 2; e++) {
                     if (l.eye != vr::kBothEyes && l.eye != (e == 0 ? vr::kLeftEye : vr::kRightEye)) continue;
                     glBindFramebuffer(GL_FRAMEBUFFER, sFbo[e]);
                     glViewport(0, 0, sUsed.width, sUsed.height);
-                    vr::compositeUiLayer(k, sLayerTex[k], fi.eyes[e].proj * fi.eyes[e].view);
+                    vr::compositeUiLayer(k, sLayerTex[k], fi.eyes[e].proj * fi.eyes[e].view,
+                                         sDepthLayers && vr::controllersHidePanels() ? vr::kLayerBehindControllers : vr::kLayerOverAll);
                 }
             }
             glBindFramebuffer(GL_FRAMEBUFFER, 0);

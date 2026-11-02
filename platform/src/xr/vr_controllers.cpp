@@ -110,6 +110,7 @@ uniform mat4 uModel;     // stage from controller model
 uniform mat4 uJoints[16];
 out vec3 vNormal;        // stage space
 out vec3 vPos;           // stage space
+invariant gl_Position;   // the same depth in both translucent passes
 out vec2 vUv;
 void main() {
     vUv = aUv;
@@ -518,7 +519,7 @@ void setControllerModel(int hand, const std::vector<uint8_t>& glb) {
     sPending[hand] = true;
 }
 
-void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, bool translucent) {
+void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, ControllerPass pass) {
     for (int h = 0; h < 2; h++) {
         if (sPending[h]) {
             sPending[h] = false;
@@ -533,34 +534,39 @@ void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, bool translucent) {
     glUseProgram(sProgram);
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
     xm::Vec3 light = xm::normalize(xm::Vec3{0.3f, 1.0f, 0.4f});
     glUniform3f(sLightLoc, light.x, light.y, light.z);
     glUniform3f(sEyeLoc, eye.x, eye.y, eye.z);
-    glUniform1i(sTranslucentLoc, translucent ? 1 : 0);
-    // Translucent: their depth first, then the colour of the nearest
-    // surface only (the insides don't show through each other).
-    if (translucent) glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    for (int h = 0; h < 2; h++) {
-        if (sModels[h].ready && sStates[h].tracked) drawModel(sModels[h], sStates[h], viewProj);
-    }
-    if (translucent) {
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glUniform1i(sTranslucentLoc, pass == kControllersTranslucent ? 1 : 0);
+    if (pass == kControllersDepth) {
+        // Depth only, a hair behind, so the colour pass's nearest surface
+        // passes for sure (the two passes' depths can differ by rounding).
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.0f, 4.0f);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
+    } else if (pass == kControllersTranslucent) {
+        // The nearest surface only, blended (premultiplied).
         glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_FALSE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        for (int h = 0; h < 2; h++) {
-            if (sModels[h].ready && sStates[h].tracked) drawModel(sModels[h], sStates[h], viewProj);
-        }
-        glDisable(GL_BLEND);
-        glDepthMask(GL_TRUE);
+    } else {
         glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
     }
+    for (int h = 0; h < 2; h++) {
+        if (sModels[h].ready && sStates[h].tracked) drawModel(sModels[h], sStates[h], viewProj);
+    }
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(0);

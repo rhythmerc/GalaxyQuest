@@ -223,7 +223,11 @@ UiLayer uiLayer(int which);
 void drawUiLayer(int which, GLuint fbo);
 // Composites a UI layer's image (`texture`, as drawUiLayer left it) into
 // the bound eye image, as the compositor would (the headless simulator).
-void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj);
+// depth: kLayerOverAll, kLayerBehindControllers (hidden where the bound
+// depth has a controller in front, as the compositor's depth test does) or
+// kLayerOnlyBehindControllers (only there).
+enum { kLayerOverAll, kLayerBehindControllers, kLayerOnlyBehindControllers };
+void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj, int depth = kLayerOverAll);
 
 // The runtime's performance counters (XR_META_performance_metrics), after
 // each frame: the GPU time of the app's last frame and of the compositor's
@@ -303,10 +307,18 @@ void controllersMotionDone();
 // The eye images' depth (the controllers', far elsewhere) goes to the
 // compositor with them, for the panels' depth test: kept, not dropped.
 void setEyeDepthKept(bool kept);
+// The controllers hide the panels behind them: the eye layer gives the
+// compositor their depth.  Translucent ones draw what they hid of the
+// panels into the eye image themselves (setUiLayerImage), under them.
+bool controllersHidePanels();
+// The image a UI layer shows now (its swapchain's last released image).
+void setUiLayerImage(int which, GLuint texture);
 // Draws the tracked controllers that have models into the bound framebuffer
-// (its depth for their own surfaces): solid, or a translucent blue shell
-// (only its nearest surface, brighter at its edges seen from `eye`).
-void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, bool translucent);
+// (its depth for their own surfaces).  kControllersSolid: textured.  A
+// translucent blue shell (only its nearest surface, brighter at its edges
+// seen from `eye`) takes kControllersDepth, then kControllersTranslucent.
+enum ControllerPass { kControllersSolid, kControllersDepth, kControllersTranslucent };
+void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, ControllerPass pass);
 
 // Maps a controller aim ray (stage space) to the Wii pointer (-1..1).
 bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y);

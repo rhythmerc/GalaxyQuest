@@ -1993,6 +1993,8 @@ int setEyeMsaa(int samples) {
     return had;
 }
 
+void drawPanelsBehindControllers(int eye, const xm::Mat4& viewProj);
+
 // The eye image's depth (the controllers') cleared to far, over the whole
 // image: the game's renderer leaves its own clear depth (the EFB's clear Z)
 // and scissor set, which left parts of it at other depths.
@@ -2150,7 +2152,13 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         settingsDraw(viewProj);
         setupDraw(viewProj);
     }
-    if (sControllerStyle > 0) drawControllers(viewProj, ei.position, sControllerStyle == 2);
+    if (sControllerStyle == 1) {
+        drawControllers(viewProj, ei.position, kControllersSolid);
+    } else if (sControllerStyle == 2) {
+        drawControllers(viewProj, ei.position, kControllersDepth);
+        drawPanelsBehindControllers(eye, viewProj);
+        drawControllers(viewProj, ei.position, kControllersTranslucent);
+    }
     drawLaser(ei, viewProj);
     drawSkipIndicator(frame, viewProj);
     glBindVertexArray(0);
@@ -2331,6 +2339,25 @@ bool takePointerTouch() {
 }
 
 void setEyeDepthKept(bool kept) { sEyeDepthKept = kept; }
+
+bool controllersHidePanels() { return sControllerStyle > 0; }
+
+GLuint sUiLayerImage[kUiLayerCount] = {};
+void setUiLayerImage(int which, GLuint texture) {
+    if (which >= 0 && which < kUiLayerCount) sUiLayerImage[which] = texture;
+}
+
+// What the translucent controllers hide of the panels (their depth drawn):
+// those parts in the eye image, to show through them.
+void drawPanelsBehindControllers(int eye, const xm::Mat4& viewProj) {
+    if (!sUiLayers) return;
+    for (int k : kUiLayerOrder) {
+        UiLayer l = uiLayer(k);
+        if (!l.visible || !sUiLayerImage[k]) continue;
+        if (l.eye != kBothEyes && l.eye != (eye == 0 ? kLeftEye : kRightEye)) continue;
+        compositeUiLayer(k, sUiLayerImage[k], viewProj, kLayerOnlyBehindControllers);
+    }
+}
 
 void toggleGameLaser() {
     // Only while playing: in menus the laser is always there.
@@ -2521,7 +2548,7 @@ void drawUiLayer(int which, GLuint fbo) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj) {
+void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj, int depth) {
     UiLayer l = uiLayer(which);
     xm::Mat4 size = xm::Mat4::identity();
     size.at(0, 0) = l.width;
@@ -2537,10 +2564,10 @@ void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj) {
     glBindSampler(0, 0);
     glUniform1i(sLayerTex, 0);
     // Like XR_FB_composition_layer_depth_test: behind the controllers (the
-    // eye image's depth) where they are in front.
-    if (sEyeDepthKept) {
+    // eye image's depth) where they are in front; or only there.
+    if (depth != kLayerOverAll) {
         glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_LESS);
+        glDepthFunc(depth == kLayerBehindControllers ? GL_LESS : GL_GREATER);
         glDepthMask(GL_FALSE);
     } else {
         glDisable(GL_DEPTH_TEST);

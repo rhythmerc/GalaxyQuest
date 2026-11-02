@@ -294,6 +294,14 @@ void setControllers(const ControllerState states[2]);
 // The runtime's model (GLB) for a hand; empty: none.  Parsed on the GL
 // thread at the next draw.
 void setControllerModel(int hand, const std::vector<uint8_t>& glb);
+// The controllers in SpaceWarp's motion vectors and depth (the motion
+// image bound, its depth tested): their move since the last frame given to
+// controllersMotionDone, seen through this frame's and the last frame's view.
+void drawControllersMotion(const xm::Mat4& viewProj, const xm::Mat4& prevViewProj, float tag);
+void controllersMotionDone();
+// The eye images' depth (the controllers', far elsewhere) goes to the
+// compositor with them, for the panels' depth test: kept, not dropped.
+void setEyeDepthKept(bool kept);
 // Draws the tracked controllers that have models into the bound framebuffer.
 void drawControllers(const xm::Mat4& viewProj);
 

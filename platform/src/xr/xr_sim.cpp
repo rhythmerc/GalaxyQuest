@@ -150,6 +150,9 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[e]);
         }
         sLayers = getenv("PETARI_XRSIM_LAYERS") != nullptr;
+        // The layers are depth-tested against the controllers, as with
+        // XR_FB_composition_layer_depth_test in the headset.
+        vr::setEyeDepthKept(sLayers && !getenv("PETARI_NO_LAYER_DEPTH"));
         if (sLayers) {
             glGenTextures(vr::kUiLayerCount, sLayerTex);
             glGenFramebuffers(vr::kUiLayerCount, sLayerFbo);

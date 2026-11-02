@@ -461,6 +461,7 @@ vr::RigParams sRigParams;
 bool sCutawayTest = false;
 // Comfort settings (see vr::loadSettings).
 bool sCutawayOn = true;
+bool sEyeDepthKept = false;     // the eye images' depth goes to the compositor (setEyeDepthKept)
 bool sShowControllers = true;  // show_controllers: the controllers' models in the eye images
 bool sLaserInGame = true;      // laser_in_game: the laser while playing (menus always have it)
 float sVignetteStrength = 1.0f;
@@ -1992,6 +1993,16 @@ int setEyeMsaa(int samples) {
     return had;
 }
 
+// The eye image's depth (the controllers') cleared to far, over the whole
+// image: the game's renderer leaves its own clear depth (the EFB's clear Z)
+// and scissor set, which left parts of it at other depths.
+void clearEyeDepth() {
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_TRUE);
+    glClearDepthf(1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT);
+}
+
 Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int height) {
     int64_t eyeStartNs = port_host_time_ns();
     sWipeDim = 0.0f;
@@ -2032,8 +2043,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         // cleared.
         const GLenum attachments[2] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, attachments);
-        glDepthMask(GL_TRUE);
-        glClear(GL_DEPTH_BUFFER_BIT);
+        clearEyeDepth();
         glViewport(0, 0, used.width, used.height);
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_DEPTH_TEST);
@@ -2128,8 +2138,8 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         // compositor shows the room behind it.
         float dark = 1.0f - sPassAmount;
         glClearColor(0.004f * dark, 0.004f * dark, 0.012f * dark, dark);
-        glDepthMask(GL_TRUE);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT);
+        clearEyeDepth();
         if (r.hasFrame() && !sUiLayers && !screenBlank()) {
             drawPanel(sStereoFrame ? sFlatPair[eye] : sScaledShown ? sFlatPair[0] : sFlat,
                       viewProj * panelModel(screenCenter(), screenWidth(), (float)sFlat.width / sFlat.height),
@@ -2144,9 +2154,12 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
     drawLaser(ei, viewProj);
     drawSkipIndicator(frame, viewProj);
     glBindVertexArray(0);
-    // The depth was only for the controllers: not written back.
-    const GLenum depthAttachment[1] = {GL_DEPTH_ATTACHMENT};
-    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, depthAttachment);
+    // The depth is the controllers': not written back unless the eye layer
+    // carries it (setEyeDepthKept).
+    if (!sEyeDepthKept) {
+        const GLenum depthAttachment[1] = {GL_DEPTH_ATTACHMENT};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, depthAttachment);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     endEyeTimer();
     sRenderNs += port_host_time_ns() - eyeStartNs;
@@ -2227,6 +2240,12 @@ void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint dept
             motionQuad(sFlat.color, viewProj * panelModel(screenCenter(), screenWidth(), (float)sFlat.width / sFlat.height), -1.0f, still, 0.5f);
         }
     }
+    // The controllers, drawn over everything in the eye image: in front of
+    // the scene's depth here too (it is well away from the hands), moving
+    // with the hands (tagged as fixed in the room).
+    if (sShowControllers) {
+        drawControllersMotion(viewProj, prevViewProj, 0.5f);
+    }
     glDisable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glBindVertexArray(0);
@@ -2250,6 +2269,7 @@ bool finishMotion(xm::Quat* deltaOrientation, xm::Vec3* deltaPosition) {
         *deltaPosition = {d.at(0, 3), d.at(1, 3), d.at(2, 3)};
     }
     sMotionPrev = sMotionCur;
+    controllersMotionDone();
     sLogMotionFrames++;
     sLogMotionCuts += cut;
     sLogNoSnapshot += noSnapshot;
@@ -2309,6 +2329,8 @@ bool takePointerTouch() {
     sTouchTaken.store(at);
     return true;
 }
+
+void setEyeDepthKept(bool kept) { sEyeDepthKept = kept; }
 
 void toggleGameLaser() {
     // Only while playing: in menus the laser is always there.
@@ -2514,12 +2536,22 @@ void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj) {
     glBindTexture(GL_TEXTURE_2D, texture);
     glBindSampler(0, 0);
     glUniform1i(sLayerTex, 0);
-    glDisable(GL_DEPTH_TEST);
+    // Like XR_FB_composition_layer_depth_test: behind the controllers (the
+    // eye image's depth) where they are in front.
+    if (sEyeDepthKept) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_FALSE);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBindVertexArray(sVao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
     glBindVertexArray(0);
 }
 

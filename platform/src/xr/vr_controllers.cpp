@@ -140,6 +140,45 @@ void main() {
 }
 )";
 
+// SpaceWarp's motion vectors (see vr_game.cpp's kMotionFs): this frame's
+// normalized device coordinates less the last frame's, the controller's last
+// pose against this one (its buttons' small moves left out).
+const char* kControllerMotionVs = R"(#version 320 es
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec4 aJoints;
+layout(location = 3) in vec4 aWeights;
+uniform mat4 uCurMvp;
+uniform mat4 uPrevMvp;
+uniform mat4 uJoints[16];
+out highp vec4 vCur;
+out highp vec4 vPrev;
+void main() {
+    mat4 skin = aWeights.x * uJoints[int(aJoints.x)] + aWeights.y * uJoints[int(aJoints.y)] +
+                aWeights.z * uJoints[int(aJoints.z)] + aWeights.w * uJoints[int(aJoints.w)];
+    vec4 p = skin * vec4(aPos, 1.0);
+    vCur = uCurMvp * p;
+    vPrev = uPrevMvp * p;
+    gl_Position = vCur;
+}
+)";
+
+const char* kControllerMotionFs = R"(#version 320 es
+precision highp float;
+in vec4 vCur;
+in vec4 vPrev;
+uniform float uTag;
+layout(location = 0) out vec4 oMotion;
+void main() {
+    oMotion = vec4(vPrev.w > 1e-6 ? vCur.xyz / vCur.w - vPrev.xyz / vPrev.w : vec3(0.0), uTag);
+}
+)";
+
+GLuint sMotionProgram = 0;
+GLint sMotionCurLoc = -1, sMotionPrevLoc = -1, sMotionJointsLoc = -1, sMotionTagLoc = -1;
+// Each controller's pose in the last frame SpaceWarp got (stage from model).
+xm::Mat4 sPrevModel[2];
+bool sPrevValid[2] = {false, false};
+
 GLuint compileShader(GLenum type, const char* src) {
     GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, nullptr);
@@ -152,6 +191,18 @@ GLuint compileShader(GLenum type, const char* src) {
         port_fatal("controller shader compile failed: %s", log);
     }
     return s;
+}
+
+void ensureMotionProgram() {
+    if (sMotionProgram) return;
+    sMotionProgram = glCreateProgram();
+    glAttachShader(sMotionProgram, compileShader(GL_VERTEX_SHADER, kControllerMotionVs));
+    glAttachShader(sMotionProgram, compileShader(GL_FRAGMENT_SHADER, kControllerMotionFs));
+    glLinkProgram(sMotionProgram);
+    sMotionCurLoc = glGetUniformLocation(sMotionProgram, "uCurMvp");
+    sMotionPrevLoc = glGetUniformLocation(sMotionProgram, "uPrevMvp");
+    sMotionJointsLoc = glGetUniformLocation(sMotionProgram, "uJoints");
+    sMotionTagLoc = glGetUniformLocation(sMotionProgram, "uTag");
 }
 
 void ensureProgram() {
@@ -393,7 +444,8 @@ Trs posedNode(const Model& m, int node, const ControllerState& st) {
     return rest;
 }
 
-void drawModel(const Model& m, const ControllerState& st, const xm::Mat4& viewProj) {
+// The skin's joint matrices for the controller's inputs (16 floats each).
+void computeJoints(const Model& m, const ControllerState& st, float* joints) {
     // Global transforms (parents come before children in these models, but
     // walk up to be safe).
     size_t n = m.rest.size();
@@ -413,11 +465,15 @@ void drawModel(const Model& m, const ControllerState& st, const xm::Mat4& viewPr
             done[k] = 1;
         }
     }
-    float joints[kMaxJoints * 16];
     for (size_t j = 0; j < m.joints.size(); j++) {
         xm::Mat4 jm = global[m.joints[j]] * m.inverseBind[j];
         memcpy(&joints[j * 16], jm.m, sizeof(jm.m));
     }
+}
+
+void drawModel(const Model& m, const ControllerState& st, const xm::Mat4& viewProj) {
+    float joints[kMaxJoints * 16];
+    computeJoints(m, st, joints);
     xm::Mat4 model = xm::poseMatrix(st.orientation, st.position);
     xm::Mat4 mvp = viewProj * model;
     glUniformMatrix4fv(sMvpLoc, 1, GL_FALSE, mvp.m);
@@ -473,6 +529,43 @@ void drawControllers(const xm::Mat4& viewProj) {
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(0);
+}
+
+void drawControllersMotion(const xm::Mat4& viewProj, const xm::Mat4& prevViewProj, float tag) {
+    if (!(sModels[0].ready && sStates[0].tracked) && !(sModels[1].ready && sStates[1].tracked)) return;
+    ensureMotionProgram();
+    glUseProgram(sMotionProgram);
+    glUniform1f(sMotionTagLoc, tag);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+    for (int h = 0; h < 2; h++) {
+        const Model& m = sModels[h];
+        const ControllerState& st = sStates[h];
+        if (!m.ready || !st.tracked) continue;
+        float joints[kMaxJoints * 16];
+        computeJoints(m, st, joints);
+        xm::Mat4 model = xm::poseMatrix(st.orientation, st.position);
+        xm::Mat4 cur = viewProj * model;
+        xm::Mat4 prev = prevViewProj * (sPrevValid[h] ? sPrevModel[h] : model);
+        glUniformMatrix4fv(sMotionCurLoc, 1, GL_FALSE, cur.m);
+        glUniformMatrix4fv(sMotionPrevLoc, 1, GL_FALSE, prev.m);
+        glUniformMatrix4fv(sMotionJointsLoc, (GLsizei)m.joints.size(), GL_FALSE, joints);
+        glBindVertexArray(m.vao);
+        glDrawElements(GL_TRIANGLES, m.indexCount, GL_UNSIGNED_INT, nullptr);
+    }
+    glDisable(GL_CULL_FACE);
+    glBindVertexArray(0);
+}
+
+void controllersMotionDone() {
+    for (int h = 0; h < 2; h++) {
+        sPrevValid[h] = sStates[h].tracked;
+        if (sPrevValid[h]) sPrevModel[h] = xm::poseMatrix(sStates[h].orientation, sStates[h].position);
+    }
 }
 
 }  // namespace vr

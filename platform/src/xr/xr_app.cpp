@@ -192,6 +192,11 @@ struct App {
     // when the setting first asks for it and paused while it does not.
     bool hasPassthrough = false;
     bool hasRenderModel = false;  // XR_FB_render_model: the controllers' own models
+    // XR_KHR_composition_layer_depth + XR_FB_composition_layer_depth_test:
+    // the eye layer carries the controllers' depth, and the panels are
+    // depth-tested against it (the controllers in front of them).
+    bool hasLayerDepth = false;
+    Swapchain eyeDepth[2][2];     // [set][eye], like eyes
     bool renderModelsDue = false; // the controllers' models are to be (re)loaded
     bool rightClickWas = false;   // the right stick's click, last input update
     int renderModelTries = 0;     // attempts at it so far
@@ -345,6 +350,14 @@ void initInstance(App& a) {
     a.hasRenderModel = hasExtension(exts, XR_FB_RENDER_MODEL_EXTENSION_NAME);
     if (a.hasRenderModel) {
         enable.push_back(XR_FB_RENDER_MODEL_EXTENSION_NAME);
+    }
+    // PETARI_NO_LAYER_DEPTH (petari_debug.env): the panels over the
+    // controllers again, to compare.
+    a.hasLayerDepth = hasExtension(exts, XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME) &&
+                      hasExtension(exts, XR_FB_COMPOSITION_LAYER_DEPTH_TEST_EXTENSION_NAME) && !getenv("PETARI_NO_LAYER_DEPTH");
+    if (a.hasLayerDepth) {
+        enable.push_back(XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME);
+        enable.push_back(XR_FB_COMPOSITION_LAYER_DEPTH_TEST_EXTENSION_NAME);
     }
     std::string names;
     for (const auto& e : exts) {
@@ -667,6 +680,18 @@ void initSession(App& a) {
         }
     }
 
+    // The controllers' depth for the eye layer (hasLayerDepth): 16 bits do
+    // for things a metre or two away.
+    int64_t depthFormat = 0;
+    for (int64_t f : fmts) {
+        if (f == GL_DEPTH_COMPONENT16 || (f == GL_DEPTH24_STENCIL8 && depthFormat == 0)) depthFormat = f;
+    }
+    if (a.hasLayerDepth && depthFormat == 0) {
+        port_log("XR layer depth: no depth swapchain format: off");
+        a.hasLayerDepth = false;
+    }
+    vr::setEyeDepthKept(a.hasLayerDepth);
+
     // Eye images: the headset's recommended size times the swapchain scale
     // (the game renders at its dynamic resolution and the composite
     // resamples, see vr_game.cpp).
@@ -696,22 +721,38 @@ void initSession(App& a) {
             sc.images.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
             XR_CHECK(xrEnumerateSwapchainImages(sc.handle, n, &n, (XrSwapchainImageBaseHeader*)sc.images.data()));
             // The composite into the swapchain (vr::renderEye) draws without
-            // depth; the controllers over it use a depth buffer that never
+            // depth; the controllers over it use a depth buffer: the eye
+            // layer's depth image (acquireEye attaches it), or one that never
             // leaves the GPU's tiles (cleared at the start, dropped at the end).
-            glGenRenderbuffers(1, &sc.depth);
-            glBindRenderbuffer(GL_RENDERBUFFER, sc.depth);
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sc.width, sc.height);
+            if (a.hasLayerDepth) {
+                Swapchain& dc = a.eyeDepth[s][e];
+                dc.width = w;
+                dc.height = h;
+                XrSwapchainCreateInfo di = ci;
+                di.usageFlags = XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+                di.format = depthFormat;
+                XR_CHECK(xrCreateSwapchain(a.session, &di, &dc.handle));
+                uint32_t dn = 0;
+                XR_CHECK(xrEnumerateSwapchainImages(dc.handle, 0, &dn, nullptr));
+                dc.images.assign(dn, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+                XR_CHECK(xrEnumerateSwapchainImages(dc.handle, dn, &dn, (XrSwapchainImageBaseHeader*)dc.images.data()));
+            } else {
+                glGenRenderbuffers(1, &sc.depth);
+                glBindRenderbuffer(GL_RENDERBUFFER, sc.depth);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sc.width, sc.height);
+            }
             sc.fbos.resize(n);
             glGenFramebuffers((GLsizei)n, sc.fbos.data());
             for (uint32_t i = 0; i < n; i++) {
                 glBindFramebuffer(GL_FRAMEBUFFER, sc.fbos[i]);
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc.images[i].image, 0);
-                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sc.depth);
+                if (sc.depth) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sc.depth);
             }
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
-        port_log("eye %d swapchains %dx%d (recommended %ux%u, max %ux%u), format 0x%llx", e, w, h, vc.recommendedImageRectWidth,
-                 vc.recommendedImageRectHeight, vc.maxImageRectWidth, vc.maxImageRectHeight, (long long)format);
+        port_log("eye %d swapchains %dx%d (recommended %ux%u, max %ux%u), format 0x%llx, layer depth 0x%llx", e, w, h, vc.recommendedImageRectWidth,
+                 vc.recommendedImageRectHeight, vc.maxImageRectWidth, vc.maxImageRectHeight, (long long)format,
+                 (long long)(a.hasLayerDepth ? depthFormat : 0));
     }
 
     // SpaceWarp: per eye, motion vectors (16-bit float, as Meta recommends)
@@ -1450,11 +1491,44 @@ void releaseImage(Swapchain& sc) {
     XR_CHECK(xrReleaseSwapchainImage(sc.handle, &ri));
 }
 
+// An eye image of set s, with its depth image attached when the eye layer
+// carries depth (hasLayerDepth); released together.
+uint32_t acquireEye(App& a, int s, int e) {
+    Swapchain& sc = a.eyes[s][e];
+    uint32_t idx = acquireImage(sc);
+    if (a.hasLayerDepth) {
+        Swapchain& dc = a.eyeDepth[s][e];
+        uint32_t d = acquireImage(dc);
+        glBindFramebuffer(GL_FRAMEBUFFER, sc.fbos[idx]);
+        while (glGetError() != GL_NO_ERROR) {
+        }
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, dc.images[d].image, 0);
+        static int sChecked = 0;
+        if (sChecked < 2) {
+            // Once per eye: is the depth image really attached?
+            sChecked++;
+            GLenum err = glGetError();
+            GLint type = 0, bits = 0;
+            glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+            glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &bits);
+            port_log("XR layer depth: eye %d depth image %u attached: error 0x%x, type 0x%x, %d bits, status 0x%x", e, dc.images[d].image, err,
+                     type, bits, glCheckFramebufferStatus(GL_FRAMEBUFFER));
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    return idx;
+}
+
+void releaseEye(App& a, int s, int e) {
+    releaseImage(a.eyes[s][e]);
+    if (a.hasLayerDepth) releaseImage(a.eyeDepth[s][e]);
+}
+
 // Gives up a half-rendered game frame (the display left 120 Hz, or the
 // session stopped rendering): its set is never submitted.
 void dropHeldEye(App& a) {
     if (a.heldSet >= 0) {
-        releaseImage(a.eyes[a.heldSet][0]);
+        releaseEye(a, a.heldSet, 0);
         a.heldSet = -1;
     }
     a.renderDue = false;
@@ -1466,12 +1540,7 @@ void dropHeldEye(App& a) {
 void renderPair(App& a, int s, const vr::FrameInfo& frame, const XrView views[2]) {
     uint32_t idx[2] = {0, 0};
     for (int e = 0; e < 2; e++) {
-        Swapchain& sc = a.eyes[s][e];
-        XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-        XR_CHECK(xrAcquireSwapchainImage(sc.handle, &ai, &idx[e]));
-        XrSwapchainImageWaitInfo swi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
-        swi.timeout = XR_INFINITE_DURATION;
-        XR_CHECK(xrWaitSwapchainImage(sc.handle, &swi));
+        idx[e] = acquireEye(a, s, e);
     }
     vr::prepareEyes(frame);
     for (int e = 0; e < 2; e++) {
@@ -1483,8 +1552,7 @@ void renderPair(App& a, int s, const vr::FrameInfo& frame, const XrView views[2]
     }
     maybeSaveShot(a, s, idx);
     for (int e = 0; e < 2; e++) {
-        XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-        XR_CHECK(xrReleaseSwapchainImage(a.eyes[s][e].handle, &ri));
+        releaseEye(a, s, e);
     }
 }
 
@@ -1702,7 +1770,7 @@ void renderFrame(App& a) {
         vr::beginFrame(a.setFrame);
         if (gBooted) port_vi_retrace();  // the game starts its next frame now
         Swapchain& sc = a.eyes[a.renderSet][0];
-        a.heldIdx = acquireImage(sc);
+        a.heldIdx = acquireEye(a, a.renderSet, 0);
         vr::Extent used = vr::renderEye(0, a.setFrame, sc.fbos[a.heldIdx], sc.width, sc.height);
         a.setRect[a.renderSet][0] = {used.width, used.height};
         a.setPose[a.renderSet][0] = views[0].pose;
@@ -1718,14 +1786,14 @@ void renderFrame(App& a) {
         frame.eyes[1] = eyeInfo(a, views[1], 1);
         int s = a.heldSet;
         Swapchain& sc = a.eyes[s][1];
-        uint32_t idx[2] = {a.heldIdx, acquireImage(sc)};
+        uint32_t idx[2] = {a.heldIdx, acquireEye(a, s, 1)};
         vr::Extent used = vr::renderEye(1, frame, sc.fbos[idx[1]], sc.width, sc.height);
         a.setRect[s][1] = {used.width, used.height};
         a.setPose[s][1] = views[1].pose;
         a.setFov[s][1] = views[1].fov;
         maybeSaveShot(a, s, idx);
-        releaseImage(a.eyes[s][0]);
-        releaseImage(sc);
+        releaseEye(a, s, 0);
+        releaseEye(a, s, 1);
         a.heldSet = -1;
         a.renderedSet = s;
         a.renderSet = s ^ 1;
@@ -1749,6 +1817,7 @@ void renderFrame(App& a) {
 
     XrCompositionLayerProjectionView projViews[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
     XrCompositionLayerSpaceWarpInfoFB warpInfo[2] = {{XR_TYPE_COMPOSITION_LAYER_SPACE_WARP_INFO_FB}, {XR_TYPE_COMPOSITION_LAYER_SPACE_WARP_INFO_FB}};
+    XrCompositionLayerDepthInfoKHR depthInfo[2] = {{XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR}, {XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR}};
     XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     // The room first (while its passthrough runs), under everything; then
     // the eye layer, see-through around the giant screen where the room is
@@ -1789,6 +1858,19 @@ void renderFrame(App& a) {
                 w.farZ = vr::kFarZ;
                 projViews[e].next = &w;
             }
+            if (a.hasLayerDepth) {
+                // The controllers' depth (far everywhere else), for the
+                // panels' depth test.
+                XrCompositionLayerDepthInfoKHR& d = depthInfo[e];
+                d.subImage.swapchain = a.eyeDepth[a.shownSet][e].handle;
+                d.subImage.imageRect = projViews[e].subImage.imageRect;
+                d.minDepth = 0.0f;
+                d.maxDepth = 1.0f;
+                d.nearZ = vr::kNearZ;
+                d.farZ = vr::kFarZ;
+                d.next = projViews[e].next;
+                projViews[e].next = &d;
+            }
         }
         layer.space = a.appSpace;
         layer.viewCount = 2;
@@ -1799,6 +1881,7 @@ void renderFrame(App& a) {
     // they changed; a layer shows the image last released).
     XrCompositionLayerQuad quads[vr::kUiLayerCount];
     XrCompositionLayerSettingsFB quadSettings[vr::kUiLayerCount];
+    XrCompositionLayerDepthTestFB quadDepthTest[vr::kUiLayerCount];
     uint32_t quadCount = 0;
     if (layerCount && vr::uiLayers()) {
         for (int k : vr::kUiLayerOrder) {
@@ -1838,6 +1921,14 @@ void renderFrame(App& a) {
                 quadSettings[k].layerFlags = XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB;
                 q.next = &quadSettings[k];
             }
+            if (a.hasLayerDepth) {
+                // Behind the controllers where they are in front.
+                quadDepthTest[k] = {XR_TYPE_COMPOSITION_LAYER_DEPTH_TEST_FB};
+                quadDepthTest[k].depthMask = XR_FALSE;
+                quadDepthTest[k].compareOp = XR_COMPARE_OP_LESS_FB;
+                quadDepthTest[k].next = q.next;
+                q.next = &quadDepthTest[k];
+            }
             layers[baseCount + layerCount + quadCount - 1] = (const XrCompositionLayerBaseHeader*)&q;
         }
     }
@@ -1850,6 +1941,15 @@ void renderFrame(App& a) {
     if (layerCount && a.hasLayerSettings && vr::superResolution() && port_vr_diorama()) {
         layerSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB;
         layer.next = &layerSettings;
+    }
+    // The eye layer writes its depth (the controllers') into the compositor's
+    // depth, which the panels are then tested against.
+    XrCompositionLayerDepthTestFB layerDepthTest{XR_TYPE_COMPOSITION_LAYER_DEPTH_TEST_FB};
+    if (layerCount && a.hasLayerDepth) {
+        layerDepthTest.depthMask = XR_TRUE;
+        layerDepthTest.compareOp = XR_COMPARE_OP_ALWAYS_FB;
+        layerDepthTest.next = layer.next;
+        layer.next = &layerDepthTest;
     }
     // Meta's dynamic resolution: what the runtime recommends for this layer
     // (logged every 10 s; asking also tells the runtime the app scales its

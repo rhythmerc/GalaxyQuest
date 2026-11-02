@@ -10,6 +10,9 @@
 // pushed in eight directions between 29 and 41.  Each bone is posed between
 // its rest and those keyframes by the controller's inputs.
 //
+// Their base colour textures are KTX2 (Basis UASTC, Zstandard
+// supercompressed), transcoded to RGBA8 with Basis Universal.
+//
 // The controllers go over everything else in the eye image: the diorama is
 // well away from the hands, so they skip its depth.  The eye images have a
 // depth buffer of their own for them (cleared at the start of each eye),
@@ -24,6 +27,8 @@
 
 #include <algorithm>
 
+#include "basisu_transcoder.h"
+#include "port/heap_routing.h"
 #include "port/port.h"
 
 namespace vr {
@@ -76,6 +81,7 @@ const int kMaxJoints = 16;
 struct Model {
     bool ready = false;
     GLuint vao = 0, vbo = 0, ibo = 0;
+    GLuint texture = 0;           // base colour (sRGB), 0: none
     int indexCount = 0;
     std::vector<int> parent;      // per node, -1 at the roots
     std::vector<Trs> rest;        // per node
@@ -91,18 +97,21 @@ bool sPending[2] = {false, false};
 ControllerState sStates[2];
 
 GLuint sProgram = 0;
-GLint sMvpLoc = -1, sJointsLoc = -1, sModelLoc = -1, sLightLoc = -1;
+GLint sMvpLoc = -1, sJointsLoc = -1, sModelLoc = -1, sLightLoc = -1, sTexLoc = -1, sTexturedLoc = -1;
 
 const char* kControllerVs = R"(#version 320 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aJoints;
 layout(location = 3) in vec4 aWeights;
+layout(location = 4) in vec2 aUv;
 uniform mat4 uMvp;       // clip from controller model
 uniform mat4 uModel;     // stage from controller model
 uniform mat4 uJoints[16];
 out vec3 vNormal;        // stage space
+out vec2 vUv;
 void main() {
+    vUv = aUv;
     mat4 skin = aWeights.x * uJoints[int(aJoints.x)] + aWeights.y * uJoints[int(aJoints.y)] +
                 aWeights.z * uJoints[int(aJoints.z)] + aWeights.w * uJoints[int(aJoints.w)];
     vec4 p = skin * vec4(aPos, 1.0);
@@ -111,19 +120,22 @@ void main() {
 }
 )";
 
-// Dark plastic, lit from above and a little in front, with a soft sheen
-// (no textures yet: the models' are KTX2).
+// The model's base colour (dark plastic without its texture), lit from
+// above and a little in front, with a soft sheen.
 const char* kControllerFs = R"(#version 320 es
 precision mediump float;
 in vec3 vNormal;
+in vec2 vUv;
 uniform vec3 uLight;  // towards the light, stage space
+uniform sampler2D uTex;
+uniform bool uTextured;
 out vec4 oColor;
 void main() {
     vec3 n = normalize(vNormal);
     float diffuse = max(dot(n, uLight), 0.0);
     float sky = 0.5 + 0.5 * n.y;
-    vec3 base = vec3(0.035, 0.037, 0.042);
-    vec3 c = base * (0.35 + 0.65 * sky) + base * 2.5 * diffuse + vec3(0.05) * pow(diffuse, 24.0);
+    vec3 base = uTextured ? texture(uTex, vUv).rgb : vec3(0.035, 0.037, 0.042);
+    vec3 c = base * (0.3 + 0.35 * sky + 0.7 * diffuse) + vec3(0.04) * pow(diffuse, 24.0);
     oColor = vec4(c, 1.0);
 }
 )";
@@ -152,12 +164,15 @@ void ensureProgram() {
     sModelLoc = glGetUniformLocation(sProgram, "uModel");
     sJointsLoc = glGetUniformLocation(sProgram, "uJoints");
     sLightLoc = glGetUniformLocation(sProgram, "uLight");
+    sTexLoc = glGetUniformLocation(sProgram, "uTex");
+    sTexturedLoc = glGetUniformLocation(sProgram, "uTextured");
 }
 
 void freeModel(Model& m) {
     if (m.vao) glDeleteVertexArrays(1, &m.vao);
     if (m.vbo) glDeleteBuffers(1, &m.vbo);
     if (m.ibo) glDeleteBuffers(1, &m.ibo);
+    if (m.texture) glDeleteTextures(1, &m.texture);
     m = Model();
 }
 
@@ -170,6 +185,43 @@ Trs nodeTrs(const cgltf_node& n) {
 }
 
 bool nameHas(const char* name, const char* part) { return name && part && strstr(name, part); }
+
+// A KTX2 image (Basis UASTC or ETC1S, maybe Zstandard-supercompressed: the
+// models' textures, KHR_texture_basisu) as an sRGB texture with its mipmaps,
+// transcoded to RGBA8.  0 if it can't be read.
+GLuint loadKtx2(const uint8_t* data, size_t size) {
+    PortHostAllocScope hostAlloc;  // the transcoder's allocations: off the game's heap
+    static bool sInit = false;
+    if (!sInit) {
+        basist::basisu_transcoder_init();
+        sInit = true;
+    }
+    basist::ktx2_transcoder t;
+    if (!t.init(data, (uint32_t)size) || !t.start_transcoding()) return 0;
+    uint32_t levels = t.get_levels() > 0 ? t.get_levels() : 1;
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexStorage2D(GL_TEXTURE_2D, (GLsizei)levels, GL_SRGB8_ALPHA8, (GLsizei)t.get_width(), (GLsizei)t.get_height());
+    std::vector<uint32_t> pixels;
+    for (uint32_t l = 0; l < levels; l++) {
+        basist::ktx2_image_level_info info;
+        if (!t.get_image_level_info(info, l, 0, 0)) break;
+        pixels.resize((size_t)info.m_orig_width * info.m_orig_height);
+        if (!t.transcode_image_level(l, 0, 0, pixels.data(), (uint32_t)pixels.size(), basist::transcoder_texture_format::cTFRGBA32)) {
+            glDeleteTextures(1, &tex);
+            return 0;
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, (GLint)l, 0, 0, (GLsizei)info.m_orig_width, (GLsizei)info.m_orig_height, GL_RGBA, GL_UNSIGNED_BYTE,
+                        pixels.data());
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
 
 // Parses a GLB into GL buffers: the skinned controller mesh (the battery
 // indicator quad is left out), the node tree and the animation's poses.
@@ -247,7 +299,7 @@ bool buildModel(Model& m, const std::vector<uint8_t>& glb, int hand) {
     }
     // Vertices: position, normal, joints, weights (12 floats).
     const cgltf_primitive& prim = meshNode->mesh->primitives[0];
-    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *jnt = nullptr, *wgt = nullptr;
+    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *jnt = nullptr, *wgt = nullptr, *uv = nullptr;
     for (cgltf_size a = 0; a < prim.attributes_count; a++) {
         const cgltf_attribute& at = prim.attributes[a];
         if (at.index != 0) continue;
@@ -255,21 +307,33 @@ bool buildModel(Model& m, const std::vector<uint8_t>& glb, int hand) {
         if (at.type == cgltf_attribute_type_normal) nrm = at.data;
         if (at.type == cgltf_attribute_type_joints) jnt = at.data;
         if (at.type == cgltf_attribute_type_weights) wgt = at.data;
+        if (at.type == cgltf_attribute_type_texcoord) uv = at.data;
     }
     if (!pos || !nrm || !jnt || !wgt || !prim.indices) {
         port_log("vr: controller model %d: mesh attributes missing", hand);
         cgltf_free(data);
         return false;
     }
-    std::vector<float> verts(pos->count * 14);
+    // The base colour texture (KHR_texture_basisu's KTX2, or none).
+    if (uv && prim.material && prim.material->has_pbr_metallic_roughness) {
+        const cgltf_texture* tex = prim.material->pbr_metallic_roughness.base_color_texture.texture;
+        const cgltf_image* image = tex ? (tex->has_basisu && tex->basisu_image ? tex->basisu_image : tex->image) : nullptr;
+        const cgltf_buffer_view* bv = image ? image->buffer_view : nullptr;
+        if (bv && bv->buffer && bv->buffer->data) {
+            m.texture = loadKtx2((const uint8_t*)bv->buffer->data + bv->offset, bv->size);
+            port_log("vr: controller model %d: texture %s", hand, m.texture ? "loaded" : "unreadable");
+        }
+    }
+    std::vector<float> verts(pos->count * 16);
     for (cgltf_size v = 0; v < pos->count; v++) {
-        float* o = &verts[v * 14];
+        float* o = &verts[v * 16];
         cgltf_accessor_read_float(pos, v, o, 3);
         cgltf_accessor_read_float(nrm, v, o + 3, 3);
         cgltf_uint j[4] = {0, 0, 0, 0};
         cgltf_accessor_read_uint(jnt, v, j, 4);
         for (int k = 0; k < 4; k++) o[6 + k] = (float)j[k];
         cgltf_accessor_read_float(wgt, v, o + 10, 4);
+        if (uv) cgltf_accessor_read_float(uv, v, o + 14, 2);
     }
     std::vector<uint32_t> idx(prim.indices->count);
     for (cgltf_size i = 0; i < idx.size(); i++) idx[i] = (uint32_t)cgltf_accessor_read_index(prim.indices, i);
@@ -283,7 +347,7 @@ bool buildModel(Model& m, const std::vector<uint8_t>& glb, int hand) {
     glGenBuffers(1, &m.ibo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
-    const GLsizei stride = 14 * sizeof(float);
+    const GLsizei stride = 16 * sizeof(float);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
     glEnableVertexAttribArray(1);
@@ -292,6 +356,8 @@ bool buildModel(Model& m, const std::vector<uint8_t>& glb, int hand) {
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (void*)(10 * sizeof(float)));
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, (void*)(14 * sizeof(float)));
     glBindVertexArray(0);
     m.indexCount = (int)idx.size();
     m.ready = true;
@@ -357,6 +423,11 @@ void drawModel(const Model& m, const ControllerState& st, const xm::Mat4& viewPr
     glUniformMatrix4fv(sMvpLoc, 1, GL_FALSE, mvp.m);
     glUniformMatrix4fv(sModelLoc, 1, GL_FALSE, model.m);
     glUniformMatrix4fv(sJointsLoc, (GLsizei)m.joints.size(), GL_FALSE, joints);
+    glUniform1i(sTexturedLoc, m.texture ? 1 : 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m.texture);
+    glBindSampler(0, 0);
+    glUniform1i(sTexLoc, 0);
     glBindVertexArray(m.vao);
     glDrawElements(GL_TRIANGLES, m.indexCount, GL_UNSIGNED_INT, nullptr);
 }

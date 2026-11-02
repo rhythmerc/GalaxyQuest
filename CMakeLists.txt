@@ -117,6 +117,17 @@ target_include_directories(game PRIVATE ${CMAKE_SOURCE_DIR}/third_party/cgltf)
 target_compile_definitions(game PRIVATE ${PORT_DEFS} PORT_PLATFORM_CODE=1)
 target_compile_options(game PRIVATE ${PORT_COMMON_FLAGS} $<$<COMPILE_LANGUAGE:CXX>:${PORT_CXX_FLAGS}> $<$<COMPILE_LANGUAGE:C>:${PORT_C_FLAGS}>)
 target_link_options(game PRIVATE -Wl,--no-undefined -Wl,--error-limit=0)
+
+# Basis Universal's transcoder and Zstandard's decoder (the controllers'
+# KTX2 textures; third_party/basisu), built with their own flags.
+add_library(basisu STATIC
+  ${CMAKE_SOURCE_DIR}/third_party/basisu/transcoder/basisu_transcoder.cpp
+  ${CMAKE_SOURCE_DIR}/third_party/basisu/zstd/zstddeclib.c)
+set_target_properties(basisu PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(basisu PUBLIC BASISD_SUPPORT_KTX2=1 BASISD_SUPPORT_KTX2_ZSTD=1)
+target_include_directories(basisu PUBLIC ${CMAKE_SOURCE_DIR}/third_party/basisu/transcoder)
+target_compile_options(basisu PRIVATE -O2 -w -ffunction-sections -fdata-sections)
+target_link_libraries(game PRIVATE basisu)
 if(ANDROID)
   # -Bsymbolic: game code must bind to the port's operator new/delete, not the
   # system C++ runtime's.

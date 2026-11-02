@@ -11,3 +11,4 @@ __pycache__/
 *.pyc
 /third_party/*
 !/third_party/cgltf/
+!/third_party/basisu/

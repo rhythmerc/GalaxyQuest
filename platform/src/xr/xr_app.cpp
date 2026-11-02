@@ -46,6 +46,7 @@
 #include "../gx/gl_renderer.h"
 #include "vr_renderer.h"
 #include "xmath.h"
+#include "xr_render_model.h"
 
 extern "C" void port_boot(const char* dataRoot, const char* saveRoot);
 extern "C" void port_mem_set_reserved_window(uintptr_t base, size_t size);
@@ -188,6 +189,8 @@ struct App {
     // passthrough (XR_FB_passthrough) as a layer under the eye layer, made
     // when the setting first asks for it and paused while it does not.
     bool hasPassthrough = false;
+    bool hasRenderModel = false;  // XR_FB_render_model: the controllers' own models
+    int renderModelTries = 0;     // PETARI_DUMP_RENDER_MODELS: attempts so far (0: not asked or done)
     XrPassthroughFB passthrough = XR_NULL_HANDLE;
     XrPassthroughLayerFB passthroughLayer = XR_NULL_HANDLE;
     bool passthroughRunning = false;
@@ -231,6 +234,11 @@ void loadDebugEnv(const std::string& path) {
     }
     fclose(f);
 }
+
+// PETARI_DUMP_RENDER_MODELS (petari_debug.env): writes the controllers'
+// models from the runtime (XR_FB_render_model) next to the log as
+// rendermodel_<path>.glb, once they load (the runtime may need a moment).
+std::string gExtDir;
 
 // ---------------------------------------------------------------------------
 // EGL
@@ -330,6 +338,12 @@ void initInstance(App& a) {
     if (a.hasPassthrough) {
         enable.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     }
+    // The controllers' models (the runtime only lists it with
+    // com.oculus.feature.RENDER_MODEL in the manifest).
+    a.hasRenderModel = hasExtension(exts, XR_FB_RENDER_MODEL_EXTENSION_NAME);
+    if (a.hasRenderModel) {
+        enable.push_back(XR_FB_RENDER_MODEL_EXTENSION_NAME);
+    }
     std::string names;
     for (const auto& e : exts) {
         names += ' ';
@@ -392,6 +406,10 @@ void initInstance(App& a) {
     XrGraphicsRequirementsOpenGLESKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
     XR_CHECK(getReq(a.instance, a.system, &req));
 
+    if (a.hasRenderModel) {
+        xrmodel::init(a.instance);
+    }
+    port_log("XR render models: %s", a.hasRenderModel && xrmodel::available() ? "available" : "not available");
     if (a.hasRefreshRate) {
         xrGetInstanceProcAddr(a.instance, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction*)&a.xrRequestDisplayRefreshRateFB);
         xrGetInstanceProcAddr(a.instance, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction*)&a.xrEnumerateDisplayRefreshRatesFB);
@@ -1456,6 +1474,37 @@ void renderPair(App& a, int s, const vr::FrameInfo& frame, const XrView views[2]
 // refresh_rate setting) both eyes are rendered every refresh from the
 // newest game frame, and the game keeps its own 59.94 Hz clock: frames then
 // alternate between one and two refreshes, which makes moving things judder.
+void dumpRenderModels(App& a) {
+    static const bool sWanted = getenv("PETARI_DUMP_RENDER_MODELS") != nullptr;
+    if (!sWanted || !a.hasRenderModel || a.renderModelTries < 0) {
+        return;
+    }
+    // About once a second, for up to a minute.
+    static int sFrames = 0;
+    if (++sFrames % 72 != 0) {
+        return;
+    }
+    std::vector<xrmodel::Model> models;
+    bool complete = xrmodel::loadAll(a.instance, a.session, &models);
+    if (!complete && ++a.renderModelTries < 60) {
+        return;
+    }
+    a.renderModelTries = -1;
+    for (const xrmodel::Model& m : models) {
+        std::string name = m.path;
+        for (char& c : name) {
+            if (c == '/') c = '_';
+        }
+        std::string file = gExtDir + "/rendermodel" + name + ".glb";
+        if (FILE* f = fopen(file.c_str(), "wb")) {
+            fwrite(m.glb.data(), 1, m.glb.size(), f);
+            fclose(f);
+            port_log("XR render models: wrote %s", file.c_str());
+        }
+    }
+    port_log("XR render models: %zu written%s", models.size(), complete ? "" : " (some never loaded)");
+}
+
 void renderFrame(App& a) {
     XrFrameWaitInfo wi{XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState fs{XR_TYPE_FRAME_STATE};
@@ -1941,6 +1990,7 @@ bool pollPlatform(App&, int timeoutMs) {
     mkdir(saveRoot.c_str(), 0770);
 
     port_log_file((ext + "/petari_log.txt").c_str());
+    gExtDir = ext;
     loadDebugEnv(ext + "/petari_debug.env");
     if (const char* script = getenv("PETARI_INPUT")) {
         gScriptCount = portParseInputScript(script, gScript, 1024);
@@ -2014,6 +2064,7 @@ bool pollPlatform(App&, int timeoutMs) {
         }
         if (a.sessionRunning) {
             renderFrame(a);
+            dumpRenderModels(a);
         }
     }
     // The process ends here, at once.  exit() ran every library's static

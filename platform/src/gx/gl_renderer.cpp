@@ -1398,6 +1398,9 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             BalloonInfo b;
             memcpy(b.anchor, c, 3 * 4);
             memcpy(b.rect, c + 3, 4 * 4);
+            float at;
+            memcpy(&at, c + 7, 4);
+            b.at = (int)at;
             balloons.push_back(b);
             c += kBalloonWords;
             break;

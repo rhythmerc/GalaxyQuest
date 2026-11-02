@@ -271,6 +271,9 @@ namespace MR {
     // just above it), cut from the screen at pRect (as above).  Elsewhere
     // they stay on the HUD.
     void beginWorldPanel(const f32* pAnchor, const f32* pRect);
+    // The same, the panel riding on the pointing controller (the one that
+    // aims the Wii pointer) instead.
+    void beginPointerPanel(const f32* pRect);
     void endWorldPanel();
 };  // namespace MR
 #endif

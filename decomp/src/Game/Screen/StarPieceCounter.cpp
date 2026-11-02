@@ -308,3 +308,19 @@ void StarPieceCounter::exeDisappear() {
         setNerve(GET_NERVE(StarPieceCounter, StarPieceCounterNrvHide));
     }
 }
+
+#ifdef TARGET_PC
+void StarPieceCounter::draw() const {
+    if (MR::isExecuteDrawLayout(this)) {
+        f32 rect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+        MR::growLayoutScreenRect(this, rect);
+        if (rect[2] > rect[0] && rect[3] > rect[1]) {
+            MR::beginPointerPanel(rect);
+            LayoutActor::draw();
+            MR::endWorldPanel();
+            return;
+        }
+    }
+    LayoutActor::draw();
+}
+#endif

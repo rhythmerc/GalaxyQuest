@@ -959,7 +959,13 @@ namespace MR {
     }
 
     void beginWorldPanel(const f32* pAnchor, const f32* pRect) {
-        f32 panel[PORT_GX_BALLOON_WORDS] = {pAnchor[0], pAnchor[1], pAnchor[2], pRect[0], pRect[1], pRect[2], pRect[3]};
+        f32 panel[PORT_GX_BALLOON_WORDS] = {pAnchor[0], pAnchor[1], pAnchor[2], pRect[0], pRect[1], pRect[2], pRect[3], (f32)PORT_GX_BALLOON_AT_WORLD};
+        port_gx_balloon(panel);
+        port_gx_marker(PORT_GX_MARK_BALLOON_BEGIN);
+    }
+
+    void beginPointerPanel(const f32* pRect) {
+        f32 panel[PORT_GX_BALLOON_WORDS] = {0.0f, 0.0f, 0.0f, pRect[0], pRect[1], pRect[2], pRect[3], (f32)PORT_GX_BALLOON_AT_POINTER};
         port_gx_balloon(panel);
         port_gx_marker(PORT_GX_MARK_BALLOON_BEGIN);
     }

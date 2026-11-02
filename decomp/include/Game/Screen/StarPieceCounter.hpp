@@ -14,6 +14,10 @@ public:
     virtual void init(const JMapInfoIter& rIter);
     virtual void appear();
     virtual void control();
+#ifdef TARGET_PC
+    // In the diorama: on the pointing controller, which shoots them.
+    virtual void draw() const;
+#endif
 
     void forceAppear(bool);
     void disappear(bool);

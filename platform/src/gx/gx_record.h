@@ -91,7 +91,7 @@ enum Cmd : uint32_t {
     CMD_BALLOON,       // 7 words: anchor[3] (world), rect[4] (screen fractions: left, top, right, bottom)
 };
 
-enum : uint32_t { kCameraWords = 33, kBalloonWords = 7 };
+enum : uint32_t { kCameraWords = 33, kBalloonWords = 8 };
 
 enum Marker : uint32_t {
     MARK_HUD_BEGIN = 1,

@@ -1151,6 +1151,7 @@ extern "C" void port_gx_camera(const float* camera) {
 }
 
 // A talk balloon about to be drawn (see CMD_BALLOON).
+static_assert(PORT_GX_BALLOON_WORDS == gpu::kBalloonWords, "CMD_BALLOON carries the game's words");
 extern "C" void port_gx_balloon(const float* balloon) {
     __PortGXFifoFlush();
     PortHostAllocScope hostAlloc;

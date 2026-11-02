@@ -98,8 +98,11 @@ void port_input_use_tilt(float neutralPitchDeg);
 // A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
 // words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
 // screen (left, top, right, bottom; fractions of the screen from its top
-// left corner).  The diorama shows it there, as a panel in the world.
-#define PORT_GX_BALLOON_WORDS 7
+// left corner), 7 what it hangs from (PORT_GX_BALLOON_AT_*, as a float).
+// The diorama shows it there, as a panel in the world.
+#define PORT_GX_BALLOON_WORDS 8
+#define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
+#define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_WORDS 33
 // Word 25 of the camera record: presentation hints.

@@ -684,24 +684,37 @@ int eyeSamples() { return sMsaaDebug >= 0 ? sMsaaDebug : sMsaaEnv >= 0 ? sMsaaEn
 // balloon) goes through the game camera's view into the stage; the panel's
 // bottom edge sits just above it, upright in the room and turned to the
 // player.  It looks as big as it did on the HUD panel, whatever the
-// speaker's distance, so its text reads the same.
+// speaker's distance, so its text reads the same.  A panel hung from the
+// pointing controller (the star bit counter) sits just over it instead,
+// a little smaller.
 void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInfo& frame, const gpu::Renderer& r) {
     float crop[4];
     for (int i = 0; i < 4; i++) crop[i] = fminf(1.0f, fmaxf(0.0f, b.rect[i]));
     if (crop[2] - crop[0] < 0.005f || crop[3] - crop[1] < 0.005f) {
         return;
     }
+    xm::Vec3 anchor;
+    float panelScale = 0.8f;
+    if (b.at == PORT_GX_BALLOON_AT_POINTER) {
+        if (!sAimValid) {
+            return;
+        }
+        static const float sLift = getenv("PETARI_HAND_PANEL_LIFT") ? (float)atof(getenv("PETARI_HAND_PANEL_LIFT")) : 0.04f;
+        static const float sScale = getenv("PETARI_HAND_PANEL_SCALE") ? (float)atof(getenv("PETARI_HAND_PANEL_SCALE")) : 0.6f;
+        anchor = sAimOrigin + xm::Vec3{0.0f, sLift, 0.0f};
+        panelScale = sScale;
+    } else {
+        xm::Mat4 viewFromWorld = xm::fromRows3x4(r.camera().view);
+        anchor = xm::transformPoint(sStageFromView * viewFromWorld, xm::Vec3{b.anchor[0], b.anchor[1], b.anchor[2]});
+    }
     memcpy(p.crop, crop, sizeof(crop));
-    xm::Mat4 viewFromWorld = xm::fromRows3x4(r.camera().view);
-    xm::Vec3 anchor = xm::transformPoint(sStageFromView * viewFromWorld, xm::Vec3{b.anchor[0], b.anchor[1], b.anchor[2]});
     xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
     xm::Vec3 toHead = head - anchor;
     float dist = xm::length(toHead);
     if (dist < 0.05f) {
         return;
     }
-    const float kBalloonScale = 0.8f;
-    float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(kHudCenter) * kBalloonScale;
+    float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(kHudCenter) * panelScale;
     p.w = (crop[2] - crop[0]) * kHudWidth * scale;
     p.h = p.w * ((crop[3] - crop[1]) * p.target.height) / ((crop[2] - crop[0]) * p.target.width);
     xm::Vec3 z = toHead * (1.0f / dist);

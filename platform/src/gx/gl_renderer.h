@@ -55,9 +55,10 @@ struct CameraInfo {
 struct BalloonInfo {
     float anchor[3];
     float rect[4];
+    int at;  // PORT_GX_BALLOON_AT_*: hung from the anchor, or from the pointing controller
 };
 // Talk balloons the renderer can take out of the HUD at once.
-const int kMaxBalloons = 3;
+const int kMaxBalloons = 4;
 
 // How draws between the HUD markers are handled.
 enum class HudMode {

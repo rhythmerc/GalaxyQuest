@@ -206,6 +206,8 @@ const Item kGameItems[] = {
     {"language", "Language", nullptr, kStepper, 0, 0, 0, nullptr, severalLanguages, hintLanguage, languageOptions, languageText, languageGet,
      languageSet, languageFile},
     {"invert_camera", "Invert camera", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintInvert},
+    {"show_controllers", "Controllers", "Show your controllers", kSwitch},
+    {"laser_in_game", "Laser in play", "The right stick's click turns it on and off", kSwitch},
     {"spin_shake_strength", "Spin shake strength", "Lower needs a gentler shake", kSlider, 0.2f, 1.6f, 0.1f, nullptr, nullptr, nullptr, nullptr,
      spinStrengthText},
     {"skip_hold", "Hold A to skip", "Cutscenes and dialogues", kStepper, 0.0f, 3.0f, 0.25f, nullptr, nullptr, nullptr, nullptr, skipText},
@@ -700,6 +702,12 @@ extern "C" void port_vr_pause_menu(int selecting) {
 namespace vr {
 
 void saveGamePath(const std::string& folder) { writeSettingsLater({{"game_path", folder}}); }
+
+void saveSetting(const char* key, float value) {
+    char text[32];
+    snprintf(text, sizeof(text), "%g", value);
+    writeSettingsLater({{key, text}});
+}
 
 void settingsInit(const char* iniPath) {
     sIniPath = iniPath ? iniPath : "";

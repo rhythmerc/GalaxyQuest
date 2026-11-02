@@ -193,6 +193,7 @@ struct App {
     bool hasPassthrough = false;
     bool hasRenderModel = false;  // XR_FB_render_model: the controllers' own models
     bool renderModelsDue = false; // the controllers' models are to be (re)loaded
+    bool rightClickWas = false;   // the right stick's click, last input update
     int renderModelTries = 0;     // attempts at it so far
     XrPassthroughFB passthrough = XR_NULL_HANDLE;
     XrPassthroughLayerFB passthroughLayer = XR_NULL_HANDLE;
@@ -927,7 +928,11 @@ void updateInput(App& a, XrTime time) {
     // B or shake.
     if (getBool(a, a.menuAction)) pad.buttons |= W_PLUS;
     if (getBool(a, a.xAction)) pad.buttons |= W_MINUS;
-    if (getBool(a, a.stickClickAction, a.handPath[1])) pad.buttons |= W_UP;
+    // Right stick click: the laser on or off while playing (first-person
+    // look stays on the stick pushed up).
+    bool rightClick = getBool(a, a.stickClickAction, a.handPath[1]);
+    if (rightClick && !a.rightClickWas) vr::toggleGameLaser();
+    a.rightClickWas = rightClick;
     // Right stick: the D-pad.  In the diorama left/right turn it in steps
     // round Mario (a snap turn behind a blink; its yaw no longer follows the
     // game camera); elsewhere they turn the game camera.  With the

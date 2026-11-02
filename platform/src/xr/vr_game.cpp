@@ -461,6 +461,8 @@ vr::RigParams sRigParams;
 bool sCutawayTest = false;
 // Comfort settings (see vr::loadSettings).
 bool sCutawayOn = true;
+bool sShowControllers = true;  // show_controllers: the controllers' models in the eye images
+bool sLaserInGame = true;      // laser_in_game: the laser while playing (menus always have it)
 float sVignetteStrength = 1.0f;
 float sResolution = 1.6f;     // largest eye size, relative to the headset's recommended one
 float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
@@ -793,6 +795,9 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     // points, as on a TV: no beam from the controller to it.  The VR layer's
     // own panels have no cursor, so the beam stays for those.
     if (sGiantScreen && !sVrMode && !sAimOnPanel && !vr::setupActive()) return;
+    // In play the right stick's click turns it off (laser_in_game); menus and
+    // the VR layer's own panels always have it.
+    if (!sLaserInGame && sPointerInWorld.load() && !sAimOnPanel && !vr::settingsShown() && !vr::setupActive()) return;
     xm::Vec3 p0 = sAimOrigin, p1 = sAimOrigin + sAimDir * sAimLength;
     xm::Vec3 toEye = xm::normalize(eye.position - (p0 + p1) * 0.5f);
     xm::Vec3 across = xm::normalize(xm::cross(sAimDir, toEye));
@@ -803,7 +808,11 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     glUniformMatrix4fv(sLaserMvp, 1, GL_FALSE, viewProj.m);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_DEPTH_TEST);
+    // Behind the controllers' surfaces (their depth, in the eye image): the
+    // beam starts inside the controller and comes out of its front.
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_FALSE);
     glBindVertexArray(sVao);
     // Beam: corners ordered for a strip (x across, y along).
     float beam[12] = {p0.x - side.x, p0.y - side.y, p0.z - side.z, p0.x + side.x, p0.y + side.y, p0.z + side.z,
@@ -829,6 +838,8 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     glUniform1i(sLaserShape, 1);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
 }
 
 void updateSkipIndicator(float dt) {
@@ -1089,6 +1100,8 @@ vr::Setting sSettings[] = {
     {"turn_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(sRigParams.rotHalfLife)},
     {"vignette", 0.0f, 1.0f, 0.0f, NUMBER(sVignetteStrength)},
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
+    {"show_controllers", 0.0f, 1.0f, 0.0f, FLAG(sShowControllers)},
+    {"laser_in_game", 0.0f, 1.0f, 0.0f, FLAG(sLaserInGame)},
     {"turn_with_camera", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.turnWithCamera)},
     {"horizon_lock", 0.0f, 90.0f, 0.0f, [] { return sRigParams.horizonLock * 57.29578f; }, [](float x) { sRigParams.horizonLock = x / 57.29578f; }},
     {"relevel_blink", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.relevelBlink)},
@@ -2127,7 +2140,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         settingsDraw(viewProj);
         setupDraw(viewProj);
     }
-    drawControllers(viewProj);
+    if (sShowControllers) drawControllers(viewProj);
     drawLaser(ei, viewProj);
     drawSkipIndicator(frame, viewProj);
     glBindVertexArray(0);
@@ -2295,6 +2308,14 @@ bool takePointerTouch() {
     }
     sTouchTaken.store(at);
     return true;
+}
+
+void toggleGameLaser() {
+    // Only while playing: in menus the laser is always there.
+    if (!sPointerInWorld.load() || settingsShown()) return;
+    sLaserInGame = !sLaserInGame;
+    saveSetting("laser_in_game", sLaserInGame ? 1.0f : 0.0f);
+    port_log("vr: laser in play %s", sLaserInGame ? "on" : "off");
 }
 
 void pointerLost() {

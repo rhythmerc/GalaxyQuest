@@ -26,7 +26,17 @@ public:
     void exeTerm();
     void updateFollowPos();
 
+#ifdef TARGET_PC
+    // Skipped while mDrawnBy draws it (a talk balloon, which puts it in its
+    // own world panel in the diorama); drawn by drawFromOwner then.
+    virtual void draw() const;
+    void drawFromOwner() const;
+#endif
+
     /* 0x20 */ TVec2f mFollowPos;
     /* 0x28 */ LayoutActor* mFollowActor;
     /* 0x2C */ char mFollowPaneName[24];
+#ifdef TARGET_PC
+    const LayoutActor* mDrawnBy = nullptr;
+#endif
 };

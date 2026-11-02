@@ -27,6 +27,8 @@ public:
     // Tells the renderer where the balloon is (port_gx_balloon) and marks
     // its draws, for the diorama to show it at its speaker.
     virtual void draw() const;
+    // The (A) button this balloon draws along with itself, if any.
+    virtual const IconAButton* drawnAButton() const { return nullptr; }
 #endif
 
     void create(const char*, bool, bool);
@@ -71,6 +73,10 @@ public:
     void exeOpen();
     void updateBeak();
     void exeClose();
+
+#ifdef TARGET_PC
+    virtual const IconAButton* drawnAButton() const;
+#endif
 
     u32 _2C;
     /* 0x30 */ IconAButton* mAButton;

@@ -20,6 +20,7 @@
 #include "Game/LiveActor/LiveActor.hpp"
 #include "Game/Screen/LayoutManager.hpp"
 #include "Game/Util/MtxUtil.hpp"
+#include "nw4r/lyt/textBox.h"
 #include "port/compat.h"
 #include <stdlib.h>
 
@@ -35,7 +36,10 @@ namespace {
             return;
         }
         f32 w = pPane->mSize.width, h = pPane->mSize.height;
-        if (w > 0.0f && h > 0.0f && pPane->GetMaterial() != nullptr) {
+        // An empty text box draws nothing (the (A) button's label, cleared).
+        bool empty = pPane->GetRuntimeTypeInfo() == &nw4r::lyt::TextBox::typeInfo &&
+                     static_cast< const nw4r::lyt::TextBox* >(pPane)->mTextLen == 0;
+        if (w > 0.0f && h > 0.0f && pPane->GetMaterial() != nullptr && !empty) {
             const nw4r::ut::Rect& view = rInfo.mViewRect;
             nw4r::math::MTX34 mtx = pPane->mGlbMtx;
             if (rInfo.IsMultipleViewMtxOnDraw()) {
@@ -63,25 +67,45 @@ namespace {
             growBalloonRect(&*it, rInfo, pRect);
         }
     }
+    // The rectangle round a layout's drawn panes, under its root pane's
+    // children (the root itself spans the screen).
+    void growLayoutRect(const LayoutActor* pActor, f32* pRect) {
+        const LayoutManager* manager = pActor->getLayoutManager();
+        nw4r::lyt::PaneList& top = manager->getPane(nullptr)->GetChildList();
+        for (nw4r::lyt::PaneList::Iterator it = top.GetBeginIter(); it != top.GetEndIter(); ++it) {
+            growBalloonRect(&*it, manager->mDrawInfo, pRect);
+        }
+    }
 }  // namespace
 
 void TalkBalloon::draw() const {
+    const IconAButton* button = drawnAButton();
     const TalkMessageCtrl* ctrl = mMessageCtrl;
     if (ctrl == nullptr || ctrl->mHostActor == nullptr || !MR::isExecuteDrawLayout(this)) {
         LayoutActor::draw();
+        if (button != nullptr) {
+            button->drawFromOwner();
+        }
         return;
     }
-    // Round the root pane's children: the root itself spans the screen.
-    const LayoutManager* manager = getLayoutManager();
-    const nw4r::lyt::DrawInfo& info = manager->mDrawInfo;
-    const nw4r::ut::Rect& view = info.mViewRect;
+    const nw4r::ut::Rect& view = getLayoutManager()->mDrawInfo.mViewRect;
     f32 rect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
-    nw4r::lyt::PaneList& top = manager->getPane(nullptr)->GetChildList();
-    for (nw4r::lyt::PaneList::Iterator it = top.GetBeginIter(); it != top.GetEndIter(); ++it) {
-        growBalloonRect(&*it, info, rect);
+    growLayoutRect(this, rect);
+    f32 buttonRect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    // With its (A) button, which follows a pane in the box's corner (inside
+    // the box once it has opened, so the crop stays put as it comes and goes).
+    if (button != nullptr && MR::isExecuteDrawLayout(button)) {
+        growLayoutRect(button, buttonRect);
+        for (s32 i = 0; i < 2; i++) {
+            rect[i] = buttonRect[i] < rect[i] ? buttonRect[i] : rect[i];
+            rect[i + 2] = buttonRect[i + 2] > rect[i + 2] ? buttonRect[i + 2] : rect[i + 2];
+        }
     }
     if (rect[2] <= rect[0] || rect[3] <= rect[1] || view.right == view.left || view.bottom == view.top) {
         LayoutActor::draw();
+        if (button != nullptr) {
+            button->drawFromOwner();
+        }
         return;
     }
     // The point it speaks from, as TalkMessageCtrl::updateBalloonPos finds
@@ -100,13 +124,21 @@ void TalkBalloon::draw() const {
     static const bool sLog = getenv("PETARI_BALLOONLOG") != nullptr;
     static s32 sLogFrame = 0;
     if (sLog && ++sLogFrame % 60 == 1) {
-        OSReport("balloon: anchor %.0f %.0f %.0f, view %.0f %.0f %.0f %.0f, rect %.3f %.3f %.3f %.3f\n", balloon[0], balloon[1], balloon[2], view.left,
-                 view.top, view.right, view.bottom, rect[0], rect[1], rect[2], rect[3]);
+        OSReport("balloon: anchor %.0f %.0f %.0f, view %.0f %.0f %.0f %.0f, rect %.3f %.3f %.3f %.3f, (A) %.3f %.3f %.3f %.3f\n", balloon[0], balloon[1],
+                 balloon[2], view.left, view.top, view.right, view.bottom, rect[0], rect[1], rect[2], rect[3], buttonRect[0], buttonRect[1], buttonRect[2],
+                 buttonRect[3]);
     }
     port_gx_balloon(balloon);
     port_gx_marker(PORT_GX_MARK_BALLOON_BEGIN);
     LayoutActor::draw();
+    if (button != nullptr) {
+        button->drawFromOwner();
+    }
     port_gx_marker(PORT_GX_MARK_BALLOON_END);
+}
+
+const IconAButton* TalkBalloonEvent::drawnAButton() const {
+    return mAButton != nullptr && mAButton->mDrawnBy == this ? mAButton : nullptr;
 }
 #endif
 
@@ -360,6 +392,9 @@ void TalkBalloonEvent::open(TalkMessageCtrl* pCtrl) {
     mTextFormer->setArg(pCtrl->mTagArg, 0);
     mAButton->kill();
     mAButton->setFollowActorPane(this, "AButtonPosition");
+#ifdef TARGET_PC
+    mAButton->mDrawnBy = this;
+#endif
     updateBalloon();
     LayoutActor::setNerve(GET_NERVE(TalkBalloonEvent, TalkBalloonEventNrvWait));
 }

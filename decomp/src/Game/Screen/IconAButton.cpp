@@ -129,3 +129,16 @@ void IconAButton::updateFollowPos() {
         MR::copyPaneTrans(&mFollowPos, mFollowActor, mFollowPaneName);
     }
 }
+
+#ifdef TARGET_PC
+void IconAButton::draw() const {
+    if (mDrawnBy != nullptr && MR::isExecuteDrawLayout(mDrawnBy)) {
+        return;
+    }
+    LayoutActor::draw();
+}
+
+void IconAButton::drawFromOwner() const {
+    LayoutActor::draw();
+}
+#endif

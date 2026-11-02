@@ -10,6 +10,7 @@
 #include "Game/Util/GamePadUtil.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include <stdlib.h>
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
@@ -218,6 +219,13 @@ bool TalkStateNormal::prep(const TalkMessageCtrl* pArg1) {
     return true;
 }
 
+#ifdef TARGET_PC
+namespace {
+    // How far over the player's centre the talk prompt's panel starts.
+    const f32 sPromptHeight = getenv("PETARI_PROMPT_HEIGHT") != nullptr ? (f32)atof(getenv("PETARI_PROMPT_HEIGHT")) : 100.0f;
+}  // namespace
+#endif
+
 void TalkStateNormal::updateButton() {
     TVec3f camZ(MR::getCamZdir());
     TVec3f camY(MR::getCamYdir());
@@ -240,6 +248,12 @@ void TalkStateNormal::updateButton() {
     playerScreenPos.add(TVec2f(up.x, up.y) * (60.0f * f2));
 
     mAButton->setTrans(playerScreenPos);
+#ifdef TARGET_PC
+    // In the diorama: just over the player's head, wherever the view is.
+    TVec3f up2;
+    MR::getPlayerUpVec(&up2);
+    mAButton->setWorldAnchor(*MR::getPlayerCenterPos() + up2 * sPromptHeight);
+#endif
 }
 
 TalkStateCompose::TalkStateCompose() : TalkStateNormal() {

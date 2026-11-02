@@ -259,3 +259,18 @@ namespace MR {
     IconAButton* createAndSetupIconAButton(LayoutActor*, bool, bool);
     void setCometAnimFromId(LayoutActor*, int, u32);
 };  // namespace MR
+
+#ifdef TARGET_PC
+namespace MR {
+    // Grows pRect (left, top, right, bottom: fractions of the screen from its
+    // top left) round the panes of the layout that draw something, placed
+    // as nw4r places them when it draws them.  Start from {1e9, 1e9, -1e9, -1e9}.
+    void growLayoutScreenRect(const LayoutActor* pActor, f32* pRect);
+    // Marks the layout draws up to endWorldPanel as a panel the diorama
+    // shows at a world point (pAnchor: x, y, z; the panel's bottom edge sits
+    // just above it), cut from the screen at pRect (as above).  Elsewhere
+    // they stay on the HUD.
+    void beginWorldPanel(const f32* pAnchor, const f32* pRect);
+    void endWorldPanel();
+};  // namespace MR
+#endif

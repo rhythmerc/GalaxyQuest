@@ -135,7 +135,24 @@ void IconAButton::draw() const {
     if (mDrawnBy != nullptr && MR::isExecuteDrawLayout(mDrawnBy)) {
         return;
     }
+    if (mHasWorldAnchor && MR::isExecuteDrawLayout(this)) {
+        f32 rect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+        MR::growLayoutScreenRect(this, rect);
+        if (rect[2] > rect[0] && rect[3] > rect[1]) {
+            MR::beginWorldPanel(mWorldAnchor, rect);
+            LayoutActor::draw();
+            MR::endWorldPanel();
+            return;
+        }
+    }
     LayoutActor::draw();
+}
+
+void IconAButton::setWorldAnchor(const TVec3f& rPos) {
+    mHasWorldAnchor = true;
+    mWorldAnchor[0] = rPos.x;
+    mWorldAnchor[1] = rPos.y;
+    mWorldAnchor[2] = rPos.z;
 }
 
 void IconAButton::drawFromOwner() const {

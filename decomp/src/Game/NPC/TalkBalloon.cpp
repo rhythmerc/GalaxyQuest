@@ -20,63 +20,8 @@
 #include "Game/LiveActor/LiveActor.hpp"
 #include "Game/Screen/LayoutManager.hpp"
 #include "Game/Util/MtxUtil.hpp"
-#include "nw4r/lyt/textBox.h"
-#include "port/compat.h"
+#include "Game/Util/LayoutUtil.hpp"
 #include <stdlib.h>
-
-namespace {
-    // The rectangle (left, top, right, bottom: fractions of the screen from
-    // its top left) round the visible panes that draw something (those with
-    // a material) under `pPane`, placed as Pane::LoadMtx places them: the
-    // corners from GetVtxPos (y down), y reversed for a y-up view, the view
-    // matrix first where the layout multiplies it in at draw time, and the
-    // layout's projection over its view rectangle.
-    void growBalloonRect(const nw4r::lyt::Pane* pPane, const nw4r::lyt::DrawInfo& rInfo, f32* pRect) {
-        if (!pPane->IsVisible()) {
-            return;
-        }
-        f32 w = pPane->mSize.width, h = pPane->mSize.height;
-        // An empty text box draws nothing (the (A) button's label, cleared).
-        bool empty = pPane->GetRuntimeTypeInfo() == &nw4r::lyt::TextBox::typeInfo &&
-                     static_cast< const nw4r::lyt::TextBox* >(pPane)->mTextLen == 0;
-        if (w > 0.0f && h > 0.0f && pPane->GetMaterial() != nullptr && !empty) {
-            const nw4r::ut::Rect& view = rInfo.mViewRect;
-            nw4r::math::MTX34 mtx = pPane->mGlbMtx;
-            if (rInfo.IsMultipleViewMtxOnDraw()) {
-                nw4r::math::MTX34Mult(&mtx, &rInfo.GetViewMtx(), &pPane->mGlbMtx);
-            }
-            nw4r::math::VEC2 vtx = pPane->GetVtxPos();
-            for (s32 i = 0; i < 4; i++) {
-                f32 lx = vtx.x + ((i & 1) ? w : 0.0f);
-                f32 ly = vtx.y + ((i & 2) ? h : 0.0f);
-                if (rInfo.IsYAxisUp()) {
-                    ly = -ly;
-                }
-                f32 gx = mtx.m[0][0] * lx + mtx.m[0][1] * ly + mtx.m[0][3];
-                f32 gy = mtx.m[1][0] * lx + mtx.m[1][1] * ly + mtx.m[1][3];
-                f32 x = (gx - view.left) / (view.right - view.left);
-                f32 y = (gy - view.top) / (view.bottom - view.top);
-                pRect[0] = x < pRect[0] ? x : pRect[0];
-                pRect[1] = y < pRect[1] ? y : pRect[1];
-                pRect[2] = x > pRect[2] ? x : pRect[2];
-                pRect[3] = y > pRect[3] ? y : pRect[3];
-            }
-        }
-        nw4r::lyt::PaneList& children = const_cast< nw4r::lyt::Pane* >(pPane)->GetChildList();
-        for (nw4r::lyt::PaneList::Iterator it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
-            growBalloonRect(&*it, rInfo, pRect);
-        }
-    }
-    // The rectangle round a layout's drawn panes, under its root pane's
-    // children (the root itself spans the screen).
-    void growLayoutRect(const LayoutActor* pActor, f32* pRect) {
-        const LayoutManager* manager = pActor->getLayoutManager();
-        nw4r::lyt::PaneList& top = manager->getPane(nullptr)->GetChildList();
-        for (nw4r::lyt::PaneList::Iterator it = top.GetBeginIter(); it != top.GetEndIter(); ++it) {
-            growBalloonRect(&*it, manager->mDrawInfo, pRect);
-        }
-    }
-}  // namespace
 
 void TalkBalloon::draw() const {
     const IconAButton* button = drawnAButton();
@@ -90,12 +35,12 @@ void TalkBalloon::draw() const {
     }
     const nw4r::ut::Rect& view = getLayoutManager()->mDrawInfo.mViewRect;
     f32 rect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
-    growLayoutRect(this, rect);
+    MR::growLayoutScreenRect(this, rect);
     f32 buttonRect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
     // With its (A) button, which follows a pane in the box's corner (inside
     // the box once it has opened, so the crop stays put as it comes and goes).
     if (button != nullptr && MR::isExecuteDrawLayout(button)) {
-        growLayoutRect(button, buttonRect);
+        MR::growLayoutScreenRect(button, buttonRect);
         for (s32 i = 0; i < 2; i++) {
             rect[i] = buttonRect[i] < rect[i] ? buttonRect[i] : rect[i];
             rect[i + 2] = buttonRect[i + 2] > rect[i + 2] ? buttonRect[i + 2] : rect[i + 2];
@@ -118,9 +63,7 @@ void TalkBalloon::draw() const {
     TPos3f offset = MR::getCameraInvViewMtx();
     MR::setMtxTrans(offset, 0.0f, 0.0f, 0.0f);
     MR::addTransMtxLocal(offset, ctrl->mMsgBalloonFollowOffs);
-    f32 balloon[PORT_GX_BALLOON_WORDS] = {
-        pos[0][3] + offset[0][3], pos[1][3] + offset[1][3], pos[2][3] + offset[2][3], rect[0], rect[1], rect[2], rect[3],
-    };
+    f32 balloon[3] = {pos[0][3] + offset[0][3], pos[1][3] + offset[1][3], pos[2][3] + offset[2][3]};
     static const bool sLog = getenv("PETARI_BALLOONLOG") != nullptr;
     static s32 sLogFrame = 0;
     if (sLog && ++sLogFrame % 60 == 1) {
@@ -128,13 +71,12 @@ void TalkBalloon::draw() const {
                  balloon[2], view.left, view.top, view.right, view.bottom, rect[0], rect[1], rect[2], rect[3], buttonRect[0], buttonRect[1], buttonRect[2],
                  buttonRect[3]);
     }
-    port_gx_balloon(balloon);
-    port_gx_marker(PORT_GX_MARK_BALLOON_BEGIN);
+    MR::beginWorldPanel(balloon, rect);
     LayoutActor::draw();
     if (button != nullptr) {
         button->drawFromOwner();
     }
-    port_gx_marker(PORT_GX_MARK_BALLOON_END);
+    MR::endWorldPanel();
 }
 
 const IconAButton* TalkBalloonEvent::drawnAButton() const {

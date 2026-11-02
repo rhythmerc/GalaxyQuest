@@ -900,3 +900,72 @@ void LayoutUtil_FORCE_MATCH(nw4r::lyt::Pane* pPane, J2DPicture* pPicture) {
     pPicture->J2DPicture::draw(0.0f, 0.0f, static_cast< u8 >(0), false, false, false);
     pPicture->J2DPicture::draw(0.0f, 0.0f, static_cast< u8 >(1), false, false, false);
 }
+
+#ifdef TARGET_PC
+#include "port/compat.h"
+
+namespace {
+    // The rectangle (left, top, right, bottom: fractions of the screen from
+    // its top left) round the visible panes that draw something (those with
+    // a material) under `pPane`, placed as Pane::LoadMtx places them: the
+    // corners from GetVtxPos (y down), y reversed for a y-up view, the view
+    // matrix first where the layout multiplies it in at draw time, and the
+    // layout's projection over its view rectangle.
+    void growBalloonRect(const nw4r::lyt::Pane* pPane, const nw4r::lyt::DrawInfo& rInfo, f32* pRect) {
+        if (!pPane->IsVisible()) {
+            return;
+        }
+        f32 w = pPane->mSize.width, h = pPane->mSize.height;
+        // An empty text box draws nothing (the (A) button's label, cleared).
+        bool empty = pPane->GetRuntimeTypeInfo() == &nw4r::lyt::TextBox::typeInfo &&
+                     static_cast< const nw4r::lyt::TextBox* >(pPane)->mTextLen == 0;
+        if (w > 0.0f && h > 0.0f && pPane->GetMaterial() != nullptr && !empty) {
+            const nw4r::ut::Rect& view = rInfo.mViewRect;
+            nw4r::math::MTX34 mtx = pPane->mGlbMtx;
+            if (rInfo.IsMultipleViewMtxOnDraw()) {
+                nw4r::math::MTX34Mult(&mtx, &rInfo.GetViewMtx(), &pPane->mGlbMtx);
+            }
+            nw4r::math::VEC2 vtx = pPane->GetVtxPos();
+            for (s32 i = 0; i < 4; i++) {
+                f32 lx = vtx.x + ((i & 1) ? w : 0.0f);
+                f32 ly = vtx.y + ((i & 2) ? h : 0.0f);
+                if (rInfo.IsYAxisUp()) {
+                    ly = -ly;
+                }
+                f32 gx = mtx.m[0][0] * lx + mtx.m[0][1] * ly + mtx.m[0][3];
+                f32 gy = mtx.m[1][0] * lx + mtx.m[1][1] * ly + mtx.m[1][3];
+                f32 x = (gx - view.left) / (view.right - view.left);
+                f32 y = (gy - view.top) / (view.bottom - view.top);
+                pRect[0] = x < pRect[0] ? x : pRect[0];
+                pRect[1] = y < pRect[1] ? y : pRect[1];
+                pRect[2] = x > pRect[2] ? x : pRect[2];
+                pRect[3] = y > pRect[3] ? y : pRect[3];
+            }
+        }
+        nw4r::lyt::PaneList& children = const_cast< nw4r::lyt::Pane* >(pPane)->GetChildList();
+        for (nw4r::lyt::PaneList::Iterator it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+            growBalloonRect(&*it, rInfo, pRect);
+        }
+    }
+}  // namespace
+
+namespace MR {
+    void growLayoutScreenRect(const LayoutActor* pActor, f32* pRect) {
+        const LayoutManager* manager = pActor->getLayoutManager();
+        nw4r::lyt::PaneList& top = manager->getPane(nullptr)->GetChildList();
+        for (nw4r::lyt::PaneList::Iterator it = top.GetBeginIter(); it != top.GetEndIter(); ++it) {
+            growBalloonRect(&*it, manager->mDrawInfo, pRect);
+        }
+    }
+
+    void beginWorldPanel(const f32* pAnchor, const f32* pRect) {
+        f32 panel[PORT_GX_BALLOON_WORDS] = {pAnchor[0], pAnchor[1], pAnchor[2], pRect[0], pRect[1], pRect[2], pRect[3]};
+        port_gx_balloon(panel);
+        port_gx_marker(PORT_GX_MARK_BALLOON_BEGIN);
+    }
+
+    void endWorldPanel() {
+        port_gx_marker(PORT_GX_MARK_BALLOON_END);
+    }
+};  // namespace MR
+#endif

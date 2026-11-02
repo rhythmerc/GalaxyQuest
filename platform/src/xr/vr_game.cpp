@@ -437,17 +437,22 @@ unsigned sSkipsSeen = 0;
 float overlayBrightness() { return (1.0f - sFade) * (1.0f - sWipeDim) * (1.0f - sSkipDim); }
 
 gpu::EfbTarget sEye[2], sHud, sFlat;
-// World-space talk balloons: the renderer draws the frame's (first) talk
-// balloon into sBalloon instead of the HUD, and the diorama shows the part
-// it covers (sBalloonCrop: left, top, right, bottom, fractions from the top
-// left) as a panel at its speaker, turned to the player (kBalloonLayer).
-gpu::EfbTarget sBalloon;
-float sBalloonCrop[4] = {0.0f, 0.0f, 1.0f, 1.0f};
-bool sBalloonShown = false;   // the panel has a balloon this frame
-bool sBalloonFresh = false;   // drawn since the layer last took it
-xm::Vec3 sBalloonPos{0.0f, 0.0f, 0.0f};
-xm::Quat sBalloonRot{0.0f, 0.0f, 0.0f, 1.0f};
-float sBalloonW = 0.0f, sBalloonH = 0.0f;
+// World-space talk balloons (and the talk prompt): the renderer draws the
+// frame's first few balloons each into a target of its own instead of the
+// HUD, and the diorama shows the part each covers (crop: left, top, right,
+// bottom, fractions from the top left) as a panel at its speaker, turned to
+// the player (kBalloonLayer + k).
+struct BalloonPanel {
+    gpu::EfbTarget target;
+    float crop[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+    bool shown = false;  // the panel has a balloon this frame
+    bool fresh = false;  // drawn since the layer last took it
+    xm::Vec3 pos{0.0f, 0.0f, 0.0f};
+    xm::Quat rot{0.0f, 0.0f, 0.0f, 1.0f};
+    float w = 0.0f, h = 0.0f;
+};
+static_assert(vr::kBalloonLayerCount == gpu::kMaxBalloons, "a layer per balloon target");
+BalloonPanel sBalloons[gpu::kMaxBalloons];
 gpu::EfbTarget sEyes;  // both eyes as layers (multiview)
 bool sVrMode = false;
 vr::RigState sRig;
@@ -674,26 +679,19 @@ void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1, int samples =
 // The diorama's eye targets' MSAA samples (0: none).
 int eyeSamples() { return sMsaaDebug >= 0 ? sMsaaDebug : sMsaaEnv >= 0 ? sMsaaEnv : sMsaa ? 2 : 0; }
 
-// The talk balloon's panel for this frame (see sBalloon), after eye 0 drew
-// the HUD.  Its point (the speaker's, where the game hangs the balloon) goes
-// through the game camera's view into the stage; the panel's bottom edge sits
-// just above it, upright in the room and turned to the player.  It looks as
-// big as it did on the HUD panel, whatever the speaker's distance, so its
-// text reads the same.
-void updateBalloon(const vr::FrameInfo& frame, const gpu::Renderer& r) {
-    sBalloonFresh = true;
-    sBalloonShown = false;
-    const std::vector<gpu::BalloonInfo>& balloons = r.balloons();
-    if (r.balloonDrawCount() == 0 || balloons.empty() || !r.camera().valid) {
-        return;
-    }
-    const gpu::BalloonInfo& b = balloons[0];
+// The talk balloons' panels for this frame (see sBalloons), after eye 0
+// drew the HUD.  A balloon's point (the speaker's, where the game hangs the
+// balloon) goes through the game camera's view into the stage; the panel's
+// bottom edge sits just above it, upright in the room and turned to the
+// player.  It looks as big as it did on the HUD panel, whatever the
+// speaker's distance, so its text reads the same.
+void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInfo& frame, const gpu::Renderer& r) {
     float crop[4];
     for (int i = 0; i < 4; i++) crop[i] = fminf(1.0f, fmaxf(0.0f, b.rect[i]));
     if (crop[2] - crop[0] < 0.005f || crop[3] - crop[1] < 0.005f) {
         return;
     }
-    memcpy(sBalloonCrop, crop, sizeof(crop));
+    memcpy(p.crop, crop, sizeof(crop));
     xm::Mat4 viewFromWorld = xm::fromRows3x4(r.camera().view);
     xm::Vec3 anchor = xm::transformPoint(sStageFromView * viewFromWorld, xm::Vec3{b.anchor[0], b.anchor[1], b.anchor[2]});
     xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
@@ -704,8 +702,8 @@ void updateBalloon(const vr::FrameInfo& frame, const gpu::Renderer& r) {
     }
     const float kBalloonScale = 0.8f;
     float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(kHudCenter) * kBalloonScale;
-    sBalloonW = (crop[2] - crop[0]) * kHudWidth * scale;
-    sBalloonH = sBalloonW * ((crop[3] - crop[1]) * sBalloon.height) / ((crop[2] - crop[0]) * sBalloon.width);
+    p.w = (crop[2] - crop[0]) * kHudWidth * scale;
+    p.h = p.w * ((crop[3] - crop[1]) * p.target.height) / ((crop[2] - crop[0]) * p.target.width);
     xm::Vec3 z = toHead * (1.0f / dist);
     xm::Vec3 x = xm::cross(xm::Vec3{0.0f, 1.0f, 0.0f}, z);
     if (xm::length(x) < 1e-3f) {
@@ -717,9 +715,21 @@ void updateBalloon(const vr::FrameInfo& frame, const gpu::Renderer& r) {
     rot.at(0, 0) = x.x, rot.at(1, 0) = x.y, rot.at(2, 0) = x.z;
     rot.at(0, 1) = y.x, rot.at(1, 1) = y.y, rot.at(2, 1) = y.z;
     rot.at(0, 2) = z.x, rot.at(1, 2) = z.y, rot.at(2, 2) = z.z;
-    sBalloonRot = xm::quatFromMatrix(rot);
-    sBalloonPos = anchor + y * (0.5f * sBalloonH + 0.01f * scale);
-    sBalloonShown = true;
+    p.rot = xm::quatFromMatrix(rot);
+    p.pos = anchor + y * (0.5f * p.h + 0.01f * scale);
+    p.shown = true;
+}
+
+void updateBalloon(const vr::FrameInfo& frame, const gpu::Renderer& r) {
+    const std::vector<gpu::BalloonInfo>& balloons = r.balloons();
+    for (int k = 0; k < gpu::kMaxBalloons; k++) {
+        BalloonPanel& p = sBalloons[k];
+        p.fresh = true;
+        p.shown = false;
+        if (k < (int)balloons.size() && r.balloonDrawCount(k) > 0 && r.camera().valid) {
+            placeBalloon(p, balloons[k], frame, r);
+        }
+    }
 }
 
 // A panel of the given width (height from the texture aspect) at `center`,
@@ -1673,7 +1683,7 @@ void init() {
     // back out.  These targets are 16:9, so the panels showing them keep the
     // picture's proportions (at 640:456 everything was 27% too narrow).
     ensureTarget(sHud, 1600, 900);
-    ensureTarget(sBalloon, 1600, 900);
+    for (BalloonPanel& p : sBalloons) ensureTarget(p.target, 1600, 900);
     ensureTarget(sFlat, 2048, 1152);
     initTimers();
     takeDefaults();
@@ -1764,7 +1774,10 @@ void beginFrame(const FrameInfo& frame) {
     // Talk balloons at their speakers: in the diorama, with the HUD on a
     // layer of its own (PETARI_HUD_BALLOONS=1: on the HUD, as before).
     static const bool sHudBalloons = getenv("PETARI_HUD_BALLOONS") != nullptr;
-    r.setBalloonTarget(sVrMode && sUiLayers && !sHudBalloons && !(r.camera().flags & PORT_GX_CAMERA_MENU) ? &sBalloon : nullptr);
+    gpu::EfbTarget* balloonTargets[gpu::kMaxBalloons];
+    for (int k = 0; k < gpu::kMaxBalloons; k++) balloonTargets[k] = &sBalloons[k].target;
+    bool worldBalloons = sVrMode && sUiLayers && !sHudBalloons && !(r.camera().flags & PORT_GX_CAMERA_MENU);
+    r.setBalloonTargets(balloonTargets, worldBalloons ? gpu::kMaxBalloons : 0);
     // The room around the giant screen (passthrough) fades in and out with
     // the setting; the diorama fills the view itself.
     float room = sPassthrough && sPassAvailable && sGiantScreen && !sShownVrMode ? 1.0f : 0.0f;
@@ -2340,9 +2353,9 @@ void uiLayerSize(int which, int* width, int* height) {
     if (which == kHudLayer) {
         *width = sHud.width;
         *height = sHud.height;
-    } else if (which == kBalloonLayer) {
-        *width = sBalloon.width;
-        *height = sBalloon.height;
+    } else if (which >= kBalloonLayer && which < kBalloonLayer + kBalloonLayerCount) {
+        *width = sBalloons[which - kBalloonLayer].target.width;
+        *height = sBalloons[which - kBalloonLayer].target.height;
     } else if (which == kScreenLayer || which == kScreenRightLayer) {
         *width = sFlat.width;
         *height = sFlat.height;
@@ -2365,17 +2378,18 @@ UiLayer uiLayer(int which) {
         l.height = kHudWidth * (float)sHud.height / (float)sHud.width;
         return l;
     }
-    if (which == kBalloonLayer) {
-        // The balloon's part of sBalloon, texel for texel, from the image's
-        // lower left corner.
-        l.visible = sUiLayers && sVrMode && sBalloonShown && overlayBrightness() > 0.001f;
-        l.changed = sBalloonFresh;
-        l.imageWidth = std::max(1, (int)lroundf((sBalloonCrop[2] - sBalloonCrop[0]) * sBalloon.width));
-        l.imageHeight = std::max(1, (int)lroundf((sBalloonCrop[3] - sBalloonCrop[1]) * sBalloon.height));
-        l.position = sBalloonPos;
-        l.orientation = sBalloonRot;
-        l.width = sBalloonW;
-        l.height = sBalloonH;
+    if (which >= kBalloonLayer && which < kBalloonLayer + kBalloonLayerCount) {
+        // The balloon's part of its target, texel for texel, from the
+        // image's lower left corner.
+        const BalloonPanel& p = sBalloons[which - kBalloonLayer];
+        l.visible = sUiLayers && sVrMode && p.shown && overlayBrightness() > 0.001f;
+        l.changed = p.fresh;
+        l.imageWidth = std::max(1, (int)lroundf((p.crop[2] - p.crop[0]) * p.target.width));
+        l.imageHeight = std::max(1, (int)lroundf((p.crop[3] - p.crop[1]) * p.target.height));
+        l.position = p.pos;
+        l.orientation = p.rot;
+        l.width = p.w;
+        l.height = p.h;
         return l;
     }
     if (which == kScreenLayer || which == kScreenRightLayer) {
@@ -2416,17 +2430,18 @@ void drawUiLayer(int which, GLuint fbo) {
     if (which == kHudLayer) {
         drawQuad(sHud.color, xm::scale(2.0f), false, 1.0f);  // the unit quad over the whole image
         sHudFresh = false;
-    } else if (which == kBalloonLayer) {
-        // The whole of sBalloon, placed so its crop fills the viewport (the
-        // texture's v runs up: the top of the picture is v = 1).
-        float u0 = sBalloonCrop[0], u1 = sBalloonCrop[2], v0 = 1.0f - sBalloonCrop[3], v1 = 1.0f - sBalloonCrop[1];
+    } else if (which >= kBalloonLayer && which < kBalloonLayer + kBalloonLayerCount) {
+        // The whole of the balloon's target, placed so its crop fills the
+        // viewport (the texture's v runs up: the top of the picture is v = 1).
+        BalloonPanel& p = sBalloons[which - kBalloonLayer];
+        float u0 = p.crop[0], u1 = p.crop[2], v0 = 1.0f - p.crop[3], v1 = 1.0f - p.crop[1];
         xm::Mat4 m = xm::Mat4::identity();
         m.at(0, 0) = 2.0f / (u1 - u0);
         m.at(0, 3) = (1.0f - u0 - u1) / (u1 - u0);
         m.at(1, 1) = 2.0f / (v1 - v0);
         m.at(1, 3) = (1.0f - v0 - v1) / (v1 - v0);
-        drawQuad(sBalloon.color, m, false, 1.0f);
-        sBalloonFresh = false;
+        drawQuad(p.target.color, m, false, 1.0f);
+        p.fresh = false;
     } else if (which == kScreenLayer) {
         drawQuad(sStereoShown || sScaledShown ? sFlatPair[0].color : sFlat.color, xm::scale(2.0f), true, 1.0f);
         sFlatFresh = false;

@@ -28,9 +28,11 @@ public:
 
 #ifdef TARGET_PC
     // Skipped while mDrawnBy draws it (a talk balloon, which puts it in its
-    // own world panel in the diorama); drawn by drawFromOwner then.
+    // own world panel in the diorama); drawn by drawFromOwner then.  With a
+    // world anchor (setWorldAnchor) it is a world panel of its own there.
     virtual void draw() const;
     void drawFromOwner() const;
+    void setWorldAnchor(const TVec3f& rPos);
 #endif
 
     /* 0x20 */ TVec2f mFollowPos;
@@ -38,5 +40,7 @@ public:
     /* 0x2C */ char mFollowPaneName[24];
 #ifdef TARGET_PC
     const LayoutActor* mDrawnBy = nullptr;
+    bool mHasWorldAnchor = false;
+    f32 mWorldAnchor[3] = {0.0f, 0.0f, 0.0f};
 #endif
 };

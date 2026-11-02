@@ -56,6 +56,8 @@ struct BalloonInfo {
     float anchor[3];
     float rect[4];
 };
+// Talk balloons the renderer can take out of the HUD at once.
+const int kMaxBalloons = 3;
 
 // How draws between the HUD markers are handled.
 enum class HudMode {
@@ -157,10 +159,12 @@ public:
     const CameraInfo& camera() const;
     // Talk balloons recorded in the current frame.
     const std::vector<BalloonInfo>& balloons() const;
-    // Where the HUD's talk balloons go (HudMode::Target only; null: into the
-    // HUD with the rest), and how many draws the last render() sent there.
-    void setBalloonTarget(EfbTarget* target);
-    int balloonDrawCount() const;
+    // Where the HUD's talk balloons go (HudMode::Target only): the frame's
+    // k-th balloon into targets[k], any beyond `count` (at most
+    // kMaxBalloons; none: count 0) into the HUD with the rest.  And how many
+    // draws the last render() sent to each.
+    void setBalloonTargets(EfbTarget* const* targets, int count);
+    int balloonDrawCount(int slot) const;
 
     // Texture holding the last EFB->XFB copy of the most recent render().
     GLuint xfbTexture() const { return mXfbTex; }

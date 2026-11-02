@@ -192,11 +192,21 @@ struct UiLayer {
 // kScreenRightLayer: the right eye's picture of the virtual screen while it
 // shows a stereo pair (kScreenLayer is the left eye's then, and both eyes'
 // otherwise).
-// kBalloonLayer: a talk balloon taken out of the HUD, shown at its speaker
-// in the diorama.
-enum { kHudLayer, kSettingsLayer, kScreenLayer, kSetupLayer, kScreenRightLayer, kBalloonLayer, kUiLayerCount };
+// kBalloonLayer + k: the frame's k-th talk balloon (or talk prompt) taken
+// out of the HUD, shown at its speaker in the diorama.
+const int kBalloonLayerCount = 3;
+enum {
+    kHudLayer,
+    kSettingsLayer,
+    kScreenLayer,
+    kSetupLayer,
+    kScreenRightLayer,
+    kBalloonLayer,
+    kUiLayerCount = kBalloonLayer + kBalloonLayerCount
+};
 // The UI layers from the bottom one to the top one.
-const int kUiLayerOrder[kUiLayerCount] = {kScreenLayer, kScreenRightLayer, kBalloonLayer, kHudLayer, kSettingsLayer, kSetupLayer};
+const int kUiLayerOrder[kUiLayerCount] = {kScreenLayer,      kScreenRightLayer, kBalloonLayer, kBalloonLayer + 1, kBalloonLayer + 2,
+                                          kHudLayer,         kSettingsLayer,    kSetupLayer};
 void setUiLayers(bool on);
 bool uiLayers();
 // Image size of a UI layer (its swapchain).

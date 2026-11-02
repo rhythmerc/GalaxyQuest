@@ -413,8 +413,9 @@ struct Renderer::Impl {
     void evictCopies();
     bool snapshotTaken = false;    // the last execute() filled eye->depthSnapshot
     int hudDraws = 0;              // draws the last execute() sent to the HUD target
-    EfbTarget* balloonTarget = nullptr;  // talk balloons' own target (setBalloonTarget)
-    int balloonDraws = 0;          // draws the last execute() sent to it
+    EfbTarget* balloonTargets[kMaxBalloons] = {};  // talk balloons' own targets (setBalloonTargets)
+    int balloonTargetCount = 0;
+    int balloonDraws[kMaxBalloons] = {};  // draws the last execute() sent to each
     bool dumpingCopies = false;    // PETARI_COPYDUMP, this replay
     u64 copyDumpFrame = ~0ull;     // last frame dumped
 };
@@ -2039,11 +2040,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     bool tagPlayer = eye && eye->depthSnapshot;
     snapshotTaken = false;
     hudDraws = 0;
-    balloonDraws = 0;
-    // Talk balloons go to their own target, cleared at their first draw.
-    EfbTarget* balloons = hudMode == HudMode::Target ? balloonTarget : nullptr;
-    bool balloonsCleared = false;
-    int balloonSections = 0;  // only the first goes there (one balloon panel); the rest stay in the HUD
+    // Talk balloons go to their own targets (the frame's first balloon to
+    // the first, and so on; any beyond them stay in the HUD), each cleared
+    // at its first draw.
+    int balloonCount = hudMode == HudMode::Target ? balloonTargetCount : 0;
+    bool balloonCleared[kMaxBalloons] = {};
+    int balloonSections = 0;
+    int curBalloon = -1;  // the balloon being drawn into its target
+    for (int k = 0; k < kMaxBalloons; k++) balloonDraws[k] = 0;
     if (tagPlayer) {
         glEnable(GL_STENCIL_TEST);
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
@@ -2186,10 +2190,10 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             bound = hud;
             gs.forget();
         }
-        if (balloons && cur == balloons && !balloonsCleared) {
-            clearTarget(*balloons, true);
-            balloonsCleared = true;
-            bound = balloons;
+        if (curBalloon >= 0 && !balloonCleared[curBalloon]) {
+            clearTarget(*cur, true);
+            balloonCleared[curBalloon] = true;
+            bound = cur;
             gs.forget();
         }
         if (bound != cur) {
@@ -2303,11 +2307,16 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
                 continue;
             }
             if (it.marker == MARK_BALLOON_BEGIN || it.marker == MARK_BALLOON_END) {
-                if (balloons && inHudSection) {
-                    if (it.marker == MARK_BALLOON_BEGIN && balloonSections++ == 0) {
-                        cur = balloons;
-                    } else if (it.marker == MARK_BALLOON_END && cur == balloons) {
+                if (balloonCount > 0 && inHudSection) {
+                    if (it.marker == MARK_BALLOON_BEGIN) {
+                        int k = balloonSections++;
+                        if (k < balloonCount && balloonTargets[k]) {
+                            cur = balloonTargets[k];
+                            curBalloon = k;
+                        }
+                    } else if (curBalloon >= 0) {
                         cur = hud;
+                        curBalloon = -1;
                     }
                 }
                 continue;
@@ -2379,8 +2388,8 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
 
         if (toHudTarget) {
-            if (balloons && cur == balloons) {
-                balloonDraws++;
+            if (curBalloon >= 0) {
+                balloonDraws[curBalloon]++;
             } else {
                 hudDraws++;
             }
@@ -2753,7 +2762,7 @@ void Renderer::render(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMod
         if (sImpl) {
             sImpl->snapshotTaken = false;
             sImpl->hudDraws = 0;
-            sImpl->balloonDraws = 0;
+            for (int k = 0; k < kMaxBalloons; k++) sImpl->balloonDraws[k] = 0;
         }
         return;
     }
@@ -2849,9 +2858,11 @@ bool Renderer::frameBlank() const {
 
 bool Renderer::snapshotTaken() const { return sImpl && sImpl->snapshotTaken; }
 int Renderer::hudDrawCount() const { return sImpl ? sImpl->hudDraws : 0; }
-int Renderer::balloonDrawCount() const { return sImpl ? sImpl->balloonDraws : 0; }
-void Renderer::setBalloonTarget(EfbTarget* target) {
-    if (sImpl) sImpl->balloonTarget = target;
+int Renderer::balloonDrawCount(int slot) const { return sImpl && slot >= 0 && slot < kMaxBalloons ? sImpl->balloonDraws[slot] : 0; }
+void Renderer::setBalloonTargets(EfbTarget* const* targets, int count) {
+    if (!sImpl) return;
+    sImpl->balloonTargetCount = targets ? (count < kMaxBalloons ? count : kMaxBalloons) : 0;
+    for (int k = 0; k < kMaxBalloons; k++) sImpl->balloonTargets[k] = k < sImpl->balloonTargetCount ? targets[k] : nullptr;
 }
 const std::vector<BalloonInfo>& Renderer::balloons() const {
     static const std::vector<BalloonInfo> none;

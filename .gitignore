@@ -9,4 +9,5 @@ tools/cook/__pycache__/
 tools/cook/native/*.dll
 __pycache__/
 *.pyc
-/third_party/
+/third_party/*
+!/third_party/cgltf/

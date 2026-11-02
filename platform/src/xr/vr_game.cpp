@@ -2015,9 +2015,12 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
 
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         // The composite covers the whole image: no need to load its old
-        // contents into the tiles.
-        const GLenum color[1] = {GL_COLOR_ATTACHMENT0};
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, color);
+        // contents into the tiles.  The depth (for the controllers) starts
+        // cleared.
+        const GLenum attachments[2] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, attachments);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, used.width, used.height);
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_DEPTH_TEST);
@@ -2112,6 +2115,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         // compositor shows the room behind it.
         float dark = 1.0f - sPassAmount;
         glClearColor(0.004f * dark, 0.004f * dark, 0.012f * dark, dark);
+        glDepthMask(GL_TRUE);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         if (r.hasFrame() && !sUiLayers && !screenBlank()) {
             drawPanel(sStereoFrame ? sFlatPair[eye] : sScaledShown ? sFlatPair[0] : sFlat,
@@ -2123,9 +2127,13 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         settingsDraw(viewProj);
         setupDraw(viewProj);
     }
+    drawControllers(viewProj);
     drawLaser(ei, viewProj);
     drawSkipIndicator(frame, viewProj);
     glBindVertexArray(0);
+    // The depth was only for the controllers: not written back.
+    const GLenum depthAttachment[1] = {GL_DEPTH_ATTACHMENT};
+    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, depthAttachment);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     endEyeTimer();
     sRenderNs += port_host_time_ns() - eyeStartNs;

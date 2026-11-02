@@ -69,6 +69,7 @@ struct Swapchain {
     uint32_t mips = 1;
     std::vector<XrSwapchainImageOpenGLESKHR> images;
     std::vector<GLuint> fbos;
+    GLuint depth = 0;  // eye images: depth for the controllers (cleared and dropped each pass)
 };
 
 struct App {
@@ -175,9 +176,10 @@ struct App {
     // Input
     XrActionSet actionSet = XR_NULL_HANDLE;
     XrAction moveAction, lookAction, aAction, bAction, xAction, yAction, triggerAction, gripAction, menuAction, stickClickAction,
-        aimPoseAction, hapticAction;
+        aimPoseAction, gripPoseAction, hapticAction;
     XrPath handPath[2];
     XrSpace aimSpace[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
+    XrSpace gripSpace[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};  // where the controllers' models go
 
     PFN_xrRequestDisplayRefreshRateFB xrRequestDisplayRefreshRateFB = nullptr;
     PFN_xrEnumerateDisplayRefreshRatesFB xrEnumerateDisplayRefreshRatesFB = nullptr;
@@ -190,7 +192,8 @@ struct App {
     // when the setting first asks for it and paused while it does not.
     bool hasPassthrough = false;
     bool hasRenderModel = false;  // XR_FB_render_model: the controllers' own models
-    int renderModelTries = 0;     // PETARI_DUMP_RENDER_MODELS: attempts so far (0: not asked or done)
+    bool renderModelsDue = false; // the controllers' models are to be (re)loaded
+    int renderModelTries = 0;     // attempts at it so far
     XrPassthroughFB passthrough = XR_NULL_HANDLE;
     XrPassthroughLayerFB passthroughLayer = XR_NULL_HANDLE;
     bool passthroughRunning = false;
@@ -235,9 +238,7 @@ void loadDebugEnv(const std::string& path) {
     fclose(f);
 }
 
-// PETARI_DUMP_RENDER_MODELS (petari_debug.env): writes the controllers'
-// models from the runtime (XR_FB_render_model) next to the log as
-// rendermodel_<path>.glb, once they load (the runtime may need a moment).
+// The app's external files folder (the log, debug files).
 std::string gExtDir;
 
 // ---------------------------------------------------------------------------
@@ -567,6 +568,8 @@ void suggest(App& a, const char* profile, bool touchPlus) {
         {a.stickClickAction, path(a, "/user/hand/right/input/thumbstick/click")},
         {a.aimPoseAction, path(a, "/user/hand/left/input/aim/pose")},
         {a.aimPoseAction, path(a, "/user/hand/right/input/aim/pose")},
+        {a.gripPoseAction, path(a, "/user/hand/left/input/grip/pose")},
+        {a.gripPoseAction, path(a, "/user/hand/right/input/grip/pose")},
         {a.hapticAction, path(a, "/user/hand/left/output/haptic")},
         {a.hapticAction, path(a, "/user/hand/right/output/haptic")},
     };
@@ -597,6 +600,7 @@ void initActions(App& a) {
     a.menuAction = makeAction(a, "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, false);
     a.stickClickAction = makeAction(a, "stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true);
     a.aimPoseAction = makeAction(a, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, true);
+    a.gripPoseAction = makeAction(a, "grip_pose", XR_ACTION_TYPE_POSE_INPUT, true);
     a.hapticAction = makeAction(a, "haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, true);
 
     if (a.hasTouchPlus) {
@@ -638,7 +642,10 @@ void initSession(App& a) {
         asci.subactionPath = a.handPath[h];
         asci.poseInActionSpace.orientation.w = 1.0f;
         XR_CHECK(xrCreateActionSpace(a.session, &asci, &a.aimSpace[h]));
+        asci.action = a.gripPoseAction;
+        XR_CHECK(xrCreateActionSpace(a.session, &asci, &a.gripSpace[h]));
     }
+    a.renderModelsDue = a.hasRenderModel;
 
     uint32_t viewCount = 0;
     XR_CHECK(xrEnumerateViewConfigurationViews(a.instance, a.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &viewCount, nullptr));
@@ -687,13 +694,18 @@ void initSession(App& a) {
             XR_CHECK(xrEnumerateSwapchainImages(sc.handle, 0, &n, nullptr));
             sc.images.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
             XR_CHECK(xrEnumerateSwapchainImages(sc.handle, n, &n, (XrSwapchainImageBaseHeader*)sc.images.data()));
-            // Color only: the composite into the swapchain (vr::renderEye)
-            // draws without depth.
+            // The composite into the swapchain (vr::renderEye) draws without
+            // depth; the controllers over it use a depth buffer that never
+            // leaves the GPU's tiles (cleared at the start, dropped at the end).
+            glGenRenderbuffers(1, &sc.depth);
+            glBindRenderbuffer(GL_RENDERBUFFER, sc.depth);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sc.width, sc.height);
             sc.fbos.resize(n);
             glGenFramebuffers((GLsizei)n, sc.fbos.data());
             for (uint32_t i = 0; i < n; i++) {
                 glBindFramebuffer(GL_FRAMEBUFFER, sc.fbos[i]);
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc.images[i].image, 0);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sc.depth);
             }
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
@@ -874,6 +886,27 @@ void updateInput(App& a, XrTime time) {
 
     enum : uint32_t { W_LEFT = 0x0001, W_RIGHT = 0x0002, W_DOWN = 0x0004, W_UP = 0x0008, W_PLUS = 0x0010, W_2 = 0x0100, W_1 = 0x0200,
                       W_B = 0x0400, W_A = 0x0800, W_MINUS = 0x1000, W_Z = 0x2000, W_C = 0x4000, W_HOME = 0x8000 };
+
+    // The controllers as the player sees them: grip poses and what is held
+    // down, for their models' buttons.
+    XrVector2f sticks[2] = {getVec2(a, a.moveAction), getVec2(a, a.lookAction)};
+    vr::ControllerState hands[2];
+    for (int h = 0; h < 2; h++) {
+        vr::ControllerState& c = hands[h];
+        XrSpaceLocation gl{XR_TYPE_SPACE_LOCATION};
+        const XrSpaceLocationFlags valid = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+        c.tracked = XR_SUCCEEDED(xrLocateSpace(a.gripSpace[h], a.appSpace, time, &gl)) && (gl.locationFlags & valid) == valid;
+        c.position = {gl.pose.position.x, gl.pose.position.y, gl.pose.position.z};
+        c.orientation = {gl.pose.orientation.x, gl.pose.orientation.y, gl.pose.orientation.z, gl.pose.orientation.w};
+        c.trigger = getFloat(a, a.triggerAction, a.handPath[h]);
+        c.squeeze = getFloat(a, a.gripAction, a.handPath[h]);
+        c.button1 = getBool(a, h ? a.aAction : a.xAction);
+        c.button2 = getBool(a, h ? a.bAction : a.yAction);
+        c.menu = h == 0 && getBool(a, a.menuAction);
+        c.stickX = sticks[h].x;
+        c.stickY = sticks[h].y;
+    }
+    vr::setControllers(hands);
 
     PortPadState pad{};
     pad.connected = 1;
@@ -1147,6 +1180,11 @@ void handleEvents(App& a, bool& quit) {
                     xrPathToString(a.instance, ps.interactionProfile, sizeof(path), &n, path);
                 }
                 port_log("vr: %s hand input profile: %s", h ? "right" : "left", path);
+            }
+            // Other controllers may have come: their models.
+            if (a.hasRenderModel) {
+                a.renderModelsDue = true;
+                a.renderModelTries = 0;
             }
             break;
         }
@@ -1474,12 +1512,15 @@ void renderPair(App& a, int s, const vr::FrameInfo& frame, const XrView views[2]
 // refresh_rate setting) both eyes are rendered every refresh from the
 // newest game frame, and the game keeps its own 59.94 Hz clock: frames then
 // alternate between one and two refreshes, which makes moving things judder.
-void dumpRenderModels(App& a) {
-    static const bool sWanted = getenv("PETARI_DUMP_RENDER_MODELS") != nullptr;
-    if (!sWanted || !a.hasRenderModel || a.renderModelTries < 0) {
+// The controllers' models, once the runtime has them (it may take a
+// moment after the session starts, or after the controllers change): tried
+// about once a second, for up to a minute.  PETARI_DUMP_RENDER_MODELS
+// (petari_debug.env) also writes them next to the log, as
+// rendermodel_<path>.glb.
+void updateRenderModels(App& a) {
+    if (!a.renderModelsDue) {
         return;
     }
-    // About once a second, for up to a minute.
     static int sFrames = 0;
     if (++sFrames % 72 != 0) {
         return;
@@ -1489,8 +1530,16 @@ void dumpRenderModels(App& a) {
     if (!complete && ++a.renderModelTries < 60) {
         return;
     }
-    a.renderModelTries = -1;
+    a.renderModelsDue = false;
+    static const bool sDump = getenv("PETARI_DUMP_RENDER_MODELS") != nullptr;
     for (const xrmodel::Model& m : models) {
+        int hand = m.path == "/model_fb/controller/left" ? 0 : m.path == "/model_fb/controller/right" ? 1 : -1;
+        if (hand >= 0) {
+            vr::setControllerModel(hand, m.glb);
+        }
+        if (!sDump) {
+            continue;
+        }
         std::string name = m.path;
         for (char& c : name) {
             if (c == '/') c = '_';
@@ -1502,7 +1551,7 @@ void dumpRenderModels(App& a) {
             port_log("XR render models: wrote %s", file.c_str());
         }
     }
-    port_log("XR render models: %zu written%s", models.size(), complete ? "" : " (some never loaded)");
+    port_log("XR render models: %zu loaded%s", models.size(), complete ? "" : " (some never did)");
 }
 
 void renderFrame(App& a) {
@@ -2064,7 +2113,7 @@ bool pollPlatform(App&, int timeoutMs) {
         }
         if (a.sessionRunning) {
             renderFrame(a);
-            dumpRenderModels(a);
+            updateRenderModels(a);
         }
     }
     // The process ends here, at once.  exit() ran every library's static

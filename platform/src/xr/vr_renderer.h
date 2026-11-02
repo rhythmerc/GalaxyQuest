@@ -275,6 +275,25 @@ bool finishMotion(xm::Quat* deltaOrientation, xm::Vec3* deltaPosition);
 // per frame saturates), blue = 0 world, 128 fixed in the room, 255 player;
 // `summary` gets the average motion of each kind of pixel.
 void motionDebugImage(GLuint motionTex, std::vector<unsigned char>* rgba, std::string* summary);
+// The player's controllers (vr_controllers.cpp), drawn in the eye images
+// over everything else with the runtime's own models.
+struct ControllerState {
+    bool tracked = false;
+    xm::Vec3 position{0.0f, 0.0f, 0.0f};  // grip pose, stage space
+    xm::Quat orientation{0.0f, 0.0f, 0.0f, 1.0f};
+    float trigger = 0.0f, squeeze = 0.0f;  // 0..1
+    bool button1 = false, button2 = false;  // A / X, B / Y
+    bool menu = false;                      // the left controller's menu button
+    float stickX = 0.0f, stickY = 0.0f;     // -1..1, up is +y
+};
+// Each input update: hand 0 left, 1 right.
+void setControllers(const ControllerState states[2]);
+// The runtime's model (GLB) for a hand; empty: none.  Parsed on the GL
+// thread at the next draw.
+void setControllerModel(int hand, const std::vector<uint8_t>& glb);
+// Draws the tracked controllers that have models into the bound framebuffer.
+void drawControllers(const xm::Mat4& viewProj);
+
 // Maps a controller aim ray (stage space) to the Wii pointer (-1..1).
 bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y);
 // The controller's aim is not tracked: no laser until pointerFromRay again.

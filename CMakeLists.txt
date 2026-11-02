@@ -113,6 +113,7 @@ file(GLOB_RECURSE PLATFORM_SRCS CONFIGURE_DEPENDS
 
 add_library(game SHARED $<TARGET_OBJECTS:decomp> ${PLATFORM_SRCS})
 target_include_directories(game PRIVATE ${DECOMP_INCLUDES})
+target_include_directories(game PRIVATE ${CMAKE_SOURCE_DIR}/third_party/cgltf)
 target_compile_definitions(game PRIVATE ${PORT_DEFS} PORT_PLATFORM_CODE=1)
 target_compile_options(game PRIVATE ${PORT_COMMON_FLAGS} $<$<COMPILE_LANGUAGE:CXX>:${PORT_CXX_FLAGS}> $<$<COMPILE_LANGUAGE:C>:${PORT_C_FLAGS}>)
 target_link_options(game PRIVATE -Wl,--no-undefined -Wl,--error-limit=0)

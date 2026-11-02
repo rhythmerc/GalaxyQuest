@@ -48,6 +48,71 @@ xm::Quat mul(xm::Quat a, xm::Quat b) {
             a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
 
+// PETARI_XRSIM_CONTROLLERS=<dir>: the controllers drawn with models captured
+// from a headset (rendermodel_model_fb_controller_left.glb and _right.glb,
+// written there with PETARI_DUMP_RENDER_MODELS), the right one at the aim
+// point and the left one opposite it, both pointing along the aim.
+// PETARI_XRSIM_CTRL="t=1,g=0.5,1,2,m,sx=0.7,sy=0.7" holds their trigger (t),
+// grip (g), first and second buttons (1, 2: A / X, B / Y), menu (m) and
+// sticks (sx, sy) for the models' poses.
+void simControllers(xm::Vec3 aimFrom, xm::Vec3 aimDir) {
+    static const char* sDir = getenv("PETARI_XRSIM_CONTROLLERS");
+    if (!sDir) return;
+    static bool sLoaded = false;
+    if (!sLoaded) {
+        sLoaded = true;
+        const char* names[2] = {"left", "right"};
+        for (int h = 0; h < 2; h++) {
+            std::string file = std::string(sDir) + "/rendermodel_model_fb_controller_" + names[h] + ".glb";
+            std::vector<uint8_t> glb;
+            if (FILE* f = fopen(file.c_str(), "rb")) {
+                fseek(f, 0, SEEK_END);
+                glb.resize((size_t)ftell(f));
+                fseek(f, 0, SEEK_SET);
+                if (fread(glb.data(), 1, glb.size(), f) != glb.size()) glb.clear();
+                fclose(f);
+            }
+            port_log("xrsim: controller model %s: %zu bytes", file.c_str(), glb.size());
+            vr::setControllerModel(h, glb);
+        }
+    }
+    vr::ControllerState hands[2];
+    const char* ctrl = getenv("PETARI_XRSIM_CTRL");
+    auto value = [&](const char* key, float dflt) {
+        if (!ctrl) return 0.0f;
+        for (const char* p = ctrl; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : nullptr) {
+            size_t n = strlen(key);
+            if (strncmp(p, key, n) == 0 && (p[n] == ',' || p[n] == 0)) return dflt;
+            if (strncmp(p, key, n) == 0 && p[n] == '=') return (float)atof(p + n + 1);
+        }
+        return 0.0f;
+    };
+    for (int h = 0; h < 2; h++) {
+        vr::ControllerState& c = hands[h];
+        c.tracked = true;
+        xm::Vec3 from = h ? aimFrom : xm::Vec3{-aimFrom.x, aimFrom.y, aimFrom.z};
+        xm::Vec3 dir = h ? aimDir : xm::Vec3{-aimDir.x, aimDir.y, aimDir.z};
+        xm::Vec3 z = dir * -1.0f;
+        xm::Vec3 x = xm::normalize(xm::cross(xm::Vec3{0.0f, 1.0f, 0.0f}, z));
+        xm::Vec3 y = xm::cross(z, x);
+        xm::Mat4 rot = xm::Mat4::identity();
+        rot.at(0, 0) = x.x, rot.at(1, 0) = x.y, rot.at(2, 0) = x.z;
+        rot.at(0, 1) = y.x, rot.at(1, 1) = y.y, rot.at(2, 1) = y.z;
+        rot.at(0, 2) = z.x, rot.at(1, 2) = z.y, rot.at(2, 2) = z.z;
+        c.orientation = xm::quatFromMatrix(rot);
+        c.position = from;
+        c.trigger = value("t", 1.0f);
+        c.squeeze = value("g", 1.0f);
+        c.button1 = value("1", 1.0f) > 0.5f;
+        c.button2 = value("2", 1.0f) > 0.5f;
+        c.menu = h == 0 && value("m", 1.0f) > 0.5f;
+        c.stickX = value("sx", 0.0f);
+        c.stickY = value("sy", 0.0f);
+    }
+    vr::setControllers(hands);
+}
+
+
 }  // namespace
 
 // Renders `frames` simulated display frames (72 Hz) and saves the last to
@@ -73,11 +138,16 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         kH = (int)lroundf(kRecH * swapScale);
         glGenTextures(2, sTex);
         glGenFramebuffers(2, sFbo);
+        GLuint depth[2];
+        glGenRenderbuffers(2, depth);
         for (int e = 0; e < 2; e++) {
             glBindTexture(GL_TEXTURE_2D, sTex[e]);
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, kW, kH);  // like the swapchain
+            glBindRenderbuffer(GL_RENDERBUFFER, depth[e]);  // like xr_app's, for the controllers
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, kW, kH);
             glBindFramebuffer(GL_FRAMEBUFFER, sFbo[e]);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sTex[e], 0);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[e]);
         }
         sLayers = getenv("PETARI_XRSIM_LAYERS") != nullptr;
         if (sLayers) {
@@ -165,6 +235,7 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             sTurnsDone = index + 1;
         }
     }
+    simControllers(aimFrom, xm::normalize(aimAt - aimFrom));
     for (int i = 0; i < frames; i++) {
         sTime += 1.0 / 72.0;
         fi.time = sTime;

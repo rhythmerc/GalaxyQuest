@@ -462,7 +462,7 @@ bool sCutawayTest = false;
 // Comfort settings (see vr::loadSettings).
 bool sCutawayOn = true;
 bool sEyeDepthKept = false;     // the eye images' depth goes to the compositor (setEyeDepthKept)
-bool sShowControllers = true;  // show_controllers: the controllers' models in the eye images
+int sControllerStyle = 1;      // controllers: the controllers' models, 0 hidden, 1 solid, 2 translucent
 bool sLaserInGame = true;      // laser_in_game: the laser while playing (menus always have it)
 float sVignetteStrength = 1.0f;
 float sResolution = 1.6f;     // largest eye size, relative to the headset's recommended one
@@ -1101,7 +1101,7 @@ vr::Setting sSettings[] = {
     {"turn_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(sRigParams.rotHalfLife)},
     {"vignette", 0.0f, 1.0f, 0.0f, NUMBER(sVignetteStrength)},
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
-    {"show_controllers", 0.0f, 1.0f, 0.0f, FLAG(sShowControllers)},
+    {"controllers", 0.0f, 2.0f, 0.0f, [] { return (float)sControllerStyle; }, [](float x) { sControllerStyle = (int)lroundf(x); }},
     {"laser_in_game", 0.0f, 1.0f, 0.0f, FLAG(sLaserInGame)},
     {"turn_with_camera", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.turnWithCamera)},
     {"horizon_lock", 0.0f, 90.0f, 0.0f, [] { return sRigParams.horizonLock * 57.29578f; }, [](float x) { sRigParams.horizonLock = x / 57.29578f; }},
@@ -2150,7 +2150,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         settingsDraw(viewProj);
         setupDraw(viewProj);
     }
-    if (sShowControllers) drawControllers(viewProj);
+    if (sControllerStyle > 0) drawControllers(viewProj, ei.position, sControllerStyle == 2);
     drawLaser(ei, viewProj);
     drawSkipIndicator(frame, viewProj);
     glBindVertexArray(0);
@@ -2243,7 +2243,7 @@ void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint dept
     // The controllers, drawn over everything in the eye image: in front of
     // the scene's depth here too (it is well away from the hands), moving
     // with the hands (tagged as fixed in the room).
-    if (sShowControllers) {
+    if (sControllerStyle > 0) {
         drawControllersMotion(viewProj, prevViewProj, 0.5f);
     }
     glDisable(GL_DEPTH_TEST);

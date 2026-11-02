@@ -144,6 +144,11 @@ float languageGet() { return (float)port_language_wanted(); }
 void languageSet(float value) { port_language_set(port_language_name((int)lroundf(value))); }
 void languageFile(char* out, size_t size) { snprintf(out, size, "%s", port_language_name(port_language_wanted())); }
 
+void controllerStyleText(float value, char* out, size_t size) {
+    int v = (int)lroundf(value);
+    snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Solid" : "Translucent");
+}
+
 void skipText(float value, char* out, size_t size) {
     if (value <= 0.0f) {
         snprintf(out, size, "Off");
@@ -206,7 +211,7 @@ const Item kGameItems[] = {
     {"language", "Language", nullptr, kStepper, 0, 0, 0, nullptr, severalLanguages, hintLanguage, languageOptions, languageText, languageGet,
      languageSet, languageFile},
     {"invert_camera", "Invert camera", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintInvert},
-    {"show_controllers", "Controllers", "Show your controllers", kSwitch},
+    {"controllers", "Controllers", "Your controllers in your hands", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr, nullptr, controllerStyleText},
     {"laser_in_game", "Laser in play", "The right stick's click turns it on and off", kSwitch},
     {"spin_shake_strength", "Spin shake strength", "Lower needs a gentler shake", kSlider, 0.2f, 1.6f, 0.1f, nullptr, nullptr, nullptr, nullptr,
      spinStrengthText},

@@ -104,7 +104,8 @@ void init();
 //   msaa              1 (default) for 2x MSAA on the diorama's eyes
 //                     ("Anti-aliasing" on the settings panel); 0 off.
 //                     PETARI_MSAA=0|2|4 overrides it (read at start)
-//   show_controllers  1 (default) shows the player's controllers, 0 hides them
+//   controllers       the player's controllers: 1 (default) solid, 2
+//                     translucent blue, 0 hidden
 //   laser_in_game     1 (default) shows the laser while playing; the right
 //                     stick's click toggles it (menus always have it)
 //   invert_camera     1 (default) swaps the right stick's left and right
@@ -302,8 +303,10 @@ void controllersMotionDone();
 // The eye images' depth (the controllers', far elsewhere) goes to the
 // compositor with them, for the panels' depth test: kept, not dropped.
 void setEyeDepthKept(bool kept);
-// Draws the tracked controllers that have models into the bound framebuffer.
-void drawControllers(const xm::Mat4& viewProj);
+// Draws the tracked controllers that have models into the bound framebuffer
+// (its depth for their own surfaces): solid, or a translucent blue shell
+// (only its nearest surface, brighter at its edges seen from `eye`).
+void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, bool translucent);
 
 // Maps a controller aim ray (stage space) to the Wii pointer (-1..1).
 bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y);

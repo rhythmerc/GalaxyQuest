@@ -97,7 +97,7 @@ bool sPending[2] = {false, false};
 ControllerState sStates[2];
 
 GLuint sProgram = 0;
-GLint sMvpLoc = -1, sJointsLoc = -1, sModelLoc = -1, sLightLoc = -1, sTexLoc = -1, sTexturedLoc = -1;
+GLint sMvpLoc = -1, sJointsLoc = -1, sModelLoc = -1, sLightLoc = -1, sTexLoc = -1, sTexturedLoc = -1, sEyeLoc = -1, sTranslucentLoc = -1;
 
 const char* kControllerVs = R"(#version 320 es
 layout(location = 0) in vec3 aPos;
@@ -109,6 +109,7 @@ uniform mat4 uMvp;       // clip from controller model
 uniform mat4 uModel;     // stage from controller model
 uniform mat4 uJoints[16];
 out vec3 vNormal;        // stage space
+out vec3 vPos;           // stage space
 out vec2 vUv;
 void main() {
     vUv = aUv;
@@ -116,22 +117,36 @@ void main() {
                 aWeights.z * uJoints[int(aJoints.z)] + aWeights.w * uJoints[int(aJoints.w)];
     vec4 p = skin * vec4(aPos, 1.0);
     vNormal = mat3(uModel) * mat3(skin) * aNormal;
+    vPos = (uModel * p).xyz;
     gl_Position = uMvp * p;
 }
 )";
 
 // The model's base colour (dark plastic without its texture), lit from
-// above and a little in front, with a soft sheen.
+// above and a little in front, with a soft sheen.  Translucent: a blue
+// shell, clearer where it faces the eye and brighter at its edges
+// (premultiplied).
 const char* kControllerFs = R"(#version 320 es
 precision mediump float;
 in vec3 vNormal;
+in vec3 vPos;
 in vec2 vUv;
 uniform vec3 uLight;  // towards the light, stage space
+uniform vec3 uEye;    // stage space
 uniform sampler2D uTex;
 uniform bool uTextured;
+uniform bool uTranslucent;
 out vec4 oColor;
 void main() {
     vec3 n = normalize(vNormal);
+    if (uTranslucent) {
+        float facing = abs(dot(n, normalize(uEye - vPos)));
+        float rim = pow(1.0 - facing, 2.0);
+        float a = 0.22 + 0.6 * rim;
+        vec3 c = vec3(0.12, 0.42, 1.0) * (0.55 + 0.45 * max(dot(n, uLight), 0.0)) + vec3(0.25, 0.5, 0.9) * rim;
+        oColor = vec4(c * a, a);
+        return;
+    }
     float diffuse = max(dot(n, uLight), 0.0);
     float sky = 0.5 + 0.5 * n.y;
     vec3 base = uTextured ? texture(uTex, vUv).rgb : vec3(0.035, 0.037, 0.042);
@@ -217,6 +232,8 @@ void ensureProgram() {
     sLightLoc = glGetUniformLocation(sProgram, "uLight");
     sTexLoc = glGetUniformLocation(sProgram, "uTex");
     sTexturedLoc = glGetUniformLocation(sProgram, "uTextured");
+    sEyeLoc = glGetUniformLocation(sProgram, "uEye");
+    sTranslucentLoc = glGetUniformLocation(sProgram, "uTranslucent");
 }
 
 void freeModel(Model& m) {
@@ -501,7 +518,7 @@ void setControllerModel(int hand, const std::vector<uint8_t>& glb) {
     sPending[hand] = true;
 }
 
-void drawControllers(const xm::Mat4& viewProj) {
+void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, bool translucent) {
     for (int h = 0; h < 2; h++) {
         if (sPending[h]) {
             sPending[h] = false;
@@ -523,8 +540,26 @@ void drawControllers(const xm::Mat4& viewProj) {
     glFrontFace(GL_CCW);
     xm::Vec3 light = xm::normalize(xm::Vec3{0.3f, 1.0f, 0.4f});
     glUniform3f(sLightLoc, light.x, light.y, light.z);
+    glUniform3f(sEyeLoc, eye.x, eye.y, eye.z);
+    glUniform1i(sTranslucentLoc, translucent ? 1 : 0);
+    // Translucent: their depth first, then the colour of the nearest
+    // surface only (the insides don't show through each other).
+    if (translucent) glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     for (int h = 0; h < 2; h++) {
         if (sModels[h].ready && sStates[h].tracked) drawModel(sModels[h], sStates[h], viewProj);
+    }
+    if (translucent) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        for (int h = 0; h < 2; h++) {
+            if (sModels[h].ready && sStates[h].tracked) drawModel(sModels[h], sStates[h], viewProj);
+        }
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
     }
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);

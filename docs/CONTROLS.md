@@ -237,8 +237,9 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   camera the way you push it, as the Wii's D-pad did. It only swaps the
   camera's turns: the D-pad's left and right still turn pages the usual
   way.
-- **Controllers** (on by default): shows your controllers in your hands,
-  with their buttons, trigger, grip and stick moving as you press them.
+- **Controllers**: your controllers in your hands, with their buttons,
+  trigger, grip and stick moving as you press them: *Solid* (the default),
+  *Translucent* (a see-through blue shell) or *Off*.
 - **Laser in play** (on by default): the laser from the right controller
   while playing. Clicking the right stick turns it on and off in play; menus
   and the VR panels always show it.
@@ -289,8 +290,9 @@ skip_hold = 1
 # goes round Mario to the left); 0: the stick moves the camera the way it is
 # pushed, as the Wii's D-pad did
 invert_camera = 1
-# Your controllers, drawn in your hands (0 = hidden)
-show_controllers = 1
+# Your controllers, drawn in your hands: 1 solid, 2 translucent blue,
+# 0 hidden
+controllers = 1
 # The laser while playing (0 = off; the right stick's click toggles it, and
 # menus always show it)
 laser_in_game = 1

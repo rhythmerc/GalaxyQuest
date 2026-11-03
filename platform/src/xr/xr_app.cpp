@@ -1729,7 +1729,7 @@ void renderFrame(App& a) {
         const int s = 0;
         uint32_t idx[2];
         for (int e = 0; e < 2; e++) {
-            idx[e] = acquireImage(a.eyes[s][e]);
+            idx[e] = acquireEye(a, s, e);  // with its depth image
         }
         vr::prepareEyes(frame);
         for (int e = 0; e < 2; e++) {
@@ -1752,7 +1752,7 @@ void renderFrame(App& a) {
         a.warpDelta.position = {dp.x, dp.y, dp.z};
         maybeSaveShot(a, s, idx, a.motion[0].images[motionIdx[0]].image);
         for (int e = 0; e < 2; e++) {
-            releaseImage(a.eyes[s][e]);
+            releaseEye(a, s, e);
             releaseImage(a.motion[e]);
             releaseImage(a.depth[e]);
         }

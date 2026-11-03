@@ -68,11 +68,16 @@ laser never counts as a shake.
   away until he is in view again.
 - The first-person view happens on the virtual screen.
 - Choosing a galaxy in an observatory dome shows the dome in 3D in front
-  of you; point at a galaxy the same way you point at the menus.
+  of you. Point the controller straight at a galaxy to pick it; the
+  galaxies' names float next to them.
 - Arriving in a galaxy, its opening shots appear as small models in front
   of you, and the view follows Mario's flight in.
 - Cutscenes play in the diorama. When one shows something far from Mario,
-  the view blinks over to it, and blinks back to Mario when it's done.
+  the view blinks over to it, and blinks back to Mario when it's done. When
+  a cutscene's camera turns to look at Mario from another side (as he
+  poses with a star), the view blinks round to it, and back afterwards.
+- On launch stars, and flying into a galaxy, the view blinks to behind
+  Mario as he gets going and then turns slowly with his flight.
 
 ## Skipping cutscenes and dialogues
 
@@ -209,10 +214,16 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   contrast adaptive sharpening as the app puts it into the eye images (and
   scales it up there when Super Resolution is off). **CAS strength** goes
   from 0 (least) to 1 (most), 0.5 by default.
+- **Foveated rendering** (Medium by default; Off, Low, Medium, High) draws
+  the edges of the view in less detail than the middle, where the lenses
+  blur it anyway, so the GPU has more time for the rest. Higher saves more
+  but the edges look softer. (The anti-aliasing switch that was here, broken
+  on Quest, is now only in the ini file.)
 - **Lowest resolution** (0.80 by default) is as far as the game may lower
   its render resolution when the GPU is busy; "Now" shows the resolution it
   renders at. 1.00 is Meta's standard eye size. Higher stays sharper, but
-  when the GPU cannot keep up frames come late and the view stutters.
+  when the GPU cannot keep up frames come late and the view stutters. Once
+  the scene gets lighter again the resolution climbs back within seconds.
   On the giant screen the same happens to the screen's picture: it is
   drawn at its full size (2048x1152) while the GPU keeps up, and smaller
   when it does not (passthrough and the stereoscopic 3D both take GPU
@@ -337,6 +348,9 @@ sharpening_strength = 0.5
 # 2x MSAA (anti-aliasing) on the diorama: smoother edges. Off by default:
 # on the Quest 3 models drawn after some effects vanish and the view flickers.
 msaa = 0
+# Foveated rendering: less detail towards the edges of the view, for
+# speed. 0 off, 1 low, 2 medium, 3 high.
+foveation = 2
 # Play on a giant 16:9 screen from the game's own camera (1, the default)
 # or in the diorama (0), and how far away that screen is, in metres (it is
 # 5.33 m wide: 61 degrees across at 4.5 m, 30 degrees at 10 m).

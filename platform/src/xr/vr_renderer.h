@@ -199,7 +199,7 @@ struct UiLayer {
 // kBalloonLayer + k: the frame's k-th talk balloon (or talk prompt, or the
 // star bit counter) taken out of the HUD, shown at its speaker (or on the
 // pointing controller) in the diorama.
-const int kBalloonLayerCount = 4;
+const int kBalloonLayerCount = 8;  // talk balloons, the star bit counter, a dome's galaxy plates
 enum {
     kHudLayer,
     kSettingsLayer,
@@ -210,8 +210,9 @@ enum {
     kUiLayerCount = kBalloonLayer + kBalloonLayerCount
 };
 // The UI layers from the bottom one to the top one.
-const int kUiLayerOrder[kUiLayerCount] = {kScreenLayer,      kScreenRightLayer, kBalloonLayer, kBalloonLayer + 1, kBalloonLayer + 2,
-                                          kBalloonLayer + 3, kHudLayer,         kSettingsLayer, kSetupLayer};
+const int kUiLayerOrder[kUiLayerCount] = {kScreenLayer,      kScreenRightLayer, kBalloonLayer,     kBalloonLayer + 1, kBalloonLayer + 2, kBalloonLayer + 3,
+                                          kBalloonLayer + 4, kBalloonLayer + 5, kBalloonLayer + 6, kBalloonLayer + 7, kHudLayer,         kSettingsLayer,
+                                          kSetupLayer};
 void setUiLayers(bool on);
 bool uiLayers();
 // Image size of a UI layer (its swapchain).

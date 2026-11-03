@@ -11,6 +11,9 @@ public:
     virtual void init(const JMapInfoIter&);
     virtual void kill();
     virtual void control();
+#ifdef TARGET_PC
+    virtual void draw() const;
+#endif
 
     void showUnknown(bool);
     void showNew(bool);
@@ -31,4 +34,10 @@ public:
     /* 0x28 */ GalaxyNamePlatePrioritied* mDrawerEntry;
     /* 0x2C */ s32 _2C;
     /* 0x30 */ bool _30;
+#ifdef TARGET_PC
+    // A dome's galaxy plates (MiniatureGalaxy): drawn as panels in the VR
+    // room at their galaxies (mWorldAnchor, the point setPos3D projects).
+    bool mWorldPanel;
+    TVec3f mWorldAnchor;
+#endif
 };

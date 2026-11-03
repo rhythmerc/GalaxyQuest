@@ -27,6 +27,13 @@ Technical notes for people working on the port. For playing, see the
   reads as a model in front of you), its facing and up held through the
   shot. Mario's flight into the galaxy is treated as a launch star's
   flight: the diorama follows him, shrunk, until he lands.
+- Through a flight (a launch star's, or the flight into a galaxy) the
+  world faces the way Mario flies, measured from his movement along the
+  ground: as he gets going (over 600 units/s) a blink puts the view behind
+  his back if it was more than 30 degrees off, then the facing follows his
+  heading loosely (only past a 25 degree dead zone, eased, at most 45
+  degrees/s). The world shrinks to 0.7 of its size (`flight` in the rig's
+  log for the blink).
   `PETARI_FLAT_ARRIVING=1` puts both back on the virtual screen (once the
   diorama flew the world around you through them).
 - Cutscenes (DemoDirector demos) and conversations stay in the diorama.
@@ -36,7 +43,11 @@ Technical notes for people working on the port. For playing, see the
   goes there behind a blink, facing as the camera does, its up held still;
   a cut of the camera (its watched point jumping over 400 units in one
   update) is another blink, and back on Mario it blinks back to the facing
-  from before. The rig logs these as `away`, `shot` and `back`.
+  from before. The rig logs these as `away`, `shot` and `back`. A demo's
+  camera (`PORT_GX_CAMERA_EVENT`) facing over 75 degrees from the diorama's
+  facing (Mario posing with a star towards it while you saw his back) is
+  followed behind a blink (`facing`), and after the demo a blink brings
+  back the facing from before it (`home`).
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
   camera never sends the diorama away: it stays on Mario through the
@@ -307,9 +318,23 @@ In the diorama:
   rendered matter on this tiled GPU: rendering part of a larger target
   still loads and stores the whole of it in every render pass. The scale
   steps down when the frame loop misses refreshes in the diorama, or when
-  GPU timer queries on the eyes come close to the refresh, and back up
-  after 1.5 s of headroom (not for 20 s to a scale that missed
-  refreshes). A missed refresh counts only when the frame loop's own work
+  GPU timer queries on the eyes come close to the refresh. Going up uses a
+  cost model (after melee-pc's): each 0.05 step's measured eye time,
+  trusted less over 12 s, and a fit ms = rest + k * scale^2 across the
+  steps for the rest. After 1.5 s at a step with a couple of readings and
+  no misses, the scale goes up as far as the model says fits the target
+  (up to three steps at once; the slowest reading scaled to the new size
+  must fit too), not for 20 s past a scale that missed refreshes. The old
+  rule waited for 24 readings, and the runtime's counters come once a
+  second, so a scale dropped to 0.5 took minutes to come back. Each step up
+  is logged (`vr: render scale up`).
+- Fixed foveated rendering (`foveation`: off, low, medium (default),
+  high): `GL_QCOM_texture_foveated` on the diorama's eye targets (the
+  multiview array, a focal point per layer at the eye's projection axis).
+  Full resolution within 0.61 / 0.47 / 0.35 of the image's half-width of
+  that point, less towards the edges. An earlier headless test found no
+  gain, but it foveated a single-view target the game never renders the
+  diorama into. A missed refresh counts only when the frame loop's own work
   was not late (it took under three quarters of the refresh) and the
   session has focus: in a play session the GPU needed 2.6-3.6 ms of the
   8.3 ms per eye, yet refreshes the CPU missed held the scale at 0.8-1.05.
@@ -372,8 +397,9 @@ In the diorama:
   them instead of GL timer queries, which miss the tiler's resolves (the
   user's session: timer 3.3-3.9 ms an eye at scale 0.8-0.95 while refreshes
   were missed). An eye's budget is the refresh minus the compositor's GPU
-  time; the scale goes down past 92% of it and up after 1.5 s under 72%,
-  not while the GPU is over 95% busy. The counters are logged every 10 s
+  time; the scale goes down past 92% of it and up to what the cost model
+  says stays under 82%, not within a second of the GPU being over 95%
+  busy. The counters are logged every 10 s
   (`vr: runtime counters`). `min_resolution` (0.8) is the floor; headless
   (`PETARI_FIXED_SCALE`, Good Egg start), a frame costs 17.4 ms of GPU at
   0.8, 23.2 at 1.0, 27.0 at 1.1 and 32.5 at 1.25.
@@ -419,8 +445,24 @@ In the diorama:
   and looked white. `LightFunction` places those lights relative to the
   headset while the diorama is shown (`port_vr_cull_view`), and the vertex
   shader moves any remaining light at the view space origin to the eye.
-- Choosing a galaxy in an observatory dome, and the first-person view, are
-  shown on the virtual screen, where the pointer lands exactly where you aim.
+- A dome's galaxy choice is shown from the game camera as the file select
+  is (`PORT_GX_CAMERA_MENU` with `PORT_GX_CAMERA_DOME`). The galaxies are
+  picked with the controller's 3D ray (`port_vr_pointer_target_ray`, the
+  ray taken back through the menu view into the world) while the 2D
+  cursor stays on the HUD panel for the back button and the yes/no prompt
+  (held at the panel's edge when the ray misses it, so the game keeps
+  testing its targets). The galaxies' name plates hang in the room at
+  their galaxies, as the talk balloons do (8 balloon panels now). The
+  dome's view lasts while the selector is up
+  (`SphereSelectorFunction::isActive`), through the confirmation's zoom
+  into the chosen galaxy and Mario's jump out; it used to follow the
+  selector's pointer mode, which ends at the confirmation and dropped the
+  view for the diorama on Mario in the middle of the zoom.
+- The first-person view is shown on the virtual screen.
+- Switching between the diorama and the virtual screen waits until the
+  wish has held 0.3 s, and the diorama goes dark while a frame has no
+  camera: scene changes (entering a terrace, the title's start) had single
+  frames without one that flashed the virtual screen.
 - So are launch and sling star flights (from the launch until the star lets
   go of Mario) and trips through pipes: the objects report themselves with
   `port_vr_transit_begin`. The game camera frames those on its own terms. A

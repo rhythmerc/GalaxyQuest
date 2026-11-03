@@ -54,14 +54,28 @@ struct RigParams {
     // world shrinks to flightScale.  After it, until he is down and level
     // again, the up turns to his gravity at up to landingTurnRate (a blink
     // only past landingMaxLag) and the size comes back.
-    float flightScale = 0.45f;
+    // Through a flight the world faces the way Mario flies (his movement
+    // along the ground, once faster than flightAlignSpeed): set behind a
+    // blink as he gets going (when off by more than flightAlignAngle), then
+    // followed loosely, only past flightTrackDeadZone and at most
+    // flightTrackRate, so his weaving does not swing the world.
+    float flightScale = 0.7f;
     float flightFollow = 0.06f;              // seconds
+    float flightAlignSpeed = 600.0f;         // game units per second
+    float flightAlignAngle = 0.52f;          // radians (30 deg)
+    float flightTrackDeadZone = 0.44f;       // radians (25 deg)
+    float flightTrackHalfLife = 1.2f;        // seconds
+    float flightTrackRate = 0.79f;           // radians per second (45 deg)
     float landingTurnRate = 1.57f;           // radians per second (90 deg)
     float landingMaxLag = 2.6f;              // radians (150 deg)
     // Away on a far point the game camera shows (PORT_GX_CAMERA_CENTRE_PLAYER
     // off): its watched point jumping this far in one update is a cut of the
     // camera, shown behind a blink.
     float shotCutDistance = 400.0f;          // game units
+    // A demo's camera (PORT_GX_CAMERA_EVENT) facing this far from the
+    // diorama's facing: the diorama turns to it behind a blink, and back to
+    // the facing from before the demo after it.
+    float eventTurnAngle = 1.31f;            // radians (75 deg)
 };
 
 struct RigState {
@@ -71,7 +85,10 @@ struct RigState {
     // snapAmount game units), "gravity" (Mario's up jumped snapAmount
     // radians), "lag" (the up trailed his by snapAmount radians), "turn" (a
     // snap turn), "away" / "back" (to a far point the camera shows and back
-    // to Mario, snapAmount game units), "shot" (that point jumped).
+    // to Mario, snapAmount game units), "shot" (that point jumped), "facing"
+    // (a demo's camera turned snapAmount radians from the diorama's facing),
+    // "home" (back to the facing from before a demo, snapAmount radians),
+    // "flight" (behind Mario as a flight gets going, snapAmount radians).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
@@ -109,9 +126,14 @@ struct RigState {
     // is shrunk for it (0..1).
     bool inFlight = false, landing = false;
     float flightAmount = 0.0f;
-    // On a far point the game camera shows instead of Mario, the facing and
-    // up to come back to, and the point the camera watched last update.
-    bool away = false, homeValid = false;
+    // Mario's movement through it (game units per second, smoothed), the
+    // last target it was measured from, and whether the facing was set.
+    xm::Vec3 flightVel{0, 0, 0}, flightPrev{0, 0, 0};
+    bool flightPrevValid = false, flightAligned = false;
+    // On a far point the game camera shows instead of Mario, or turned to a
+    // demo's camera, the facing and up to come back to (homeValid), and the
+    // point the camera watched last update.
+    bool away = false, homeValid = false, event = false;
     xm::Vec3 homeForward{0, 0, -1}, homeUp{0, 1, 0};
     float overviewScale = 0.0f;  // the world's scale through an opening shot (0: none)
     xm::Vec3 lastWatch{0, 0, 0};

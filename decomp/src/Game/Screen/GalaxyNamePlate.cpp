@@ -24,6 +24,10 @@ GalaxyNamePlate::GalaxyNamePlate(const char* pGalaxyName, bool param2)
     : LayoutActor("\x83\x4d\x83\x83\x83\x89\x83\x4e\x83\x56\x81\x5b\x96\xbc\x83\x76\x83\x8c\x81\x5b\x83\x67", true), mGalaxyName(pGalaxyName), _24(false), _25(false), mShowBalloonNozzle(true), mDrawerEntry(nullptr),
       _2C(0), _30(true) {
     initLayoutManager("GalaxyNamePlate", 3);
+#ifdef TARGET_PC
+    mWorldPanel = false;
+    mWorldAnchor.set(0.0f, 0.0f, 0.0f);
+#endif
 
     if (param2) {
         MR::connectToSceneLayoutMovementCalcAnim(this);
@@ -65,7 +69,32 @@ void GalaxyNamePlate::setPos3D(const TVec3f& a1) {
     MR::calcScreenPosition(&vec, a1);
     setTrans(vec);
     mDrawerEntry->mZ = -vec.z * MR::getFarZ();
+#ifdef TARGET_PC
+    mWorldAnchor.set(a1);
+#endif
 }
+
+#ifdef TARGET_PC
+// In the VR diorama a dome's plates hang in the room at their galaxies, as
+// the talk balloons do at their speakers (the VR layer takes the panel out
+// of the HUD; without it the plate draws on the HUD as before).
+void GalaxyNamePlate::draw() const {
+    if (!mWorldPanel || !MR::isExecuteDrawLayout(this)) {
+        LayoutActor::draw();
+        return;
+    }
+    f32 rect[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    MR::growLayoutScreenRect(this, rect);
+    if (rect[2] <= rect[0] || rect[3] <= rect[1]) {
+        LayoutActor::draw();
+        return;
+    }
+    f32 anchor[3] = {mWorldAnchor.x, mWorldAnchor.y, mWorldAnchor.z};
+    MR::beginWorldPanel(anchor, rect);
+    LayoutActor::draw();
+    MR::endWorldPanel();
+}
+#endif
 
 void GalaxyNamePlate::setShowBalloonNozzle(bool showBalloonNozzle) {
     mShowBalloonNozzle = showBalloonNozzle;

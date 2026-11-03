@@ -133,11 +133,58 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.centred = centre;
 
+    // Which way Mario flies (see RigParams::flightAlignSpeed).
+    if (flying && centre && dt > 0.0f) {
+        if (rig.flightPrevValid) {
+            xm::Vec3 v = (target - rig.flightPrev) * (1.0f / dt);
+            rig.flightVel = rig.flightVel + (v - rig.flightVel) * blend(dt, 0.25f);
+        }
+        rig.flightPrev = target;
+        rig.flightPrevValid = true;
+    } else if (!flying) {
+        rig.flightVel = {0, 0, 0};
+        rig.flightPrevValid = false;
+        rig.flightAligned = false;
+    }
+    xm::Vec3 flightAlong = flatten(rig.flightVel, rig.valid ? rig.up : up);
+    bool flightHeading = flying && centre && xm::length(flightAlong) > params.flightAlignSpeed;
+    xm::Vec3 flightDir = flightHeading ? xm::normalize(flightAlong) : fwd;
+
+    // A demo's camera facing far from the diorama (Mario posing with a star
+    // towards it while the player sees his back): turned to its facing
+    // behind a blink; after the demo, back to the facing from before it.
+    bool event = (cam.flags & PORT_GX_CAMERA_EVENT) != 0 && !flight;
+    xm::Vec3 heldForward = rig.forward;
+    {
+        xm::Vec3 f = flatten(rig.forward, up);
+        heldForward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+    }
+    xm::Vec3 homeNow = heldForward;  // the facing from before the demo, at Mario's up now
+    if (rig.homeValid) {
+        xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.homeUp, up), rig.homeForward), up);
+        if (xm::length(f) > 1e-3f) homeNow = xm::normalize(f);
+    }
+    float facingOff = angleBetween(heldForward, fwd);
+    bool facing = rig.valid && event && !leaving && !returning && facingOff > params.eventTurnAngle;
+    // Back on Mario while the demo's camera still faces far from the facing
+    // to come back to: its facing instead.
+    bool returnToCamera = returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
+    bool home = rig.valid && !event && rig.event && !away && !returning && rig.homeValid && angleBetween(heldForward, homeNow) > 0.17f;
+
     float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
     // Moved elsewhere at once (a pipe's exit): there behind a blink, the
     // world keeping its facing.
     bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
-    bool cut = !rig.valid || teleport || leaving || returning || shotCut || moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
+    bool flightAlign = rig.valid && flight && flightHeading && !rig.flightAligned;
+    float flightOff = 0.0f;
+    if (flightAlign) {
+        xm::Vec3 f = flatten(rig.forward, rig.up);
+        flightOff = xm::length(f) > 1e-3f ? angleBetween(xm::normalize(f), flightDir) : 3.14159f;
+        rig.flightAligned = true;
+        flightAlign = flightOff > params.flightAlignAngle;
+    }
+    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign ||
+               moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
     if (gravityStep < 0.3f && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {  // walking: not gravity switches, not flights
@@ -203,8 +250,16 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     rig.snapped = cut || flip || snapTurn;
     if (cut) {
-        rig.snapCause = !rig.valid ? "first" : teleport ? "teleport" : leaving ? "away" : returning ? "back" : shotCut ? "shot" : "moved";
-        rig.snapAmount = shotCut ? shotJump : moved;
+        rig.snapCause = !rig.valid      ? "first"
+                        : teleport      ? "teleport"
+                        : leaving       ? "away"
+                        : returning     ? "back"
+                        : shotCut       ? "shot"
+                        : facing        ? "facing"
+                        : home          ? "home"
+                        : flightAlign   ? "flight"
+                                        : "moved";
+        rig.snapAmount = shotCut ? shotJump : facing ? facingOff : home ? angleBetween(heldForward, homeNow) : flightAlign ? flightOff : moved;
     } else if (flip) {
         float jump = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up))));
         float lag = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up))));
@@ -227,17 +282,22 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.lift = 0.0f;
         }
         rig.pivot = target;
-        if (leaving) {
+        if ((leaving || facing) && !rig.homeValid) {
+            // (A detour already under way keeps the facing from before it.)
             rig.homeForward = rig.forward;
             rig.homeUp = rig.up;
             rig.homeValid = true;
-        } else if (away && !rig.away) {
+        } else if (away && !rig.away && !rig.valid) {
             rig.homeValid = false;  // away from the start: no facing to come back to
         }
-        if (returning && rig.homeValid) {
+        if (flightAlign) {
+            // Behind Mario as he flies (the up holds through the flight).
+            xm::Vec3 f = flatten(flightDir, rig.up);
+            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : rig.forward;
+        } else if ((returning && rig.homeValid && !returnToCamera) || home) {
             // The facing from before, carried over to Mario's up now.
-            xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.homeUp, up), rig.homeForward), up);
-            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+            rig.forward = homeNow;
+            rig.homeValid = false;
         } else if (teleport && !returning) {
             // The facing carried over to the new up, as for a gravity flip.
             xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
@@ -245,8 +305,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         } else {
             rig.forward = fwd;  // a new area: the game camera's yaw
         }
-        rig.up = up;
-        if (!returning) {
+        if (!flightAlign) rig.up = up;
+        if (!returning && !facing && !home && !flightAlign) {
             rig.curvature = 0.0f;  // measured afresh there
         }
         rig.curveSampled = false;
@@ -263,6 +323,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.pendingTurn = 0.0f;
     rig.away = away;
+    rig.event = event;
     // A galaxy's opening shots: the world scaled so the eye is as far from
     // the watched point as the game camera is (each shot reads as a model
     // in front of the player), set at each blink and held through the shot.
@@ -357,6 +418,20 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 f = xm::rotate(rotationBetween(prevUp, rig.up), rig.forward);
         if (params.turnWithCamera) {
             f = f + (fwd - f) * blend(dt, params.rotHalfLife);
+        } else if (flight && rig.flightAligned && flightHeading) {
+            // Loosely after the way he flies: only the part past the dead
+            // zone, eased, and not faster than flightTrackRate.
+            xm::Vec3 fl = flatten(f, rig.up), dir = flatten(flightDir, rig.up);
+            if (xm::length(fl) > 1e-3f && xm::length(dir) > 1e-3f) {
+                fl = xm::normalize(fl);
+                dir = xm::normalize(dir);
+                float off = angleBetween(fl, dir);
+                if (off > params.flightTrackDeadZone) {
+                    float step = fminf((off - params.flightTrackDeadZone) * blend(dt, params.flightTrackHalfLife), params.flightTrackRate * dt);
+                    xm::Vec3 axis = xm::cross(fl, dir);
+                    if (xm::length(axis) > 1e-6f) f = turn(fl, xm::normalize(axis), step);
+                }
+            }
         }
         f = flatten(f, rig.up);
         if (xm::length(f) < 1e-3f) {

@@ -2656,16 +2656,36 @@ EfbTarget Renderer::createDepthTarget(int width, int height) {
 }
 
 bool Renderer::setFoveation(EfbTarget& t, float focalX, float focalY, float gain, float foveaArea) {
+    float fx[2] = {focalX, focalX}, fy[2] = {focalY, focalY};
+    return setFoveation(t, fx, fy, gain, foveaArea);
+}
+
+bool Renderer::setFoveation(EfbTarget& t, const float* focalX, const float* focalY, float gain, float foveaArea) {
     typedef void (*FoveationParams)(GLuint, GLuint, GLuint, GLfloat, GLfloat, GLfloat, GLfloat, GLfloat);
     static FoveationParams params = (FoveationParams)eglGetProcAddress("glTextureFoveationParametersQCOM");
-    if (!params || !t.color) {
+    if (!params || !t.color || t.layers > 2) {
         return false;
     }
-    const GLenum kFeatureBits = 0x8BFB;   // GL_TEXTURE_FOVEATED_FEATURE_BITS_QCOM
-    const GLint kEnableBits = 0x1 | 0x2;  // FOVEATION_ENABLE | FOVEATION_SCALED_BIN_METHOD
-    glBindTexture(GL_TEXTURE_2D, t.color);
-    glTexParameteri(GL_TEXTURE_2D, kFeatureBits, kEnableBits);
-    params(t.color, 0, 0, focalX, focalY, gain, gain, foveaArea);
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    GLenum target = t.layers > 1 ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+    glBindTexture(target, t.color);
+    if (!t.foveated) {
+        // The feature bits can be set once a texture; turning foveation
+        // "off" later is a gain of 0.
+        const GLenum kFeatureBits = 0x8BFB;   // GL_TEXTURE_FOVEATED_FEATURE_BITS_QCOM
+        const GLint kEnableBits = 0x1 | 0x2;  // FOVEATION_ENABLE | FOVEATION_SCALED_BIN_METHOD
+        glTexParameteri(target, kFeatureBits, kEnableBits);
+        if (glGetError() != GL_NO_ERROR) {
+            glBindTexture(target, 0);
+            return false;
+        }
+        t.foveated = true;
+    }
+    for (int layer = 0; layer < t.layers; layer++) {
+        params(t.color, (GLuint)layer, 0, focalX[layer], focalY[layer], gain, gain, foveaArea);
+    }
+    glBindTexture(target, 0);
     return glGetError() == GL_NO_ERROR;
 }
 

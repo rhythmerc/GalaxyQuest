@@ -149,6 +149,11 @@ void controllerStyleText(float value, char* out, size_t size) {
     snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Solid" : "Translucent");
 }
 
+void foveationText(float value, char* out, size_t size) {
+    int v = (int)lroundf(value);
+    snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Low" : v == 2 ? "Medium" : "High");
+}
+
 void skipText(float value, char* out, size_t size) {
     if (value <= 0.0f) {
         snprintf(out, size, "Off");
@@ -201,7 +206,8 @@ const Item kPictureItems[] = {
     {"super_resolution", "Super resolution", "Sharper upscaling by the headset", kSwitch},
     {"sharpening", "FidelityFX CAS", "Contrast adaptive sharpening", kSwitch},
     {"sharpening_strength", "CAS strength", "From 0 (least) to 1 (most)", kStepper, 0.0f, 1.0f, 0.1f, "%.1f", sharpenOn},
-    {"msaa", "Anti-aliasing", "2x MSAA (broken on Quest: models vanish)", kSwitch},
+    {"foveation", "Foveated rendering", "Less detail at the edges of the view, for speed", kStepper, 0.0f, 3.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
+     foveationText},
     {"min_resolution", "Lowest resolution", nullptr, kStepper, 0.5f, 1.25f, 0.05f, "%.2f", nullptr, hintScale},
     {"resolution", "Highest resolution", "Used while the GPU has time to spare", kStepper, 0.5f, 2.0f, 0.05f, "%.2f"},
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},

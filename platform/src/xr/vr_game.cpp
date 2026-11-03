@@ -481,6 +481,10 @@ bool sMsaa = false;
 int sMsaaEnv = -1;            // PETARI_MSAA=0|2|4 (read at init): the samples whatever the setting; -1 none
 int sMsaaDebug = -1;          // vr::setEyeMsaa (the headless A/B check); -1 none
 float sMinScale = 0.8f;       // lowest render scale (min_resolution)
+// Fixed foveated rendering on the diorama's eye targets (foveation: 0 off,
+// 1 low, 2 medium, 3 high; GL_QCOM_texture_foveated): the GPU renders the
+// tiles away from each eye's centre at a fraction of the resolution.
+int sFoveation = 2;
 bool sGiantScreen = true;     // gameplay on the giant virtual screen (giant_screen; the default at first start)
 bool sStereoScreen = false;   // the giant screen's picture as a stereo pair (stereo_screen)
 float sStereoDepth = 1.75f;   // how far before the farthest things Mario is drawn, in eye distances (stereo_depth)
@@ -681,6 +685,39 @@ void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1, int samples =
 
 // The diorama's eye targets' MSAA samples (0: none).
 int eyeSamples() { return sMsaaDebug >= 0 ? sMsaaDebug : sMsaaEnv >= 0 ? sMsaaEnv : sMsaa ? 2 : 0; }
+
+// Fixed foveation on an eye target (sFoveation): full resolution within an
+// ellipse around the centre of each eye's view (its projection's axis, off
+// the image's centre on the Quest's canted, asymmetric eyes), falling off
+// outside it.  The QCOM density is 1 / max(r^2 gain^2 - area, 1) at a
+// distance r (normalized device coordinates) from the focal point: low
+// keeps full resolution out to r 0.61, medium 0.47, high 0.35 (the image's
+// edge at 1; its corners are outside the lens).  Applied when the target
+// is new or the level changed.
+bool sFoveationUnsupported = false;
+int sFoveationApplied = -1;
+void applyFoveation(gpu::EfbTarget& t, const vr::FrameInfo& frame, int firstEye, bool changed) {
+    if (sFoveationUnsupported || !t.color || (t.foveated && !changed) || (!t.foveated && sFoveation == 0)) return;
+    static const float kGain[4] = {0.0f, 2.0f, 3.0f, 4.0f};
+    static const float kArea[4] = {0.0f, 0.5f, 1.0f, 1.0f};
+    float fx[2], fy[2];
+    for (int l = 0; l < 2; l++) {
+        const xm::Mat4& p = frame.eyes[l < t.layers ? firstEye + l : firstEye].proj;
+        fx[l] = fminf(0.5f, fmaxf(-0.5f, -p.m[8]));
+        fy[l] = fminf(0.5f, fmaxf(-0.5f, -p.m[9]));
+    }
+    if (!gpu::renderer().setFoveation(t, fx, fy, kGain[sFoveation], kArea[sFoveation])) {
+        sFoveationUnsupported = true;
+        port_log("vr: fixed foveation unavailable (GL_QCOM_texture_foveated)");
+        return;
+    }
+    static int sLogged = -1;
+    if (sLogged != sFoveation) {
+        sLogged = sFoveation;
+        port_log("vr: fixed foveation %s (focal %.2f,%.2f / %.2f,%.2f)", sFoveation == 0 ? "off" : sFoveation == 1 ? "low" : sFoveation == 2 ? "medium" : "high",
+                 fx[0], fy[0], fx[1], fy[1]);
+    }
+}
 
 // The talk balloons' panels for this frame (see sBalloons), after eye 0
 // drew the HUD.  A balloon's point (the speaker's, where the game hangs the
@@ -951,6 +988,7 @@ extern "C" uint64_t port_gx_recording_frame(void);
 // Aim ray in game world space (see port_vr_pointer_ray).
 std::mutex sRayLock;
 bool sRayValid = false;
+bool sRayPicks = false;  // the ray picks 3D things while the cursor is on the HUD panel (the dome)
 float sRayWorld[6];
 
 }  // namespace
@@ -1055,6 +1093,14 @@ extern "C" void port_vr_pointer_reach(float distance) {
     sReachAt.store(port_host_time_ns());
 }
 
+extern "C" int port_vr_pointer_target_ray(float* origin, float* dir) {
+    std::lock_guard<std::mutex> lock(sRayLock);
+    if (!sRayValid || !(sPointerInWorld.load() || sRayPicks)) return 0;
+    memcpy(origin, sRayWorld, 3 * sizeof(float));
+    memcpy(dir, sRayWorld + 3, 3 * sizeof(float));
+    return 1;
+}
+
 extern "C" int port_vr_pointer_ray(float* origin, float* dir) {
     std::lock_guard<std::mutex> lock(sRayLock);
     if (!sRayValid || !sPointerInWorld.load()) return 0;
@@ -1129,6 +1175,7 @@ vr::Setting sSettings[] = {
     {"sharpening", 0.0f, 1.0f, 0.0f, FLAG(sSharpen)},
     {"sharpening_strength", 0.0f, 1.0f, 0.0f, NUMBER(sSharpness)},
     {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},
+    {"foveation", 0.0f, 3.0f, 0.0f, [] { return (float)sFoveation; }, [](float x) { sFoveation = (int)lroundf(fminf(3.0f, fmaxf(0.0f, x))); }},
     {"giant_screen", 0.0f, 1.0f, 0.0f, FLAG(sGiantScreen)},
     {"screen_distance", 1.0f, 20.0f, 0.0f, NUMBER(sScreenDistance)},
     {"screen_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sScreenTilt)},
@@ -1345,6 +1392,83 @@ void setScale(float s) {
 const float kSlow = 0.8f, kTarget = 0.68f, kBusy = 0.58f;
 const float kSlowM = 0.92f, kTargetM = 0.82f, kBusyM = 0.72f;
 
+// The cost model (after melee-pc's): an eye's GPU time measured at each
+// scale step, trusted less the longer ago it was measured, and a fit
+// ms = rest + k * scale^2 across the steps measured lately for the ones that
+// were not.  A step up goes as far as the model says still fits the target
+// (up to three steps at once), as soon as the current step has a couple of
+// readings and no misses: the runtime's counters come once a second, and the
+// old rule's 24 readings held each step for 24 s.  One table for the eyes and
+// one for the screen's pictures; cleared when the source of the readings
+// (runtime counters or timer queries) changes.
+const int kCostLevels = 31;  // 0.50 to 2.00 in steps of kScaleStep
+struct CostEntry {
+    float ms = 0.0f;       // running average
+    float weight = 0.0f;   // readings behind it
+    double at = -1e9;      // when last measured
+};
+CostEntry sCosts[2][kCostLevels];
+bool sCostsFromMetrics = false;
+// How fast a step's readings lose trust, s: scenes change within seconds,
+// and a heavy moment's readings must not hold the scale down for long.
+const float kCostForget = 12.0f;
+float levelScale(int i) { return 0.5f + i * 0.05f; }
+int scaleLevel(float s) { return std::max(0, std::min(kCostLevels - 1, (int)lroundf((s - 0.5f) / 0.05f))); }
+int costTable() { return sScaled == kScreenScale ? 1 : 0; }
+float costTrust(const CostEntry& c, float fullWeight) {
+    if (c.weight <= 0.0f) return 0.0f;
+    return fminf(c.weight / fullWeight, 1.0f) * expf(-(float)(sNow - c.at) / kCostForget);
+}
+float fullWeight() { return sCostsFromMetrics ? 3.0f : 24.0f; }
+
+void recordCost(float scale, float ms, bool fromMetrics) {
+    if (fromMetrics != sCostsFromMetrics) {
+        for (auto& t : sCosts)
+            for (CostEntry& c : t) c = CostEntry();
+        sCostsFromMetrics = fromMetrics;
+    }
+    CostEntry& c = sCosts[costTable()][scaleLevel(scale)];
+    // A visit long after the last one starts afresh (the scene changed).
+    float keep = costTrust(c, 1.0f) > 0.0f ? fminf(c.weight, fullWeight()) * expf(-(float)(sNow - c.at) / kCostForget) : 0.0f;
+    c.ms = (c.ms * keep + ms) / (keep + 1.0f);
+    c.weight = keep + 1.0f;
+    c.at = sNow;
+}
+
+// Each step's predicted eye time (0: nothing to go by).  `rest` gets the
+// fit's part that does not scale with pixels.
+void predictCosts(float* out, float* rest) {
+    const CostEntry* t = sCosts[costTable()];
+    double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, lo = 1e9, hi = 0;
+    for (int i = 0; i < kCostLevels; i++) {
+        double w = costTrust(t[i], fullWeight());
+        if (w <= 0.0) continue;
+        double x = (double)levelScale(i) * levelScale(i);
+        sw += w;
+        sx += w * x;
+        sy += w * t[i].ms;
+        sxx += w * x * x;
+        sxy += w * x * t[i].ms;
+        lo = std::min(lo, x);
+        hi = std::max(hi, x);
+    }
+    double a = 0, b = 0;
+    if (sw > 0) {
+        double mx = sx / sw, my = sy / sw, var = sxx / sw - mx * mx;
+        // Across a narrow spread of scales a fit mostly measures the scene
+        // changing between visits: until the steps span enough, take 60% of
+        // an eye's time to scale with its pixels (at most all of it does).
+        b = hi - lo >= 0.15 && var > 1e-6 ? std::min(std::max((sxy / sw - mx * my) / var, 0.0), my / mx) : 0.6 * my / mx;
+        a = my - b * mx;
+    }
+    *rest = (float)std::max(a, 0.0);
+    for (int i = 0; i < kCostLevels; i++) {
+        double w = costTrust(t[i], fullWeight());
+        double x = (double)levelScale(i) * levelScale(i);
+        out[i] = sw > 0 ? (float)(w * t[i].ms + (1 - w) * (a + b * x)) : 0.0f;
+    }
+}
+
 // The runtime's counters (vr::notePerformance): when the last new sample
 // came, the last app GPU time (a repeat is no new sample) and an eye's
 // budget with the compositor's share of each refresh taken off.
@@ -1366,6 +1490,7 @@ void takeEyeTime(float ms, const EyeTimer& t) {
         return;
     }
     sTimedEyes++;
+    recordCost(t.scale, ms, false);
     if (ms > sWorstMs) {
         sSecondMs = sWorstMs;
         sWorstMs = ms;
@@ -1477,9 +1602,30 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
             // second slowest: the slowest may be a one-off).
             float s = floorf(scale * sqrtf(target / sSecondMs) / kScaleStep + 0.001f) * kScaleStep;
             setScale(fminf(s, scale - kScaleStep));
-        } else if (sTimedEyes >= 24 && sNow - fmax(sChangedAt, fmax(sLastBusyAt, sLastMissAt)) > 1.5 &&
-                   (scale + kScaleStep <= sCeiling + 0.001f || sNow > sCeilingUntil)) {
-            setScale(scale + kScaleStep);  // headroom for a while: up a step
+        } else if (sTimedEyes >= (metricsActive() ? 2 : 24) && sNow - fmax(sChangedAt, sLastMissAt) > 1.5 && sNow - sLastBusyAt > 1.0 &&
+                   scale + kScaleStep <= scaleMax() + 0.001f) {
+            // Up as far as the model says fits the target (at most three
+            // steps), the slowest reading here scaled to the new size
+            // fitting under the limit too, and not for a while past a
+            // scale that missed refreshes.
+            float predicted[kCostLevels], rest = 0.0f;
+            predictCosts(predicted, &rest);
+            float slow = metricsActive() ? kSlowM * sMetricBudgetMs : kSlow * sBudgetMs;
+            float top = sNow > sCeilingUntil ? scaleMax() : fminf(scaleMax(), sCeiling);
+            float next = scale;
+            for (int k = 1; k <= 3; k++) {
+                float s2 = scale + k * kScaleStep;
+                if (s2 > top + 0.001f) break;
+                float worst = rest + fmaxf(sWorstMs - rest, 0.0f) * (s2 * s2) / (scale * scale);
+                float p = predicted[scaleLevel(s2)];
+                if (p <= 0.0f || p > target || worst > slow) break;
+                next = s2;
+            }
+            if (next > scale + 0.001f) {
+                port_log("vr: %s up %.2f -> %.2f (an eye %.1f ms predicted, %.1f allowed)", sScaled == kScreenScale ? "screen picture scale" : "render scale",
+                         scale, next, predicted[scaleLevel(next)], target);
+                setScale(next);
+            }
         }
     }
     sLogMinScale = fminf(sLogMinScale, sScale);
@@ -1638,6 +1784,7 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
     if (sScaled == kNoScale || sNow - sChangedAt < 0.3) return;
     float ms = appGpuMs / eyesPerFrame;
     sTimedEyes++;
+    recordCost(activeScale(), ms, true);
     if (ms > sWorstMs) {
         sSecondMs = sWorstMs;
         sWorstMs = ms;
@@ -1779,10 +1926,25 @@ void beginFrame(const FrameInfo& frame) {
         sLastFrame = r.frameNumber();
     }
     sUploadNs = port_host_time_ns() - frameStartNs;
-    bool wantVr = r.hasFrame() && r.camera().valid && (r.camera().flags & PORT_GX_CAMERA_DIORAMA) && !sGiantScreen;
-    // Presentation changes happen at the darkest point of a fade.
-    if (wantVr != sShownVrMode && !sFadingOut && sFade <= 0.0f) {
+    bool cameraOk = r.hasFrame() && r.camera().valid;
+    bool wantVr = cameraOk && (r.camera().flags & PORT_GX_CAMERA_DIORAMA) && !sGiantScreen;
+    // Presentation changes happen at the darkest point of a fade, once the
+    // wish has held for kSwitchDelay: scene changes (entering a terrace,
+    // the title's start) have frames without a camera, or without the
+    // diorama's flag, which flashed the virtual screen.  Meanwhile the
+    // diorama without a camera stays dark.
+    static bool sLastWant = false;
+    static double sWantSince = 0.0;
+    const double kSwitchDelay = 0.3;
+    if (wantVr != sLastWant) {
+        sLastWant = wantVr;
+        sWantSince = now;
+    }
+    if (wantVr != sShownVrMode && now - sWantSince >= kSwitchDelay && !sFadingOut && sFade <= 0.0f) {
         sFadingOut = true;
+    }
+    if (sShownVrMode && !cameraOk && !sFadingOut) {
+        sFade = 1.0f;
     }
     if (sFadingOut) {
         sFade += dt / kFadeHalf;
@@ -1804,7 +1966,9 @@ void beginFrame(const FrameInfo& frame) {
     static const bool sHudBalloons = getenv("PETARI_HUD_BALLOONS") != nullptr;
     gpu::EfbTarget* balloonTargets[gpu::kMaxBalloons];
     for (int k = 0; k < gpu::kMaxBalloons; k++) balloonTargets[k] = &sBalloons[k].target;
-    bool worldBalloons = sVrMode && sUiLayers && !sHudBalloons && !(r.camera().flags & PORT_GX_CAMERA_MENU);
+    // (Not on the title and file select; in a dome's galaxy choice, its
+    // galaxies' name plates.)
+    bool worldBalloons = sVrMode && sUiLayers && !sHudBalloons && (!(r.camera().flags & PORT_GX_CAMERA_MENU) || (r.camera().flags & PORT_GX_CAMERA_DOME));
     r.setBalloonTargets(balloonTargets, worldBalloons ? gpu::kMaxBalloons : 0);
     // The room around the giant screen (passthrough) fades in and out with
     // the setting; the diorama fills the view itself.
@@ -1885,6 +2049,12 @@ void beginFrame(const FrameInfo& frame) {
     }
     if (sMultiview && sEye[0].width == sEye[1].width && sEye[0].height == sEye[1].height) {
         ensureTarget(sEyes, sEye[0].width, sEye[0].height, 2, eyeSamples());
+    }
+    {
+        bool changed = sFoveation != sFoveationApplied;
+        sFoveationApplied = sFoveation;
+        for (int e = 0; e < 2; e++) applyFoveation(sEye[e], frame, e, changed);
+        applyFoveation(sEyes, frame, 0, changed);
     }
     sStereoDone = false;
     // SpaceWarp: this frame's view of the world, for its motion vectors.
@@ -2382,8 +2552,19 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     sAimDir = xm::normalize(dir);
     {
         std::lock_guard<std::mutex> lock(sRayLock);
-        sRayValid = sVrMode && sRig.valid;
-        if (sRayValid) {
+        const gpu::CameraInfo& cam = gpu::renderer().camera();
+        bool dome = sVrMode && (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME);
+        sRayPicks = dome;
+        sRayValid = sVrMode && (sRig.valid || dome);
+        if (dome) {
+            // Shown from the game camera (the MENU view): the room's ray
+            // back through sStageFromView and the camera's view.
+            xm::Mat4 worldFromStage = xm::inverse(sStageFromView * xm::fromRows3x4(cam.view));
+            xm::Vec3 o = xm::transformPoint(worldFromStage, origin);
+            xm::Vec3 d = xm::normalize(xm::transformPoint(worldFromStage, origin + sAimDir) - o);
+            float w[6] = {o.x, o.y, o.z, d.x, d.y, d.z};
+            memcpy(sRayWorld, w, sizeof(w));
+        } else if (sRayValid) {
             xm::Vec3 o = stageToWorld(sRig, sRigParams, origin);
             xm::Vec3 d = xm::normalize(stageDirToWorld(sRig, sAimDir));
             float w[6] = {o.x, o.y, o.z, d.x, d.y, d.z};
@@ -2425,7 +2606,16 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     }
     if (sVrMode) {
         sAimLength = panelDistance(origin, dir, kHudCenter);
-        return rayPanel(origin, dir, kHudCenter, kHudWidth, (float)sHud.width / sHud.height, x, y);
+        bool hit = rayPanel(origin, dir, kHudCenter, kHudWidth, (float)sHud.width / sHud.height, x, y);
+        if ((cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME) && fabsf(dir.z) > 1e-4f && (origin.z - kHudCenter.z) * dir.z < 0.0f) {
+            // The dome: galaxies are picked with the 3D ray (see
+            // port_vr_pointer_target_ray), and the game tests them only while
+            // its cursor is on screen: kept there at the panel's edge.
+            *x = fminf(0.98f, fmaxf(-0.98f, *x));
+            *y = fminf(0.98f, fmaxf(-0.98f, *y));
+            return true;
+        }
+        return hit;
     }
     sAimLength = panelDistance(origin, dir, screenCenter());
     return rayPanel(origin, dir, screenCenter(), screenWidth(), (float)sFlat.width / sFlat.height, x, y);

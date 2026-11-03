@@ -8,6 +8,7 @@
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/Map/LightFunction.hpp"
 #include "Game/Map/SleepControllerHolder.hpp"
+#include "Game/Map/SphereSelector.hpp"
 #include "Game/Map/StageSwitch.hpp"
 #include "Game/MapObj/StarPieceDirector.hpp"
 #include "Game/NPC/EventDirector.hpp"
@@ -763,7 +764,12 @@ void GameScene::draw3D() const {
         // title and file select are (PORT_GX_CAMERA_MENU), where the pointer
         // on the HUD panel lands exactly where the player aims
         // (PETARI_FLAT_DOME=1: on the flat screen, as before).
-        bool domeSelect = pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger;
+        // A dome's galaxy choice: from its start through the confirmation's
+        // zoom into the chosen galaxy and Mario's jump out (the selector's
+        // pointer mode ends at the confirmation, which dropped the dome's
+        // view for the diorama on Mario mid-zoom).
+        bool domePointing = pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger;
+        bool domeSelect = domePointing || SphereSelectorFunction::isActive();
         static const bool sFlatDome = getenv("PETARI_FLAT_DOME") != nullptr;
         bool flatDome = domeSelect && sFlatDome;
         // The first-person view looks out through Mario's eyes: also flat.
@@ -851,6 +857,7 @@ void GameScene::draw3D() const {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
             if (MR::isStageFileSelect() || domeSelect) flags |= PORT_GX_CAMERA_MENU;
+            if (domeSelect) flags |= PORT_GX_CAMERA_DOME;
             if (opening) flags |= PORT_GX_CAMERA_OVERVIEW;
             if (teleported) flags |= PORT_GX_CAMERA_TELEPORT;
         } else {
@@ -922,6 +929,12 @@ void GameScene::draw3D() const {
             sShowingElsewhere = eventCamera && !sAfterCarried && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
+            }
+            // A demo's camera turned far from the diorama's facing (Mario
+            // posing with a star, facing the camera) is followed behind a
+            // blink, and the facing comes back after it (the rig's "facing").
+            if (eventCamera && !sAfterCarried) {
+                flags |= PORT_GX_CAMERA_EVENT;
             }
             // Is level geometry between the headset and Mario?  The VR layer
             // then cuts it away.  The ray stops short of Mario's centre so the

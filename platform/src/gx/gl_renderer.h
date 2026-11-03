@@ -30,6 +30,7 @@ struct EfbTarget {
     GLuint layerFbo[2] = {0, 0};
     int samples = 0;  // 0: single-sampled
     GLuint msColor = 0, msDepth = 0;  // the explicit multisampled renderbuffers (0: none)
+    bool foveated = false;  // GL_QCOM_texture_foveated enabled on the color texture (once a texture)
     // A framebuffer reading the (resolved) textures of layer n.
     GLuint readFbo(int n = 0) const { return layerFbo[n] ? layerFbo[n] : fbo; }
 };
@@ -58,7 +59,7 @@ struct BalloonInfo {
     int at;  // PORT_GX_BALLOON_AT_*: hung from the anchor, or from the pointing controller
 };
 // Talk balloons the renderer can take out of the HUD at once.
-const int kMaxBalloons = 4;
+const int kMaxBalloons = 8;
 
 // How draws between the HUD markers are handled.
 enum class HudMode {
@@ -125,6 +126,9 @@ public:
     // resolution falls off away from the focal point (normalized device
     // coordinates) at the given gain.  Returns false if unsupported.
     bool setFoveation(EfbTarget& t, float focalX, float focalY, float gain, float foveaArea);
+    // The same with a focal point for each layer (`focalX`/`focalY` hold
+    // t.layers values).  A gain of 0 renders everything at full resolution.
+    bool setFoveation(EfbTarget& t, const float* focalX, const float* focalY, float gain, float foveaArea);
 
     // Makes `frame` the frame to render, preparing it on this thread if it
     // is new.

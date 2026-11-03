@@ -124,6 +124,8 @@ void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_TELEPORT 8192  // Mario was just moved elsewhere at once (port_vr_teleport)
 #define PORT_GX_CAMERA_MENU 16384     // the title, file select and a dome's galaxy choice: a scene composed for the game camera (shown from it)
 #define PORT_GX_CAMERA_OVERVIEW 32768 // a galaxy's opening shots: the diorama on each shot's point, scaled to the shot
+#define PORT_GX_CAMERA_EVENT 65536    // a demo's (event) camera is on (not a launch star's flight): its facing is followed by blinks
+#define PORT_GX_CAMERA_DOME 131072    // a dome's galaxy choice (with MENU): the galaxies are picked with the controller's 3D ray
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the
@@ -143,6 +145,10 @@ int port_vr_pointer_in_world(void);
 // dir[3]) while it points into the diorama; returns 0 otherwise.  Star
 // pointer targets are hit-tested against it instead of the 2D cursor.
 int port_vr_pointer_ray(float* origin, float* dir);
+// The same ray for hit-testing star pointer targets: also while the 2D
+// cursor stays on the HUD panel for the menus' buttons but 3D things are
+// picked with the ray (a dome's galaxy choice).
+int port_vr_pointer_target_ray(float* origin, float* dir);
 // How far along that ray the pointer reaches (game units): its first map
 // surface, or open space where star bits aim past the player.  Reported each
 // frame; the VR layer draws the laser that long.

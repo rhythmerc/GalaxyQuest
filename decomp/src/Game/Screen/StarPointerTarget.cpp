@@ -41,7 +41,7 @@ bool StarPointerTarget::isPointing(const TVec2f& rPointerPos, f32 zMargin, f32 r
         // the ray passes within its radius, widened by the cursor's margin
         // (screen pixels of the game camera, taken as an angle).
         f32 o[3], d[3];
-        if (port_vr_pointer_ray(o, d)) {
+        if (port_vr_pointer_target_ray(o, d)) {
             TVec3f rel(worldPos.x - o[0], worldPos.y - o[1], worldPos.z - o[2]);
             f32 along = rel.x * d[0] + rel.y * d[1] + rel.z * d[2];
             if (along <= 0.0f) {

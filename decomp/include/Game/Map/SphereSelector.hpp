@@ -75,6 +75,11 @@ public:
     static void confirmed();
     static bool isSelectWait();
     static bool isConfirmWait();
+#ifdef TARGET_PC
+    // The selector is up (from selectStart until it is killed: through the
+    // confirmation's zoom and the jump out after it).
+    static bool isActive();
+#endif
 
     static bool isMsgSelectStart(u32);
     static bool isMsgSelectEnd(u32);

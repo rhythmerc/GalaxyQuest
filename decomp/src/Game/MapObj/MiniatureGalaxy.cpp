@@ -127,6 +127,9 @@ void MiniatureGalaxy::init(const JMapInfoIter& rIter) {
 
     mNamePlate = new GalaxyNamePlate(mGalaxyName, true);
     mNamePlate->initWithoutIter();
+#ifdef TARGET_PC
+    mNamePlate->mWorldPanel = true;
+#endif
 
     MR::registerDemoSimpleCastAll(mNamePlate);
 

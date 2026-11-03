@@ -526,6 +526,7 @@ float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
 bool sHighClocks = true;      // ask for Meta's SustainedHigh CPU/GPU levels
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sSuperRes = true;        // Meta Quest Super Resolution (eye at render size)
+bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
 bool sSharpen = false;        // AMD FidelityFX CAS in the composite
 float sSharpness = 0.5f;      // its strength, 0..1
 // 2x MSAA on the diorama's eye targets (msaa).  Off by default: on the
@@ -1107,6 +1108,7 @@ std::atomic<int> sFrameDiorama{0};
 extern "C" void port_vr_set_frame_diorama(int diorama) { sFrameDiorama.store(diorama); }
 
 extern "C" int port_vr_diorama(void) { return sDioramaShown.load() || sFrameDiorama.load(); }
+extern "C" int port_vr_screen_effects(void) { return sScreenEffects || !port_vr_diorama(); }
 
 namespace {
 // Nothing to show on the virtual screen: booting (no frame with a camera
@@ -1262,6 +1264,7 @@ vr::Setting sSettings[] = {
     {"high_clocks", 0.0f, 1.0f, 0.0f, FLAG(sHighClocks)},
     {"space_warp", 0.0f, 1.0f, 0.0f, FLAG(sSpaceWarp)},
     {"super_resolution", 0.0f, 1.0f, 0.0f, FLAG(sSuperRes)},
+    {"screen_effects", 0.0f, 1.0f, 0.0f, FLAG(sScreenEffects)},
     {"sharpening", 0.0f, 1.0f, 0.0f, FLAG(sSharpen)},
     {"sharpening_strength", 0.0f, 1.0f, 0.0f, NUMBER(sSharpness)},
     {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},

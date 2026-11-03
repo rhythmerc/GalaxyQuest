@@ -44,6 +44,11 @@ void DepthOfFieldBlur::draw() const {
     if (!isSomething()) {
         return;
     }
+#ifdef TARGET_PC
+    if (!port_vr_screen_effects()) {
+        return;
+    }
+#endif
 
     CopyFilterNegater negator;
     ImageEffectLocalUtil::capture(_18, 4, 0, GX_TF_RGB565, false, 0);

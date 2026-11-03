@@ -322,9 +322,12 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     }
     // Where the eye images are see-through (the passthrough setting) the
     // compositor shows the room: a flat colour stands for it here.
+    // Only while the room runs, as the compositor (the eye layer's alpha
+    // counts only then; direct rendering leaves the game's alpha in it).
     const unsigned char kRoom[3] = {96, 132, 108};
+    bool room = vr::passthroughWanted() || vr::passthroughShown() > 0.0f;
     for (size_t i = 0; i < px.size(); i += 4) {
-        unsigned a = px[i + 3];
+        unsigned a = room ? px[i + 3] : 255;
         for (int c = 0; c < 3 && a < 255; c++) {
             unsigned v = px[i + c] + (255 - a) * kRoom[c] / 255;
             px[i + c] = (unsigned char)(v > 255 ? 255 : v);

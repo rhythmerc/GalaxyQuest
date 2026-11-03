@@ -175,6 +175,11 @@ void port_vr_wipe(int kind, float closed, unsigned int rgb);
 // so far this frame are covered; later reports count as usual.
 void port_vr_wipe_covered(void);
 int port_vr_diorama(void);
+// Whether the game draws its depth of field blur and heat haze: not in the
+// diorama unless the screen_effects setting asks for them.  Each copies
+// the whole EFB, which on the Quest's tiler stores and reloads both eyes'
+// colour and depth: about 4 ms a frame in the Comet Observatory.
+int port_vr_screen_effects(void);
 // GameScene, each frame: whether this frame is for the diorama (its camera
 // hint), so the 2D wipes and filters above skip themselves from that very
 // frame on, not only once the VR layer has switched (a frame or more

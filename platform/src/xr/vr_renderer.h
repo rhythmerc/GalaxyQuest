@@ -67,6 +67,10 @@ void init();
 //   super_resolution  1 (default) to hand the diorama to the compositor at
 //                     its render size and have Meta Quest Super Resolution
 //                     scale and sharpen it; 0 scales it in the app (bilinear)
+//   screen_effects    1 to keep the game's depth of field blur and heat
+//                     haze in the diorama (0, default: off there; each
+//                     costs a copy of the whole picture, about 4 ms a
+//                     frame in the Comet Observatory)
 //   giant_screen      1 (default) to play on a giant virtual screen, from
 //                     the game's own camera; 0 for the diorama
 //   screen_distance   how far away the giant screen is, metres (4.5; it is

@@ -1818,6 +1818,13 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
             dw = (dw + 1) / 2;
             dh = (dh + 1) / 2;
         }
+        // PETARI_COPYSCALE=f (perf experiments): the eyes' copies at f of
+        // their size.
+        static const float copyScale = debugEnv("PETARI_COPYSCALE") ? (float)atof(debugEnv("PETARI_COPYSCALE")) : 1.0f;
+        if (vr && copyScale > 0.0f && copyScale < 1.0f) {
+            dw = (int)lroundf(dw * copyScale);
+            dh = (int)lroundf(dh * copyScale);
+        }
         if (dw < 1) dw = 1;
         if (dh < 1) dh = 1;
         // From a multiview EFB, both eyes' copies at once (layer per eye).
@@ -2217,6 +2224,34 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, recVbo);
 
     int stopAfter = gDebugStopAfterDraws;
+    // PETARI_GLSWEEP="t0,period,steps[,from,to]" (perf bisection): from t0
+    // s after the first frame rendered, every `period` s the frame stops
+    // after a share of its draws going from `from` to `to` (0 to 1 by
+    // default) in `steps` steps, then draws all again.  Each step is
+    // logged; the GPU's time per window says where the cost is.
+    static const char* sweep = debugEnv("PETARI_GLSWEEP");
+    if (sweep) {
+        static float t0 = 0, period = 0, from = 0, to = 1;
+        static int steps = 0, lastK = -1;
+        static int64_t startNs = 0;
+        if (!startNs) {
+            startNs = port_host_time_ns();
+            if (sscanf(sweep, "%f,%f,%d,%f,%f", &t0, &period, &steps, &from, &to) < 3 || steps <= 0 || period <= 0) steps = 0;
+        }
+        double t = (port_host_time_ns() - startNs) / 1e9 - t0;
+        int k = t < 0 || steps == 0 ? 0 : (int)(t / period) + 1;
+        if (k > steps) k = 0;
+        int total = 0;
+        for (const Item& it : items) {
+            if (it.type == IT_DRAW) total += (int)it.draws;
+        }
+        if (k > 0) stopAfter = (int)(total * (from + (to - from) * k / steps));
+        if (k != lastK) {
+            lastK = k;
+            port_log("gl: sweep step %d/%d: %d of %d draws (frame %llu)", k, steps, k > 0 ? stopAfter : total, total,
+                     (unsigned long long)this->cur->number);
+        }
+    }
     // MSAA: the sky before the first EFB copy.  A copy ends the render pass
     // and its resolve leaves each pixel one sample's depth (rendering to a
     // texture multisampled keeps no samples across passes); a sky drawn at
@@ -2367,8 +2402,15 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
         bool toHudTarget = inHudSection && hudMode == HudMode::Target;
         if (it.type == IT_COPY) {
-            static const bool noCopies = debugEnv("PETARI_NOCOPY") != nullptr;  // perf experiments
-            if (noCopies && !((it.copy[9] >> 14) & 1)) continue;
+            // Perf experiments: PETARI_NOCOPY=1 skips the frame's EFB copies
+            // (not the display copy); =f<n> only those of copy format n
+            // (4 RGB565, 7 A8, ...).
+            static const char* noCopies = debugEnv("PETARI_NOCOPY");
+            if (noCopies && !((it.copy[9] >> 14) & 1)) {
+                u32 ctrl = it.copy[9];
+                int fmt = (int)(((ctrl >> 4) & 7) | (((ctrl >> 3) & 1) << 3));
+                if (noCopies[0] != 'f' || atoi(noCopies + 1) == fmt) continue;
+            }
             bindCur();
             doCopy(it, *cur, r, eye != nullptr);
             bound = nullptr;  // doCopy bound others

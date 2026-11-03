@@ -337,6 +337,10 @@ space_warp = 1
 # size to the display with an edge-aware filter and sharpening. 0 scales it
 # in the app (bilinear).
 super_resolution = 1
+# The game's depth of field blur and heat haze in the diorama (they stay on
+# the giant screen). Off by default: each copies the whole picture, which
+# costs the Quest about 4 ms a frame in the Comet Observatory.
+screen_effects = 0
 # AMD FidelityFX CAS (contrast adaptive sharpening) on the world, and its
 # strength from 0 (least) to 1 (most).
 sharpening = 0

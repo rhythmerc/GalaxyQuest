@@ -363,6 +363,20 @@ In the diorama:
   a scissored clear of a multiview framebuffer. Rendering into the corner
   of a larger image still costs: 13.8 ms with a 1.25x swapchain against
   13.0 with one of the render size (foveation high in both).
+- Where the Comet Observatory's GPU time goes (Quest 3, launch pad with
+  the orb ahead, scale 1.0, 13.9 ms a frame for both eyes, ~40k draws;
+  `PETARI_GLSWEEP` and `PETARI_NOCOPY`, 2026-11-03): the opaque scenery
+  (the first 80% of the draws) 8.1 ms; each EFB copy in the middle of the
+  eyes' pass about 0.7 ms (it stores both eyes' colour and depth and
+  loads them back): Mario's shadow takes two (the shadow volumes' alpha,
+  copied whole for a full-screen darkening, and his silhouette drawn into
+  a 160x160 strip at the EFB's right edge and copied as the shadow
+  texture; `CollisionShadow::drawAndCaptureTex`), the indirect objects
+  one (`CaptureScreenDirector`, the whole picture as RGB565 before they
+  draw). No copies at all: 11.6 ms; half-size copies save only 0.7 ms
+  (the pass breaks are the cost, not the copies). No bloom, depth of
+  field or heat haze in that view; the `screen_effects` setting leaves
+  the last two out of the diorama anyway.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with
@@ -620,6 +634,9 @@ controlled with environment variables:
 | `PETARI_MOVIE=n` | Play movie n (0 = PrologueA .. 6 = EndingB) two seconds into gameplay in a stage with a movie player (the castle garden or the observatory) |
 | `PETARI_NERVES=N`, `PETARI_THREADS=1` | Trace N state-machine transitions; dump emulated threads at exit |
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |
+| `PETARI_GLSWEEP="t0,period,steps[,from,to]"` | Perf bisection: from t0 s, every `period` s the frame stops after a growing share of its draws (from `from` to `to`, 0-1); each step logged, read with the runtime counters |
+| `PETARI_NOCOPY=1` / `=f<n>` | Skip the frame's EFB copies (all, or only copy format n: 4 RGB565, 7 A8) |
+| `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |
 | `PETARI_DIRECT=0` | Composite the diorama into the eye images instead of rendering it straight into them |
 | `PETARI_NO_FOVEATION=1` | Leave `XR_FB_foveation` off (the eye swapchains made without it) |
 | `PETARI_VRSHOT_FULL=1` | VR shots (`PETARI_VRSHOT_MS`) at full size instead of half |

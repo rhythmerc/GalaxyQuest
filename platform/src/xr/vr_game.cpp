@@ -11,9 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "../gx/gl_renderer.h"
 #include "../gx/gpu.h"
@@ -191,6 +193,30 @@ vec3 sourceColor() {
 }
 )";
 
+// Direct rendering's dim over the eye image (the composite's brightness,
+// vignette and wipe, kBlitFs, as a blend over the picture already there):
+// dst * alpha + rgb, in linear light (the sRGB image decodes and encodes).
+const char* kDimFs = R"(#version 320 es
+precision mediump float;
+uniform float uBrightness;
+uniform float uVignette;
+uniform vec4 uWipe;       // as kBlitFs
+uniform vec4 uWipeColor;
+in vec2 vUv;
+out vec4 oColor;
+%s
+void main() {
+    vec2 d = vUv * 2.0 - 1.0;
+    float v = 1.0 - uVignette * smoothstep(0.35, 1.05, length(d));
+    float a = uWipe.x;  // the wipe colour's share
+    if (uWipe.y >= 0.5) {
+        float r = (1.0 - uWipe.x) * 1.6;
+        a = smoothstep(r - 0.015, r, length((vUv - uWipe.zw) * vec2(uWipeColor.w, 1.0)));
+    }
+    oColor = vec4(uWipeColor.rgb * a * uBrightness, v * (1.0 - a) * uBrightness);
+}
+)";
+
 const char* kQuadVs = R"(#version 320 es
 uniform mat4 uMvp;
 out vec2 vUv;
@@ -357,6 +383,15 @@ BlitProgram sBlitLayered[3];  // the same from a layer of the multiview eyes
 bool sMultiview = false;
 bool sMultiviewDecided = false;  // on the first frame: the renderer may start after vr::init
 BlitProgram linkBlit(const char* source, bool layered);
+// Direct rendering (setEyeImage): the multiview pass into the eye image.
+bool sDirectOk = false;       // decided with multiview: sRGB write control and decode skipping, PETARI_DIRECT
+GLuint sDirectTex = 0;        // this frame's eye image
+int sDirectTexW = 0, sDirectTexH = 0;
+bool sDirectDone = false;     // prepareEyes drew into it
+std::vector<GLuint> sDirectRaw;  // eye images set to read their bytes as they are (no sRGB decode)
+int sDirectFrames = 0;        // since the last log
+GLuint sDimProgram = 0;
+GLint sDimBrightness, sDimVignette, sDimWipe, sDimWipeColor;
 
 void decideMultiview() {
     if (sMultiviewDecided) return;
@@ -368,6 +403,21 @@ void decideMultiview() {
         sBlitLayered[kBlitCasScaledProgram] = linkBlit(kBlitCasScaled, true);
     }
     port_log("vr: multiview %s", sMultiview ? "on" : "off");
+    // Direct rendering writes the game's sRGB-encoded colours into the
+    // sRGB eye image as they are (its blending is the console's, on the
+    // encoded values), and the EFB copies read them back the same way.
+    bool writeControl = false, decodeSkip = false;
+    GLint n = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+    for (GLint i = 0; i < n; i++) {
+        const char* e = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+        if (!e) continue;
+        writeControl = writeControl || !strcmp(e, "GL_EXT_sRGB_write_control");
+        decodeSkip = decodeSkip || !strcmp(e, "GL_EXT_texture_sRGB_decode");
+    }
+    const char* env = getenv("PETARI_DIRECT");
+    sDirectOk = sMultiview && writeControl && decodeSkip && !(env && !strcmp(env, "0"));
+    port_log("vr: direct rendering %s (sRGB write control %d, decode skip %d)", sDirectOk ? "on" : "off", writeControl, decodeSkip);
 }
 bool sStereoDone = false;  // prepareEyes drew this frame's eyes
 int sStereoFrames = 0, sStereoFallbacks = 0;  // since the last log
@@ -457,6 +507,7 @@ struct BalloonPanel {
 static_assert(vr::kBalloonLayerCount == gpu::kMaxBalloons, "a layer per balloon target");
 BalloonPanel sBalloons[gpu::kMaxBalloons];
 gpu::EfbTarget sEyes;  // both eyes as layers (multiview)
+gpu::EfbTarget sDirect;  // the eye image's layers (direct rendering; its color is the image's)
 bool sVrMode = false;
 vr::RigState sRig;
 vr::RigParams sRigParams;
@@ -680,11 +731,11 @@ BlitProgram linkBlit(const char* source, bool layered = false) {
     return b;
 }
 
-void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1, int samples = 0) {
+void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1, int samples = 0, bool foveate = false) {
     samples = gpu::renderer().msaaSamples(samples, layers);
     if (t.width != w || t.height != h || t.layers != layers || t.samples != samples) {
         if (t.fbo) gpu::renderer().destroyTarget(t);
-        t = gpu::renderer().createTarget(w, h, layers, samples);
+        t = gpu::renderer().createTarget(w, h, layers, samples, foveate);
     }
 }
 
@@ -702,7 +753,15 @@ int eyeSamples() { return sMsaaDebug >= 0 ? sMsaaDebug : sMsaaEnv >= 0 ? sMsaaEn
 bool sFoveationUnsupported = false;
 int sFoveationApplied = -1;
 void applyFoveation(gpu::EfbTarget& t, const vr::FrameInfo& frame, int firstEye, bool changed) {
-    if (sFoveationUnsupported || !t.color || (t.foveated && !changed) || (!t.foveated && sFoveation == 0)) return;
+    // (Eye targets are made with foveation on, gain 0 at level 0: their
+    // parameters are set when new or when the level changes.)
+    static gpu::EfbTarget* sDone[3] = {};
+    static GLuint sDoneTex[3] = {};
+    int slot = &t == &sEyes ? 2 : &t == &sEye[1] ? 1 : 0;
+    bool fresh = sDone[slot] != &t || sDoneTex[slot] != t.color;
+    if (sFoveationUnsupported || !t.color || (!fresh && !changed) || (!t.foveated && sFoveation == 0)) return;
+    sDone[slot] = &t;
+    sDoneTex[slot] = t.color;
     static const float kGain[4] = {0.0f, 2.0f, 3.0f, 4.0f};
     static const float kArea[4] = {0.0f, 0.5f, 1.0f, 1.0f};
     float fx[2], fy[2];
@@ -711,7 +770,19 @@ void applyFoveation(gpu::EfbTarget& t, const vr::FrameInfo& frame, int firstEye,
         fx[l] = fminf(0.5f, fmaxf(-0.5f, -p.m[8]));
         fy[l] = fminf(0.5f, fmaxf(-0.5f, -p.m[9]));
     }
-    if (!gpu::renderer().setFoveation(t, fx, fy, kGain[sFoveation], kArea[sFoveation])) {
+    float gain = kGain[sFoveation], area = kArea[sFoveation];
+    // Debug: PETARI_FOVEA="fx,fy,gain,area" for every layer (mapping the
+    // GPU's coordinates: where the detail goes).
+    if (const char* spec = gpu::debugEnv("PETARI_FOVEA")) {
+        float a, b, g, ar;
+        if (sscanf(spec, "%f,%f,%f,%f", &a, &b, &g, &ar) == 4) {
+            fx[0] = fx[1] = a;
+            fy[0] = fy[1] = b;
+            gain = g;
+            area = ar;
+        }
+    }
+    if (!gpu::renderer().setFoveation(t, fx, fy, gain, area)) {
         sFoveationUnsupported = true;
         port_log("vr: fixed foveation unavailable (GL_QCOM_texture_foveated)");
         return;
@@ -1902,6 +1973,11 @@ void init() {
     sLaserColor = glGetUniformLocation(sLaserProgram, "uColor");
     sLaserShape = glGetUniformLocation(sLaserProgram, "uShape");
     sLaserRing = glGetUniformLocation(sLaserProgram, "uRing");
+    sDimProgram = link(kBlitVs, kDimFs);
+    sDimBrightness = glGetUniformLocation(sDimProgram, "uBrightness");
+    sDimVignette = glGetUniformLocation(sDimProgram, "uVignette");
+    sDimWipe = glGetUniformLocation(sDimProgram, "uWipe");
+    sDimWipeColor = glGetUniformLocation(sDimProgram, "uWipeColor");
     sMotionProgram = link(kBlitVs, kMotionFs);
     sMotionDepth = glGetUniformLocation(sMotionProgram, "uDepth");
     sMotionMatrix = glGetUniformLocation(sMotionProgram, "uCurToPrev");
@@ -2119,10 +2195,10 @@ void beginFrame(const FrameInfo& frame) {
     // at swapchainScale()).
     for (int e = 0; e < 2; e++) {
         float f = sScale / swapchainScale();
-        ensureTarget(sEye[e], (int)lroundf(frame.eyes[e].width * f), (int)lroundf(frame.eyes[e].height * f), 1, eyeSamples());
+        ensureTarget(sEye[e], (int)lroundf(frame.eyes[e].width * f), (int)lroundf(frame.eyes[e].height * f), 1, eyeSamples(), true);
     }
     if (sMultiview && sEye[0].width == sEye[1].width && sEye[0].height == sEye[1].height) {
-        ensureTarget(sEyes, sEye[0].width, sEye[0].height, 2, eyeSamples());
+        ensureTarget(sEyes, sEye[0].width, sEye[0].height, 2, eyeSamples(), true);
     }
     {
         bool changed = sFoveation != sFoveationApplied;
@@ -2187,10 +2263,72 @@ gpu::EyeView makeEyeView(int eye, const FrameInfo& frame) {
     return ev;
 }
 
+void setEyeImage(GLuint arrayTexture, int texW, int texH) {
+    sDirectTex = arrayTexture;
+    sDirectTexW = texW;
+    sDirectTexH = texH;
+}
+
+bool eyesDirect() { return sDirectDone; }
+int foveationLevel() { return sFoveation; }
+
+// The multiview pass straight into the eye image, when it can: false to
+// go through sEyes and the composite.
+bool renderDirect(const FrameInfo& frame) {
+    gpu::Renderer& r = gpu::renderer();
+    // Not with sharpening (the composite does it), the room showing (the
+    // composite makes the picture opaque), or a picture larger than the
+    // image (supersampled: the composite scales it down).
+    if (!sDirectOk || !sDirectTex || sSharpen || sPassAmount > 0.0f || sEye[0].width > sDirectTexW || sEye[0].height > sDirectTexH ||
+        sEyes.samples != sEye[0].samples) {
+        return false;
+    }
+    int samples = sEye[0].samples;
+    if (sDirect.texW != sDirectTexW || sDirect.texH != sDirectTexH || sDirect.samples != r.msaaSamples(samples, 2)) {
+        if (sDirect.fbo) r.destroyTarget(sDirect);
+        sDirect = r.createExternalTarget(sDirectTexW, sDirectTexH, 2, samples);
+        port_log("vr: direct target %dx%d, %dx MSAA", sDirectTexW, sDirectTexH, sDirect.samples);
+    }
+    if (std::find(sDirectRaw.begin(), sDirectRaw.end(), sDirectTex) == sDirectRaw.end()) {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sDirectTex);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, 0x8A48 /* GL_TEXTURE_SRGB_DECODE_EXT */, 0x8A4A /* GL_SKIP_DECODE_EXT */);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        sDirectRaw.push_back(sDirectTex);
+    }
+    if (!r.attachColor(sDirect, sDirectTex)) {
+        return false;
+    }
+    sDirect.width = sEye[0].width;
+    sDirect.height = sEye[0].height;
+    gpu::EyeView ev[2] = {makeEyeView(0, frame), makeEyeView(1, frame)};
+    beginEyeTimer(true, 2);
+    glDisable(0x8DB9 /* GL_FRAMEBUFFER_SRGB_EXT */);
+    bool done = r.renderStereo(sDirect, ev, &sHud);
+    glEnable(0x8DB9);
+    endEyeTimer();
+    return done;
+}
+
 void prepareEyes(const FrameInfo& frame) {
     sStereoDone = false;
+    sDirectDone = false;
     gpu::Renderer& r = gpu::renderer();
     if (!sMultiview || !r.hasFrame() || !sVrMode || sEyes.width != sEye[0].width || sEyes.height != sEye[0].height) {
+        return;
+    }
+    if (renderDirect(frame)) {
+        sDirectDone = sStereoDone = true;
+        sDirectFrames++;
+        sHudFresh = true;
+        sHudDraws = r.hudDrawCount();
+        sHudOverWipe = r.drawsOverWipe() > 0 && sHudDraws > 0;
+        updateBalloon(frame, r);
+        sSnapTaken[0] = sSnapTaken[1] = sMotionOn && r.snapshotTaken();
+        sStereoFrames++;
+        if (sStereoFrames + sStereoFallbacks >= 600) {
+            port_log("vr: multiview %d of %d frames (%d direct; the rest eye by eye)", sStereoFrames, sStereoFrames + sStereoFallbacks, sDirectFrames);
+            sStereoFrames = sStereoFallbacks = sDirectFrames = 0;
+        }
         return;
     }
     if (sEyes.samples != sEye[0].samples) {
@@ -2217,15 +2355,15 @@ void prepareEyes(const FrameInfo& frame) {
         sStereoFallbacks++;  // its programs are still compiling (or EFB copies in its HUD)
     }
     if (sStereoFrames + sStereoFallbacks >= 600) {
-        port_log("vr: multiview %d of %d frames (the rest eye by eye)", sStereoFrames, sStereoFrames + sStereoFallbacks);
-        sStereoFrames = sStereoFallbacks = 0;
+        port_log("vr: multiview %d of %d frames (%d direct; the rest eye by eye)", sStereoFrames, sStereoFrames + sStereoFallbacks, sDirectFrames);
+        sStereoFrames = sStereoFallbacks = sDirectFrames = 0;
     }
 }
 
 void setMultiview(bool on) {
     decideMultiview();
     sMultiview = on && gpu::renderer().multiviewSupported() && sBlitLayered[kBlitPlainProgram].program;
-    sStereoDone = false;
+    sStereoDone = sDirectDone = false;
 }
 
 bool eyesMultiview() { return sStereoDone; }
@@ -2268,7 +2406,10 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         // scaling to the display; bilinear here first only blurred it.  Not
         // while the settings panel is up: it and the pause menu are drawn
         // into the same image, and their text lost a third of its pixels.
-        if (sSuperRes && (sUiLayers || !settingsShown()) && sEye[eye].width <= width && sEye[eye].height <= height) {
+        bool direct = sDirectDone && stereo;
+        if (direct) {
+            used = {sDirect.width, sDirect.height};  // drawn there already
+        } else if (sSuperRes && (sUiLayers || !settingsShown()) && sEye[eye].width <= width && sEye[eye].height <= height) {
             used = {sEye[eye].width, sEye[eye].height};
         }
         xm::Mat4 eyeFromView = ei.view * sStageFromView;
@@ -2288,10 +2429,10 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
 
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         // The composite covers the whole image: no need to load its old
-        // contents into the tiles.  The depth (for the controllers) starts
-        // cleared.
-        const GLenum attachments[2] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, attachments);
+        // contents into the tiles (direct: the picture is the contents).
+        // The depth (for the controllers) starts cleared.
+        const GLenum attachments[2] = {GL_DEPTH_ATTACHMENT, GL_COLOR_ATTACHMENT0};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, direct ? 1 : 2, attachments);
         clearEyeDepth();
         glViewport(0, 0, used.width, used.height);
         glDisable(GL_SCISSOR_TEST);
@@ -2299,22 +2440,6 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         glDisable(GL_CULL_FACE);
         glDisable(GL_BLEND);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        // FidelityFX CAS sharpens the diorama as it goes in (and scales it
-        // when the sizes differ).
-        bool sameSize = used.width == src.width && used.height == src.height;
-        const BlitProgram& blit = (stereo ? sBlitLayered : sBlit)[!sSharpen ? kBlitPlainProgram : sameSize ? kBlitCas1Program : kBlitCasScaledProgram];
-        glUseProgram(blit.program);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(stereo ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, src.color);
-        glBindSampler(0, 0);
-        glUniform1i(blit.tex, 0);
-        if (stereo) glUniform1i(blit.layer, eye);
-        glUniform1f(blit.brightness, (1.0f - sFade) * (1.0f - sSkipDim));
-        glUniform1f(blit.vignette, sVignette);
-        if (sSharpen) {
-            glUniform1f(blit.casPeak, -1.0f / (8.0f + (5.0f - 8.0f) * sSharpness));
-            glUniform2f(blit.casScale, (float)src.width / used.width, (float)src.height / used.height);
-        }
         // The game's screen wipe, across the whole view.
         int wipeKind;
         float wipeClosed;
@@ -2338,10 +2463,46 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             }
         }
         auto lin = [](unsigned int c) { float f = c / 255.0f; return f * f; };  // near enough for black / white
-        glUniform4f(blit.wipe, wipeClosed, wipeKind == 0 ? 0.0f : 1.0f, cx, cy);
-        glUniform4f(blit.wipeColor, lin((wipeRgb >> 16) & 255), lin((wipeRgb >> 8) & 255), lin(wipeRgb & 255), (float)used.width / (float)used.height);
-        glBindVertexArray(sVao);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        float brightness = (1.0f - sFade) * (1.0f - sSkipDim);
+        float wipeU[4] = {wipeClosed, wipeKind == 0 ? 0.0f : 1.0f, cx, cy};
+        float wipeColorU[4] = {lin((wipeRgb >> 16) & 255), lin((wipeRgb >> 8) & 255), lin(wipeRgb & 255), (float)used.width / (float)used.height};
+        if (direct) {
+            // The picture is in place: only its dimming goes over it.
+            if (brightness < 1.0f || sVignette > 0.0f || wipeClosed > 0.0f) {
+                glUseProgram(sDimProgram);
+                glUniform1f(sDimBrightness, brightness);
+                glUniform1f(sDimVignette, sVignette);
+                glUniform4fv(sDimWipe, 1, wipeU);
+                glUniform4fv(sDimWipeColor, 1, wipeColorU);
+                glEnable(GL_BLEND);
+                glBlendEquation(GL_FUNC_ADD);
+                glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
+                glBindVertexArray(sVao);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glDisable(GL_BLEND);
+            }
+        } else {
+            // FidelityFX CAS sharpens the diorama as it goes in (and scales it
+            // when the sizes differ).
+            bool sameSize = used.width == src.width && used.height == src.height;
+            const BlitProgram& blit = (stereo ? sBlitLayered : sBlit)[!sSharpen ? kBlitPlainProgram : sameSize ? kBlitCas1Program : kBlitCasScaledProgram];
+            glUseProgram(blit.program);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(stereo ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, src.color);
+            glBindSampler(0, 0);
+            glUniform1i(blit.tex, 0);
+            if (stereo) glUniform1i(blit.layer, eye);
+            glUniform1f(blit.vignette, sVignette);
+            if (sSharpen) {
+                glUniform1f(blit.casPeak, -1.0f / (8.0f + (5.0f - 8.0f) * sSharpness));
+                glUniform2f(blit.casScale, (float)src.width / used.width, (float)src.height / used.height);
+            }
+            glUniform1f(blit.brightness, brightness);
+            glUniform4fv(blit.wipe, 1, wipeU);
+            glUniform4fv(blit.wipeColor, 1, wipeColorU);
+            glBindVertexArray(sVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
         if (!sUiLayers) {
             drawPanel(sHud, viewProj * panelModel(kHudCenter, kHudWidth, (float)sHud.width / sHud.height), false);
         }

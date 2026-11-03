@@ -137,17 +137,19 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         float swapScale = getenv("PETARI_XRSIM_SWAPSCALE") ? (float)atof(getenv("PETARI_XRSIM_SWAPSCALE")) : vr::swapchainScale();
         kW = (int)lroundf(kRecW * swapScale);
         kH = (int)lroundf(kRecH * swapScale);
-        glGenTextures(2, sTex);
+        // Like the swapchain: both eyes as the layers of one sRGB image.
+        glGenTextures(1, &sTex[0]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sTex[0]);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_SRGB8_ALPHA8, kW, kH, 2);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glGenFramebuffers(2, sFbo);
         GLuint depth[2];
         glGenRenderbuffers(2, depth);
         for (int e = 0; e < 2; e++) {
-            glBindTexture(GL_TEXTURE_2D, sTex[e]);
-            glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, kW, kH);  // like the swapchain
             glBindRenderbuffer(GL_RENDERBUFFER, depth[e]);  // like xr_app's, for the controllers
             glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, kW, kH);
             glBindFramebuffer(GL_FRAMEBUFFER, sFbo[e]);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sTex[e], 0);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, sTex[0], 0, e);
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[e]);
         }
         sLayers = getenv("PETARI_XRSIM_LAYERS") != nullptr;
@@ -254,6 +256,7 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             vr::setAimLength(onPanel);
         }
         vr::beginFrame(fi);
+        vr::setEyeImage(sTex[0], kW, kH);
         vr::prepareEyes(fi);
         for (int e = 0; e < 2; e++) {
             sUsed = vr::renderEye(e, fi, sFbo[e], kW, kH);

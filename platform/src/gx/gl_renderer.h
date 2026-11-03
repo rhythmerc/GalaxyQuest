@@ -31,6 +31,13 @@ struct EfbTarget {
     int samples = 0;  // 0: single-sampled
     GLuint msColor = 0, msDepth = 0;  // the explicit multisampled renderbuffers (0: none)
     bool foveated = false;  // GL_QCOM_texture_foveated enabled on the color texture (once a texture)
+    // An external target (createExternalTarget): its color is a texture of
+    // someone else's (attachColor), of texW x texH, and the target is its
+    // lower left width x height; its depth is its own, of texW x texH.
+    bool external = false;
+    int texW = 0, texH = 0;
+    int texWidth() const { return texW ? texW : width; }
+    int texHeight() const { return texH ? texH : height; }
     // A framebuffer reading the (resolved) textures of layer n.
     GLuint readFbo(int n = 0) const { return layerFbo[n] ? layerFbo[n] : fbo; }
 };
@@ -115,12 +122,23 @@ public:
     bool init();
     // layers = 2: a multiview target (see multiviewSupported()).  samples:
     // MSAA (2 or 4; 0 for none), as far as msaaSamples() allows.
-    EfbTarget createTarget(int width, int height, int layers = 1, int samples = 0);
+    // `foveate`: the color texture gets GL_QCOM_texture_foveated's feature
+    // bits as its storage is made, before it is attached anywhere (set
+    // later the driver took them but ignored the parameters); setFoveation
+    // then sets where and how strongly.
+    EfbTarget createTarget(int width, int height, int layers = 1, int samples = 0, bool foveate = false);
     // The samples a target of `layers` gets when `wanted` are asked for: 0
     // (no MSAA) where the GPU can't, else at most its maximum.
     int msaaSamples(int wanted, int layers) const;
     // Depth-stencil only (no color), sampled with nearest filtering.
     EfbTarget createDepthTarget(int width, int height);
+    // A target rendering into textures of someone else's (the OpenXR eye
+    // images): depth and framebuffers of texW x texH; attachColor then sets
+    // the color texture (GL_TEXTURE_2D_ARRAY with `layers` = 2, else
+    // GL_TEXTURE_2D) and setting width/height the part of it rendered (its
+    // lower left).  destroyTarget leaves the color texture alone.
+    EfbTarget createExternalTarget(int texW, int texH, int layers, int samples);
+    bool attachColor(EfbTarget& t, GLuint texture);
     void destroyTarget(EfbTarget& t);
     // Fixed foveated rendering for a target (GL_QCOM_texture_foveated):
     // resolution falls off away from the focal point (normalized device

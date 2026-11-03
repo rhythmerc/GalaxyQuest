@@ -1,5 +1,6 @@
 #include "Game/Screen/ImageEffectDirector.hpp"
 #include "Game/AreaObj/BloomArea.hpp"
+#include <stdlib.h>
 #include "Game/AreaObj/DepthOfFieldArea.hpp"
 #include "Game/AreaObj/ScreenBlurArea.hpp"
 #include "Game/AreaObj/SimpleBloomArea.hpp"
@@ -32,6 +33,14 @@ void ImageEffectDirector::movement() {
     } else {
         updateManual();
     }
+#ifdef TARGET_PC
+    // Debug (perf measurements): PETARI_NO_BLOOM=1 keeps bloom off.
+    static const bool sNoBloom = getenv("PETARI_NO_BLOOM") != nullptr;
+    if (sNoBloom && (mState == mStateBloomNormal || mState == mStateBloomSimple)) {
+        mState->forceOff();
+        setState(mStateNull);
+    }
+#endif
 
     bool isDOF = _F && mState == mStateDepthOfField;
 

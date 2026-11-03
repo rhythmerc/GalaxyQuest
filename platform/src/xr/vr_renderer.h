@@ -253,6 +253,18 @@ struct Extent {
 // diorama's two eyes in one multiview pass where it can, so renderEye only
 // composites them.  Otherwise renderEye replays the frame for each eye.
 void prepareEyes(const FrameInfo& frame);
+// Direct rendering: before prepareEyes, the frame's eye image (both eyes as
+// the layers of a GL_TEXTURE_2D_ARRAY of texW x texH, sRGB; 0 for none).
+// Where it can, prepareEyes draws the diorama's multiview pass straight into
+// the lower left of its layers (at the render scale, so no composite: the
+// compositor stretches the part rendered), and renderEye only draws the fade
+// and the controllers over it.  PETARI_DIRECT=0 turns it off.
+void setEyeImage(GLuint arrayTexture, int texW, int texH);
+// Whether prepareEyes drew the current eyes straight into the eye image.
+bool eyesDirect();
+// The foveation setting (0 off, 1 low, 2 medium, 3 high), for the eye
+// swapchains' foveation profile (XR_FB_foveation).
+int foveationLevel();
 // Debug (the headless simulator's A/B check): multiview on or off, and
 // whether prepareEyes drew the current eyes.
 void setMultiview(bool on);

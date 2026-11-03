@@ -339,11 +339,43 @@ In the diorama:
   stopped moving a heavy moment's readings held it down for good. Each
   step up is logged (`vr: render scale up`, with the time now and
   predicted).
+- Direct rendering (`vr::setEyeImage`, `PETARI_DIRECT=0` turns it off):
+  the eye swapchains have both eyes as the two layers of each image, and
+  the diorama's multiview pass renders straight into the lower left of
+  them at the render scale (`Renderer::createExternalTarget` /
+  `attachColor`: depth of its own, the image as color; EFB copies
+  normalize by the texture's size). The game's colours are sRGB-encoded
+  values blended as on the console, so the pass runs with
+  `GL_FRAMEBUFFER_SRGB_EXT` off and the images sample with
+  `GL_SKIP_DECODE_EXT` (EFB copies read the bytes back as written);
+  without `GL_EXT_sRGB_write_control` and `GL_EXT_texture_sRGB_decode` it
+  stays off. renderEye then only draws the fade, vignette and wipe as a
+  blend over the picture (`kDimFs`: dst * alpha + rgb in linear light, the
+  same result as the composite's), then the controllers. The composite
+  still serves the eye-by-eye paths (paired refreshes without SpaceWarp, a
+  frame whose programs aren't ready), sharpening, the room showing through,
+  and scales above the swapchain's. The headless A/B (`PETARI_MV_AB=1`,
+  `PETARI_MSAA=0`) matches the composite to within 2 levels. Quest 3,
+  Observatory launch pad with the orb ahead, scale fixed at 1.0, 2026-11-03:
+  composite 14.6 ms a frame (both eyes), direct 13.9-14.1. External
+  targets clear their whole texture: clearing only the part rendered cost
+  1 ms more on the Quest (14.9), and Mesa's llvmpipe corrupted its heap on
+  a scissored clear of a multiview framebuffer. Rendering into the corner
+  of a larger image still costs: 13.8 ms with a 1.25x swapchain against
+  13.0 with one of the render size (foveation high in both).
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
-  high): `GL_QCOM_texture_foveated` on the diorama's eye targets (the
-  multiview array, a focal point per layer at the eye's projection axis).
-  Full resolution within 0.61 / 0.47 / 0.35 of the image's half-width of
-  that point, less towards the edges. An earlier headless test found no
+  high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
+  profile from `XR_FB_foveation_configuration`, applied with
+  `xrUpdateSwapchainFB` whenever the setting changes), so it covers the
+  direct pass. Orb view at 1.0: off 13.9-14.1 ms, high 13.0-13.3. That is
+  little because the orb, the costly part, sits in the middle of the view.
+  `GL_QCOM_texture_foveated` on our own eye targets (still set on them
+  for the eye-by-eye paths) showed no change in detail and about 0.5 ms;
+  setting the QCOM focal point on the swapchain images ourselves (on the
+  part rendered, falloff scaled to it) did worse than the runtime's
+  profile (13.4 vs 13.0 ms). `PETARI_NO_FOVEATION` leaves the extension
+  off; `PETARI_VRSHOT_FULL` saves VR shots at full size (the coarse bins
+  show at the edges). An earlier headless test found no
   gain, but it foveated a single-view target the game never renders the
   diorama into. A missed refresh counts only when the frame loop's own work
   was not late (it took under three quarters of the refresh) and the
@@ -354,8 +386,7 @@ In the diorama:
   garden, the GPU 90-97% busy at its top clock (640 MHz), so the scale
   stays there. Most of an eye's cost does not depend on its size (the
   game's draws and EFB copies: headless, an eye takes about 9 ms at
-  0.8x and 1.0x, 12 ms at 1.25x); fixed foveation
-  (`GL_QCOM_texture_foveated` on the eye targets) saves nothing measurable.
+  0.8x and 1.0x, 12 ms at 1.25x).
 - With Super Resolution (the `super_resolution` setting, on by default)
   the diorama goes to the compositor at its render size, as the lower left
   part of the swapchain image (`imageRect`), with
@@ -589,6 +620,11 @@ controlled with environment variables:
 | `PETARI_MOVIE=n` | Play movie n (0 = PrologueA .. 6 = EndingB) two seconds into gameplay in a stage with a movie player (the castle garden or the observatory) |
 | `PETARI_NERVES=N`, `PETARI_THREADS=1` | Trace N state-machine transitions; dump emulated threads at exit |
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |
+| `PETARI_DIRECT=0` | Composite the diorama into the eye images instead of rendering it straight into them |
+| `PETARI_NO_FOVEATION=1` | Leave `XR_FB_foveation` off (the eye swapchains made without it) |
+| `PETARI_VRSHOT_FULL=1` | VR shots (`PETARI_VRSHOT_MS`) at full size instead of half |
+| `PETARI_FOVEA="fx,fy,gain,area"` | `GL_QCOM_texture_foveated` parameters for every layer of the eye targets (eye-by-eye paths) |
+| `PETARI_NO_BLOOM=1` | Keep the game's bloom off (perf comparisons) |
 | `PETARI_XRSIM=1`, `PETARI_XRHEAD="yaw,pitch"` | Run the headset presentation (`vr_game.cpp`) with two simulated eyes and save both swapchain images side by side (`frame_NNN_xr.png`) |
 | `PETARI_XRSIM_MV=1` | With `PETARI_XRSIM`, render SpaceWarp's motion vectors and depth too and save the left eye's as `frame_NNN_xr_mv.png` (red/green: horizontal/vertical motion around grey, 1/40 of the view per frame saturates; blue: 0 world, 128 fixed in the room, 255 Mario), with their average per kind of pixel in the log |
 | `PETARI_VRLIGHT_OFF=1` | Light the characters from the game camera in VR as the console did (no headset-relative lights; for A/B captures) |

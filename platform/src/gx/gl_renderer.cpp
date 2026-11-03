@@ -1874,8 +1874,8 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         GLenum srcTarget = layered ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
         glUseProgram(layered ? copyProgramMv : copyProgram);
-        glUniform4f(layered ? copyRectLocMv : copyRectLoc, sx0 / (float)src.width, sy0 / (float)src.height, sx1 / (float)src.width,
-                    sy1 / (float)src.height);
+        float tw = (float)src.texWidth(), th = (float)src.texHeight();
+        glUniform4f(layered ? copyRectLocMv : copyRectLoc, sx0 / tw, sy0 / th, sx1 / tw, sy1 / th);
         glUniform1i(layered ? copyModeLocMv : copyModeLoc, mode);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(srcTarget, src.color);
@@ -1917,7 +1917,7 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
                 drop[n++] = GL_STENCIL_ATTACHMENT;
             }
             if (n) glInvalidateFramebuffer(GL_FRAMEBUFFER, n, drop);
-            glDisable(GL_SCISSOR_TEST);
+            glDisable(GL_SCISSOR_TEST);  // (an external target's whole texture, as clearTarget)
         } else {
             glEnable(GL_SCISSOR_TEST);
             glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
@@ -2017,6 +2017,10 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // cleared it on the console).
     auto clearTarget = [&](EfbTarget& t, bool transparent) {
         glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        // (An external target too is cleared whole, past the part rendered:
+        // on the Quest that measured 1 ms cheaper than clearing only the
+        // part, and Mesa's llvmpipe corrupted its heap on a scissored clear
+        // of a multiview framebuffer.)
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDepthMask(GL_TRUE);
@@ -2525,7 +2529,29 @@ int Renderer::msaaSamples(int wanted, int layers) const {
     return can ? (wanted < sImpl->maxSamples ? wanted : sImpl->maxSamples) : 0;
 }
 
-EfbTarget Renderer::createTarget(int width, int height, int layers, int samples) {
+namespace {
+bool foveationSupported() {
+    static int sSupported = -1;
+    if (sSupported < 0) {
+        sSupported = 0;
+        GLint n = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+        for (GLint i = 0; i < n; i++) {
+            const char* e = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+            if (e && !strcmp(e, "GL_QCOM_texture_foveated")) sSupported = 1;
+        }
+    }
+    return sSupported == 1;
+}
+// GL_TEXTURE_FOVEATED_FEATURE_BITS_QCOM: FOVEATION_ENABLE | FOVEATION_SCALED_BIN_METHOD.
+void enableFoveation(GLenum target, EfbTarget& t) {
+    glTexParameteri(target, 0x8BFB, 0x1 | 0x2);
+    t.foveated = glGetError() == GL_NO_ERROR;
+}
+}  // namespace
+
+EfbTarget Renderer::createTarget(int width, int height, int layers, int samples, bool foveate) {
+    foveate = foveate && foveationSupported();
     samples = msaaSamples(samples, layers);
     auto complete = [&](const char* what) {
         GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -2544,6 +2570,7 @@ EfbTarget Renderer::createTarget(int width, int height, int layers, int samples)
         glGenTextures(1, &t.color);
         glBindTexture(GL_TEXTURE_2D_ARRAY, t.color);
         glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, width, height, layers);
+        if (foveate) enableFoveation(GL_TEXTURE_2D_ARRAY, t);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glGenTextures(1, &t.depth);
@@ -2583,6 +2610,7 @@ EfbTarget Renderer::createTarget(int width, int height, int layers, int samples)
     glGenTextures(1, &t.color);
     glBindTexture(GL_TEXTURE_2D, t.color);
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+    if (foveate) enableFoveation(GL_TEXTURE_2D, t);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     // Depth with stencil: the stencil tags the player's pixels for SpaceWarp.
@@ -2670,6 +2698,79 @@ EfbTarget Renderer::createDepthTarget(int width, int height) {
     return t;
 }
 
+EfbTarget Renderer::createExternalTarget(int texW, int texH, int layers, int samples) {
+    EfbTarget t;
+    t.external = true;
+    t.width = t.texW = texW;
+    t.height = t.texH = texH;
+    t.layers = layers > 1 ? 2 : 1;
+    t.samples = msaaSamples(samples, t.layers);
+    if (!sImpl->framebufferTexture2DMultisample && t.layers == 1) t.samples = 0;  // (no renderbuffers of its own here)
+    GLenum target = t.layers > 1 ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+    glGenTextures(1, &t.depth);
+    glBindTexture(target, t.depth);
+    if (t.layers > 1) {
+        glTexStorage3D(target, 1, GL_DEPTH24_STENCIL8, texW, texH, t.layers);
+    } else {
+        glTexStorage2D(target, 1, GL_DEPTH24_STENCIL8, texW, texH);
+    }
+    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(target, 0);
+    glGenFramebuffers(1, &t.fbo);
+    for (int l = 0; l < t.layers; l++) glGenFramebuffers(1, &t.layerFbo[l]);
+    if (t.layers == 1 && !t.samples) {
+        glDeleteFramebuffers(1, &t.layerFbo[0]);  // reads go through fbo itself
+        t.layerFbo[0] = 0;
+    }
+    return t;
+}
+
+bool Renderer::attachColor(EfbTarget& t, GLuint texture) {
+    if (!t.external) return false;
+    if (t.color == texture) return true;
+    t.color = texture;
+    auto complete = [&](const char* what) {
+        GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (st != GL_FRAMEBUFFER_COMPLETE) {
+            port_log("gl: external %s target %dx%d incomplete (0x%x)", what, t.texW, t.texH, st);
+        }
+        return st == GL_FRAMEBUFFER_COMPLETE;
+    };
+    bool ok = true;
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    if (t.layers > 1) {
+        if (t.samples) {
+            sImpl->framebufferTextureMultisampleMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, t.samples, 0, 2);
+            sImpl->framebufferTextureMultisampleMultiview(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, t.samples, 0, 2);
+        } else {
+            sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, 0, 2);
+            sImpl->framebufferTextureMultiview(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, 0, 2);
+        }
+        ok = complete("multiview");
+        for (int l = 0; l < 2; l++) {
+            glBindFramebuffer(GL_FRAMEBUFFER, t.layerFbo[l]);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, l);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, l);
+        }
+    } else {
+        if (t.samples) {
+            sImpl->framebufferTexture2DMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0, t.samples);
+            sImpl->framebufferTexture2DMultisample(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0, t.samples);
+            glBindFramebuffer(GL_FRAMEBUFFER, t.layerFbo[0]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        } else {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0);
+        }
+        ok = complete("EFB");
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return ok;
+}
+
 bool Renderer::setFoveation(EfbTarget& t, float focalX, float focalY, float gain, float foveaArea) {
     float fx[2] = {focalX, focalX}, fy[2] = {focalY, focalY};
     return setFoveation(t, fx, fy, gain, foveaArea);
@@ -2709,7 +2810,7 @@ void Renderer::destroyTarget(EfbTarget& t) {
     glDeleteRenderbuffers(1, &t.msColor);
     glDeleteRenderbuffers(1, &t.msDepth);
     glDeleteFramebuffers(1, &t.fbo);
-    glDeleteTextures(1, &t.color);
+    if (!t.external) glDeleteTextures(1, &t.color);
     glDeleteTextures(1, &t.depth);
     t = EfbTarget();
 }

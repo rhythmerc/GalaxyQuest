@@ -65,6 +65,29 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (xm::length(up) < 0.5f) {
         up = xm::normalize(camUp);
     }
+    // The game camera showing something far from Mario (a demo's camera on
+    // a star appearing elsewhere, a door opening; PORT_GX_CAMERA_CENTRE_PLAYER
+    // off while he is there): the diorama goes to the point it watches behind
+    // a blink, facing as the camera does, and its up holds there (the
+    // camera's up at the blink: a camera rolling through its shot does not
+    // turn the world).  A cut of the camera (its watched point jumping) is
+    // another blink; back on Mario, a blink, facing as before.
+    bool centre = player && (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) != 0;
+    bool away = player && !centre;
+    xm::Vec3 watch = vec(cam.watch);
+    bool leaving = rig.valid && away && !rig.away;
+    bool returning = rig.valid && !away && rig.away;
+    bool shotCut = rig.valid && away && rig.away && xm::length(watch - rig.lastWatch) > params.shotCutDistance;
+    float shotJump = rig.valid ? xm::length(watch - rig.lastWatch) : 0.0f;
+    rig.lastWatch = watch;
+    if (away) {
+        if (rig.away && !shotCut) {
+            up = rig.up;
+        } else {
+            xm::Vec3 u = vec(cam.watchUp);
+            up = xm::length(u) > 0.5f ? xm::normalize(u) : xm::normalize(camUp);
+        }
+    }
     // The game camera's facing along the ground: the yaw the diorama takes on
     // a cut.  The more the camera looks down, the more its up vector (the top
     // of the picture) says it: seen from straight above, as over the Dino
@@ -84,8 +107,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // jumpDeadZone above it (the game camera's own jump damping did that).
     // The watched point stays the pivot where the game shows something
     // else (PORT_GX_CAMERA_CENTRE_PLAYER off: event cameras aimed far away).
-    xm::Vec3 target = vec(cam.watch);
-    bool centre = player && (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) != 0;
+    xm::Vec3 target = watch;
     // A launch star's flight, and the landing after it (until Mario is down
     // and the world level again).
     bool flight = (cam.flags & PORT_GX_CAMERA_FLIGHT) != 0;
@@ -110,7 +132,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // Moved elsewhere at once (a pipe's exit): there behind a blink, the
     // world keeping its facing.
     bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
-    bool cut = !rig.valid || teleport || moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
+    bool cut = !rig.valid || teleport || leaving || returning || shotCut || moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
     if (gravityStep < 0.3f && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {  // walking: not gravity switches, not flights
@@ -176,8 +198,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     rig.snapped = cut || flip || snapTurn;
     if (cut) {
-        rig.snapCause = !rig.valid ? "first" : teleport ? "teleport" : "moved";
-        rig.snapAmount = moved;
+        rig.snapCause = !rig.valid ? "first" : teleport ? "teleport" : leaving ? "away" : returning ? "back" : shotCut ? "shot" : "moved";
+        rig.snapAmount = shotCut ? shotJump : moved;
     } else if (flip) {
         float jump = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up))));
         float lag = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up))));
@@ -200,7 +222,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.lift = 0.0f;
         }
         rig.pivot = target;
-        if (teleport) {
+        if (leaving) {
+            rig.homeForward = rig.forward;
+            rig.homeUp = rig.up;
+        }
+        if (returning) {
+            // The facing from before, carried over to Mario's up now.
+            xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.homeUp, up), rig.homeForward), up);
+            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+        } else if (teleport) {
             // The facing carried over to the new up, as for a gravity flip.
             xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
             rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
@@ -208,7 +238,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.forward = fwd;  // a new area: the game camera's yaw
         }
         rig.up = up;
-        rig.curvature = 0.0f;  // measured afresh there
+        if (!returning) {
+            rig.curvature = 0.0f;  // measured afresh there
+        }
         rig.curveSampled = false;
         rig.valid = true;
     }
@@ -222,6 +254,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.forward = xm::normalize(flatten(turn(rig.forward, rig.up, rig.pendingTurn), rig.up));
     }
     rig.pendingTurn = 0.0f;
+    rig.away = away;
     if (!rig.snapped) {
         xm::Vec3 prevUp = rig.up, prevFwd = rig.forward;
         // Follow Mario once he is more than followDeadZone away along the

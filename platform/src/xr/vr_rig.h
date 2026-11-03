@@ -58,6 +58,10 @@ struct RigParams {
     float flightFollow = 0.06f;              // seconds
     float landingTurnRate = 1.57f;           // radians per second (90 deg)
     float landingMaxLag = 2.6f;              // radians (150 deg)
+    // Away on a far point the game camera shows (PORT_GX_CAMERA_CENTRE_PLAYER
+    // off): its watched point jumping this far in one update is a cut of the
+    // camera, shown behind a blink.
+    float shotCutDistance = 400.0f;          // game units
 };
 
 struct RigState {
@@ -66,7 +70,8 @@ struct RigState {
     // Why it jumped (the event log): "first", "moved" (the target jumped
     // snapAmount game units), "gravity" (Mario's up jumped snapAmount
     // radians), "lag" (the up trailed his by snapAmount radians), "turn" (a
-    // snap turn).
+    // snap turn), "away" / "back" (to a far point the camera shows and back
+    // to Mario, snapAmount game units), "shot" (that point jumped).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
@@ -104,6 +109,11 @@ struct RigState {
     // is shrunk for it (0..1).
     bool inFlight = false, landing = false;
     float flightAmount = 0.0f;
+    // On a far point the game camera shows instead of Mario, the facing and
+    // up to come back to, and the point the camera watched last update.
+    bool away = false;
+    xm::Vec3 homeForward{0, 0, -1}, homeUp{0, 1, 0};
+    xm::Vec3 lastWatch{0, 0, 0};
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

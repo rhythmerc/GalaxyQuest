@@ -1737,7 +1737,8 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
         sHorizon.resets++;
         if (wasValid) {
             const gpu::CameraInfo& cam = gpu::renderer().camera();
-            if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport")) {
+            if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport") || !strcmp(sRig.snapCause, "away") ||
+                !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot")) {
                 port_log("vr event: diorama reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
                          (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
             } else {

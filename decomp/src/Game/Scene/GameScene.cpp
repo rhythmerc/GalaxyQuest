@@ -818,16 +818,20 @@ void GameScene::draw3D() const {
         // on the flat screen, as before).
         static const bool sFlatMenu = getenv("PETARI_FLAT_MENU") != nullptr;
         bool flatMenu = sFlatMenu && MR::isStageFileSelect();
-        // Conversations are demos too (TalkDirector's "\x89\xef\x98\x62",
-        // "talk"): Mario is held while the talk camera frames the speakers,
-        // near him.  The diorama stays up through them, the balloons on the
-        // HUD (PETARI_FLAT_TALK=1: on the flat screen, as before).  Every
-        // other demo is still shown flat.
+        // Demos (cutscenes, and conversations: TalkDirector's
+        // "\x89\xef\x98\x62", "talk") stay in the diorama.  While the demo's
+        // camera watches a point near Mario the diorama stays on him and does
+        // not move; once it watches something far away (a star appearing
+        // elsewhere, a boss across the arena) the diorama goes there behind
+        // a blink, and back to Mario behind another (sShowingElsewhere
+        // below, the rig's "away").  PETARI_FLAT_DEMO=1: demos other than
+        // talks on the flat screen, as before; PETARI_FLAT_TALK=1: talks too.
         static const bool sFlatTalk = getenv("PETARI_FLAT_TALK") != nullptr;
+        static const bool sFlatDemo = getenv("PETARI_FLAT_DEMO") != nullptr;
         const DemoDirector* demoDirector = DemoFunction::getDemoDirector();
         const char* demoName = demoDirector != nullptr ? demoDirector->getCurrentDemoName() : nullptr;
-        bool talkDemo = !sFlatTalk && demoName != nullptr && strcmp(demoName, "\x89\xef\x98\x62") == 0;
-        bool flatDemo = MR::isDemoActive() && !talkDemo;
+        bool talkDemo = demoName != nullptr && strcmp(demoName, "\x89\xef\x98\x62") == 0;
+        bool flatDemo = MR::isDemoActive() && (talkDemo ? sFlatTalk : sFlatDemo);
         if (!flatMenu && !flatDemo && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
@@ -885,16 +889,21 @@ void GameScene::draw3D() const {
             }
             // The diorama centres Mario, except while the game camera shows
             // something else: the galaxy's opening shots, and event cameras
-            // watching a point far from him (a door opening elsewhere).  An
-            // event camera near him, like the one on the Dino Piranha after
-            // each hit, still centres him: the diorama shows that anyway.
+            // (a demo's) watching a point far from him (a door opening
+            // elsewhere): the diorama goes there behind a blink.  An event
+            // camera near him, like the one on the Dino Piranha after each
+            // hit, still centres him: the diorama shows that anyway.
             static bool sShowingElsewhere = false;
             CameraDirector* director = MR::getCameraDirector();
             bool eventCamera = director->getCurrentCameraMan() == director->mCameraManEvent;
             f32 watchDistance = pose->mWatchPos.distance(*player);
             // (A launch star's flight camera watches the far end of the
-            // flight: the diorama stays on Mario through it.)
-            sShowingElsewhere = eventCamera && !carried && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
+            // flight: the diorama stays on Mario through it, the rig's own
+            // flight follow, and until he is back on the ground after it,
+            // while that camera may still be on.)
+            static bool sAfterCarried = false;
+            sAfterCarried = carried || (sAfterCarried && !MR::isOnGroundPlayer());
+            sShowingElsewhere = eventCamera && !sAfterCarried && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }

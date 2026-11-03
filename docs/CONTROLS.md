@@ -68,6 +68,8 @@ laser never counts as a shake.
   away until he is in view again.
 - Choosing a galaxy in the observatory domes, and the first-person view,
   happen on the virtual screen.
+- Cutscenes play in the diorama. When one shows something far from Mario,
+  the view blinks over to it, and blinks back to Mario when it's done.
 
 ## Skipping cutscenes and dialogues
 

@@ -22,7 +22,19 @@ Technical notes for people working on the port. For playing, see the
   Ordinary jumps don't move the world; it follows once Mario is 0.7 m above
   where he left the ground.
 - A galaxy's opening shots and Mario's flight into it play on the virtual
-  screen, like cutscenes (in the diorama they flew the world around you).
+  screen (in the diorama they flew the world around you).
+- Cutscenes (DemoDirector demos) and conversations stay in the diorama.
+  While the demo's camera watches a point near Mario the diorama stays on
+  him and does not move. When it watches something over 2500 units away
+  (a launch star appearing elsewhere, a boss across the arena) the diorama
+  goes there behind a blink, facing as the camera does, its up held still;
+  a cut of the camera (its watched point jumping over 400 units in one
+  update) is another blink, and back on Mario it blinks back to the facing
+  from before. The rig logs these as `away`, `shot` and `back`.
+  `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
+  (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
+  camera never sends the diorama away: it stays on Mario through the
+  flight and until he is back on the ground.
 - The giant screen (a switch on the VR settings panel, `giant_screen`)
   plays the whole game on a 16:9 virtual screen from the game's own camera
   instead of the diorama (the default at first start): 5.33 m wide,
@@ -93,8 +105,9 @@ Technical notes for people working on the port. For playing, see the
   screen came up beside or behind the player.
 - The HUD (coins, star bits, life meter, menus) sits on a transparent panel
   1 m in front of you.
-- Menus, the title and file select, and cutscenes appear on a large virtual
-  screen. Changes between the two presentations fade through black.
+- The observatory domes' galaxy choice, the first-person view and a
+  galaxy's opening shots appear on a large virtual screen. Changes between
+  the two presentations fade through black.
 - The right Touch Plus controller is the Wii Remote pointer. In gameplay you
   aim it into the diorama to collect star bits, and the star bits you shoot
   leave from it. On menus it points at the HUD panel or the virtual screen.
@@ -178,7 +191,9 @@ In the diorama:
   and the eye was inside the planet in 35% of a headless fight
   (`PETARI_CAMLOG`). The game says when to follow the watched point
   instead (`PORT_GX_CAMERA_CENTRE_PLAYER` off): a galaxy's opening shots,
-  and event cameras watching a point over 2500 units from Mario. The game
+  and event cameras watching a point over 2500 units from Mario (the
+  diorama goes there and back behind blinks; not while a launch star
+  carries Mario or until he lands after it). The game
   camera's own jump damping is replaced by the rig's: the pivot stays at
   the height Mario left the ground from (`PORT_GX_CAMERA_GROUNDED`) until
   he is 350 units above it. The world's up is smoothed less while it turns

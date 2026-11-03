@@ -114,7 +114,7 @@ void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_CENTRE_PLAYER 32  // the diorama centres the player (else the point the camera watches)
 // Why the frame is shown on the flat screen instead of the diorama (any
 // number of them; none while PORT_GX_CAMERA_DIORAMA is set).
-#define PORT_GX_CAMERA_FLAT_DEMO 64           // a demo runs (cutscenes, and many talks)
+#define PORT_GX_CAMERA_FLAT_DEMO 64           // a demo runs (only with PETARI_FLAT_DEMO / PETARI_FLAT_TALK)
 #define PORT_GX_CAMERA_FLAT_TRANSIT 128       // a launch star, sling star or pipe carries Mario
 #define PORT_GX_CAMERA_FLAT_ARRIVING 256      // a galaxy's opening shots or Mario's flight in
 #define PORT_GX_CAMERA_FLAT_FIRST_PERSON 512  // the first-person view

@@ -322,16 +322,20 @@ In the diorama:
   rendered matter on this tiled GPU: rendering part of a larger target
   still loads and stores the whole of it in every render pass. The scale
   steps down when the frame loop misses refreshes in the diorama, or when
-  GPU timer queries on the eyes come close to the refresh. Going up uses a
-  cost model (after melee-pc's): each 0.05 step's measured eye time,
-  trusted less over 12 s, and a fit ms = rest + k * scale^2 across the
-  steps for the rest. After 1.5 s at a step with a couple of readings and
-  no misses, the scale goes up as far as the model says fits the target
-  (up to three steps at once; the slowest reading scaled to the new size
-  must fit too), not for 20 s past a scale that missed refreshes. The old
-  rule waited for 24 readings, and the runtime's counters come once a
-  second, so a scale dropped to 0.5 took minutes to come back. Each step up
-  is logged (`vr: render scale up`).
+  GPU timer queries on the eyes come close to the refresh. Going up is
+  predicted from what the current scale costs now (the average of its
+  readings), scaled by pixels: the part of an eye's time that does not
+  scale comes from a cost model's fit (after melee-pc's: each 0.05 step's
+  measured time, trusted less over 12 s, ms = rest + k * scale^2 across
+  steps), held between a fifth and seven tenths of it. A step measured in
+  the last 4 s counts with its own time too, and the slowest reading here
+  scaled to the new size must fit under the limit. With the runtime's
+  counters (once a second) it goes up after one fresh reading and 1.2 s,
+  as far as fits, up to six steps at once; not for 4 s past a scale that
+  missed refreshes. The first rule waited for 24 readings (minutes from
+  0.5); the next held 20 s after misses and trusted stale readings from
+  the heavy moment (10-20 s from 0.5 in the user's session). Each step up
+  is logged (`vr: render scale up`, with the time now and predicted).
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `GL_QCOM_texture_foveated` on the diorama's eye targets (the
   multiview array, a focal point per layer at the eye's projection axis).
@@ -401,9 +405,8 @@ In the diorama:
   them instead of GL timer queries, which miss the tiler's resolves (the
   user's session: timer 3.3-3.9 ms an eye at scale 0.8-0.95 while refreshes
   were missed). An eye's budget is the refresh minus the compositor's GPU
-  time; the scale goes down past 92% of it and up to what the cost model
-  says stays under 82%, not within a second of the GPU being over 95%
-  busy. The counters are logged every 10 s
+  time; the scale goes down past 92% of it and up to what is predicted to
+  stay under 82%. The counters are logged every 10 s
   (`vr: runtime counters`). `min_resolution` (0.8) is the floor; headless
   (`PETARI_FIXED_SCALE`, Good Egg start), a frame costs 17.4 ms of GPU at
   0.8, 23.2 at 1.0, 27.0 at 1.1 and 32.5 at 1.25.

@@ -1362,6 +1362,7 @@ bool sTimersOk = false;
 // Results at the current scale since it was last changed (or last judged
 // too slow): how many, and how many went over the limit.
 int sTimedEyes = 0, sSlowEyes = 0;
+float sSumMs = 0.0f;  // their sum (the average: what this scale costs now)
 float sWorstMs = 0.0f, sSecondMs = 0.0f;  // the two slowest
 double sChangedAt = 0.0, sLastBusyAt = 0.0, sNow = 0.0;
 // Frames that missed refreshes in the diorama (noteMissedRefreshes), counted
@@ -1395,6 +1396,7 @@ void setScale(float s) {
     sTimedEyes = 0;
     sSlowEyes = 0;
     sWorstMs = sSecondMs = 0.0f;
+    sSumMs = 0.0f;
     sMissed = 0;
     sChangedAt = sNow;
     float& scale = activeScale();
@@ -1509,6 +1511,7 @@ void takeEyeTime(float ms, const EyeTimer& t) {
         return;
     }
     sTimedEyes++;
+    sSumMs += ms;
     recordCost(t.scale, ms, false);
     if (ms > sWorstMs) {
         sSecondMs = sWorstMs;
@@ -1585,6 +1588,7 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
         sScaled = scaled;
         sTimedEyes = sSlowEyes = sMissed = 0;
         sWorstMs = sSecondMs = 0.0f;
+        sSumMs = 0.0f;
         sChangedAt = sNow;
         sCeiling = 9.0f;
     }
@@ -1614,35 +1618,48 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
             // The loop fell behind at this scale: down two steps, and leave
             // this scale alone for a while.
             sCeiling = scale - kScaleStep;
-            sCeilingUntil = sNow + 20.0;
+            sCeilingUntil = sNow + 4.0;
             setScale(scale - 2.0f * kScaleStep);
         } else if (sSlowEyes >= 2) {
             // Down at once, by about the pixel share the eyes are over (the
             // second slowest: the slowest may be a one-off).
             float s = floorf(scale * sqrtf(target / sSecondMs) / kScaleStep + 0.001f) * kScaleStep;
             setScale(fminf(s, scale - kScaleStep));
-        } else if (sTimedEyes >= (metricsActive() ? 2 : 24) && sNow - fmax(sChangedAt, sLastMissAt) > 1.5 && sNow - sLastBusyAt > 1.0 &&
+        } else if (sTimedEyes >= (metricsActive() ? 1 : 24) && sNow - sChangedAt > (metricsActive() ? 1.2 : 1.5) && sNow - sLastMissAt > 1.5 &&
                    scale + kScaleStep <= scaleMax() + 0.001f) {
-            // Up as far as the model says fits the target (at most three
-            // steps), the slowest reading here scaled to the new size
-            // fitting under the limit too, and not for a while past a
-            // scale that missed refreshes.
+            // Up as far as what this scale costs now, scaled by pixels,
+            // says fits the target (at most six steps): the part of an
+            // eye's time that does not scale with pixels from the cost
+            // model's fit (a fifth to seven tenths of it).  A step measured
+            // in the last few seconds counts with its own time too, and the
+            // slowest reading here scaled to the new size must fit under the
+            // limit.  Not for a few seconds past a scale that missed
+            // refreshes.  (Readings from a heavy moment a while ago held it
+            // down, as did a 20 s hold after misses: climbing from 0.5 took
+            // 10-20 s once the load had dropped.)
             float predicted[kCostLevels], rest = 0.0f;
             predictCosts(predicted, &rest);
+            float now = sSumMs / (float)sTimedEyes;
+            rest = fminf(0.7f * now, fmaxf(0.2f * now, rest));
             float slow = metricsActive() ? kSlowM * sMetricBudgetMs : kSlow * sBudgetMs;
             float top = sNow > sCeilingUntil ? scaleMax() : fminf(scaleMax(), sCeiling);
-            float next = scale;
-            for (int k = 1; k <= 3; k++) {
+            const CostEntry* table = sCosts[costTable()];
+            float next = scale, nextMs = now;
+            for (int k = 1; k <= 6; k++) {
                 float s2 = scale + k * kScaleStep;
                 if (s2 > top + 0.001f) break;
-                float worst = rest + fmaxf(sWorstMs - rest, 0.0f) * (s2 * s2) / (scale * scale);
-                float p = predicted[scaleLevel(s2)];
-                if (p <= 0.0f || p > target || worst > slow) break;
+                float grow = (s2 * s2) / (scale * scale);
+                float p = rest + (now - rest) * grow;
+                const CostEntry& c = table[scaleLevel(s2)];
+                if (c.weight > 0.0f && sNow - c.at < 4.0) p = fmaxf(p, c.ms);
+                float worst = rest + fmaxf(sWorstMs - rest, 0.0f) * grow;
+                if (p > target || worst > slow) break;
                 next = s2;
+                nextMs = p;
             }
             if (next > scale + 0.001f) {
-                port_log("vr: %s up %.2f -> %.2f (an eye %.1f ms predicted, %.1f allowed)", sScaled == kScreenScale ? "screen picture scale" : "render scale",
-                         scale, next, predicted[scaleLevel(next)], target);
+                port_log("vr: %s up %.2f -> %.2f (an eye %.1f ms now, %.1f ms predicted, %.1f allowed)",
+                         sScaled == kScreenScale ? "screen picture scale" : "render scale", scale, next, now, nextMs, target);
                 setScale(next);
             }
         }
@@ -1803,6 +1820,7 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
     if (sScaled == kNoScale || sNow - sChangedAt < 0.3) return;
     float ms = appGpuMs / eyesPerFrame;
     sTimedEyes++;
+    sSumMs += ms;
     recordCost(activeScale(), ms, true);
     if (ms > sWorstMs) {
         sSecondMs = sWorstMs;

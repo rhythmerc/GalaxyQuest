@@ -1362,9 +1362,67 @@ bool sTimersOk = false;
 // Results at the current scale since it was last changed (or last judged
 // too slow): how many, and how many went over the limit.
 int sTimedEyes = 0, sSlowEyes = 0;
-float sSumMs = 0.0f;  // their sum (the average: what this scale costs now)
+float sSumMs = 0.0f;  // their sum
 float sWorstMs = 0.0f, sSecondMs = 0.0f;  // the two slowest
 double sChangedAt = 0.0, sLastBusyAt = 0.0, sNow = 0.0;
+// The latest readings at the current scale, with when they came: a climb
+// is judged on the last few seconds only (since the last change, a heavy
+// moment's readings stayed in for good once the scale stopped moving, and
+// it never climbed again).
+struct Reading {
+    float ms;
+    double at;
+};
+Reading sRecent[64];
+int sRecentCount = 0, sRecentNext = 0;
+void noteReading(float ms) {
+    sRecent[sRecentNext] = {ms, sNow};
+    sRecentNext = (sRecentNext + 1) % 64;
+    if (sRecentCount < 64) sRecentCount++;
+}
+// Average and slowest of the readings in the last `window` seconds; false
+// with none.
+bool recentReadings(double window, float* avg, float* worst) {
+    float sum = 0.0f, top = 0.0f;
+    int n = 0;
+    for (int i = 0; i < sRecentCount; i++) {
+        if (sNow - sRecent[i].at > window) continue;
+        sum += sRecent[i].ms;
+        top = fmaxf(top, sRecent[i].ms);
+        n++;
+    }
+    if (n == 0) return false;
+    *avg = sum / (float)n;
+    *worst = top;
+    return true;
+}
+// The share of an eye's GPU time that does not grow with its pixels, learned
+// from the scale's own changes (the cost just before and just after one: two
+// points of ms = fixed + k * scale^2).  On the Quest 3 most of it is fixed
+// (the game's draws and EFB copies: 9 ms an eye at both 0.8 and 1.0 in a
+// headless test); taken as all pixels, the scale fell from 1.2 to 0.55 in
+// one heavy moment and climbed back in small bites.
+// Kept as the fixed part over the pixel part at scale 1 (1.5: 60% fixed at
+// 1.0), which holds across scales: ms = k * (sFixedRatio + scale^2).
+float sFixedRatio = 1.5f;
+float sBeforeMs = 0.0f, sBeforeScale = 0.0f;  // the cost and scale before the last change (0: none)
+// The part of `ms` (measured at `scale`) that does not grow with pixels.
+float fixedPart(float ms, float scale) { return ms * sFixedRatio / (sFixedRatio + scale * scale); }
+// Learns sFixedRatio from the readings either side of the last change, once
+// the new scale has a couple (the scene alike within a few seconds).
+void learnFixedRatio(float scale) {
+    float after, worst;
+    if (sBeforeScale <= 0.0f || sTimedEyes < 2 || sNow - sChangedAt > 8.0 || !recentReadings(3.0, &after, &worst)) return;
+    float s1 = sBeforeScale * sBeforeScale, s2 = scale * scale;
+    sBeforeScale = 0.0f;
+    if (fabsf(s2 - s1) < 0.04f) return;
+    float k = (after - sBeforeMs) / (s2 - s1);
+    if (k <= 0.0f) return;  // the scene changed more than the scale did
+    float ratio = fminf(9.0f, fmaxf(0.25f, (sBeforeMs - k * s1) / k));
+    sFixedRatio += (ratio - sFixedRatio) * 0.4f;
+    port_log("vr: render cost %.1f ms at %.2f, %.1f ms at %.2f: %.0f%% of it fixed at 1.0 (now taken as %.0f%%)", sBeforeMs, sqrtf(s1), after, scale,
+             100.0f * ratio / (ratio + 1.0f), 100.0f * sFixedRatio / (sFixedRatio + 1.0f));
+}
 // Frames that missed refreshes in the diorama (noteMissedRefreshes), counted
 // while they come less than a second apart: one hitch (a shader compile) may
 // miss two refreshes at once, an overloaded GPU keeps missing them.
@@ -1393,10 +1451,20 @@ void initTimers() {
 // either way, so the minimum scale does not keep deciding to go lower.
 void setScale(float s) {
     s = fminf(scaleMax(), fmaxf(scaleMin(), s));
+    {
+        float avg, worst;
+        float& cur = activeScale();
+        sBeforeScale = 0.0f;
+        if (fabsf(s - cur) > 0.001f && recentReadings(3.0, &avg, &worst)) {
+            sBeforeMs = avg;
+            sBeforeScale = cur;
+        }
+    }
     sTimedEyes = 0;
     sSlowEyes = 0;
     sWorstMs = sSecondMs = 0.0f;
     sSumMs = 0.0f;
+    sRecentCount = sRecentNext = 0;
     sMissed = 0;
     sChangedAt = sNow;
     float& scale = activeScale();
@@ -1413,15 +1481,11 @@ void setScale(float s) {
 const float kSlow = 0.8f, kTarget = 0.68f, kBusy = 0.58f;
 const float kSlowM = 0.92f, kTargetM = 0.82f, kBusyM = 0.72f;
 
-// The cost model (after melee-pc's): an eye's GPU time measured at each
-// scale step, trusted less the longer ago it was measured, and a fit
-// ms = rest + k * scale^2 across the steps measured lately for the ones that
-// were not.  A step up goes as far as the model says still fits the target
-// (up to three steps at once), as soon as the current step has a couple of
-// readings and no misses: the runtime's counters come once a second, and the
-// old rule's 24 readings held each step for 24 s.  One table for the eyes and
-// one for the screen's pictures; cleared when the source of the readings
-// (runtime counters or timer queries) changes.
+// Each scale step's measured eye time, trusted less the longer ago it was
+// measured: a step measured in the last few seconds counts with its own time
+// when climbing to it.  One table for the eyes and one for the screen's
+// pictures; cleared when the source of the readings (runtime counters or
+// timer queries) changes.
 const int kCostLevels = 31;  // 0.50 to 2.00 in steps of kScaleStep
 struct CostEntry {
     float ms = 0.0f;       // running average
@@ -1456,39 +1520,6 @@ void recordCost(float scale, float ms, bool fromMetrics) {
     c.at = sNow;
 }
 
-// Each step's predicted eye time (0: nothing to go by).  `rest` gets the
-// fit's part that does not scale with pixels.
-void predictCosts(float* out, float* rest) {
-    const CostEntry* t = sCosts[costTable()];
-    double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, lo = 1e9, hi = 0;
-    for (int i = 0; i < kCostLevels; i++) {
-        double w = costTrust(t[i], fullWeight());
-        if (w <= 0.0) continue;
-        double x = (double)levelScale(i) * levelScale(i);
-        sw += w;
-        sx += w * x;
-        sy += w * t[i].ms;
-        sxx += w * x * x;
-        sxy += w * x * t[i].ms;
-        lo = std::min(lo, x);
-        hi = std::max(hi, x);
-    }
-    double a = 0, b = 0;
-    if (sw > 0) {
-        double mx = sx / sw, my = sy / sw, var = sxx / sw - mx * mx;
-        // Across a narrow spread of scales a fit mostly measures the scene
-        // changing between visits: until the steps span enough, take 60% of
-        // an eye's time to scale with its pixels (at most all of it does).
-        b = hi - lo >= 0.15 && var > 1e-6 ? std::min(std::max((sxy / sw - mx * my) / var, 0.0), my / mx) : 0.6 * my / mx;
-        a = my - b * mx;
-    }
-    *rest = (float)std::max(a, 0.0);
-    for (int i = 0; i < kCostLevels; i++) {
-        double w = costTrust(t[i], fullWeight());
-        double x = (double)levelScale(i) * levelScale(i);
-        out[i] = sw > 0 ? (float)(w * t[i].ms + (1 - w) * (a + b * x)) : 0.0f;
-    }
-}
 
 // The runtime's counters (vr::notePerformance): when the last new sample
 // came, the last app GPU time (a repeat is no new sample) and an eye's
@@ -1512,6 +1543,7 @@ void takeEyeTime(float ms, const EyeTimer& t) {
     }
     sTimedEyes++;
     sSumMs += ms;
+    noteReading(ms);
     recordCost(t.scale, ms, false);
     if (ms > sWorstMs) {
         sSecondMs = sWorstMs;
@@ -1589,6 +1621,7 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
         sTimedEyes = sSlowEyes = sMissed = 0;
         sWorstMs = sSecondMs = 0.0f;
         sSumMs = 0.0f;
+        sRecentCount = sRecentNext = 0;
         sChangedAt = sNow;
         sCeiling = 9.0f;
     }
@@ -1611,6 +1644,7 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
         scale = fminf(fmaxf(1.0f, scaleMin()), scaleMax());
     } else {
         if (sTimersOk) pollTimers();
+        if (sScaled == kEyeScale) learnFixedRatio(scale);
         float target = metricsActive() ? kTargetM * sMetricBudgetMs : kTarget * sBudgetMs;
         if (scale < scaleMin() - 0.001f) {
             setScale(scaleMin());  // the minimum was raised
@@ -1623,24 +1657,24 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
         } else if (sSlowEyes >= 2) {
             // Down at once, by about the pixel share the eyes are over (the
             // second slowest: the slowest may be a one-off).
-            float s = floorf(scale * sqrtf(target / sSecondMs) / kScaleStep + 0.001f) * kScaleStep;
+            // (Only the pixel part shrinks with the scale.)
+            float fixed = fixedPart(sSecondMs, scale), k = (sSecondMs - fixed) / (scale * scale);
+            float fit = target > fixed && k > 0.0f ? sqrtf((target - fixed) / k) : 0.0f;
+            float s = floorf(fit / kScaleStep + 0.001f) * kScaleStep;
             setScale(fminf(s, scale - kScaleStep));
         } else if (sTimedEyes >= (metricsActive() ? 1 : 24) && sNow - sChangedAt > (metricsActive() ? 1.2 : 1.5) && sNow - sLastMissAt > 1.5 &&
                    scale + kScaleStep <= scaleMax() + 0.001f) {
             // Up as far as what this scale costs now, scaled by pixels,
-            // says fits the target (at most six steps): the part of an
-            // eye's time that does not scale with pixels from the cost
-            // model's fit (a fifth to seven tenths of it).  A step measured
-            // in the last few seconds counts with its own time too, and the
-            // slowest reading here scaled to the new size must fit under the
-            // limit.  Not for a few seconds past a scale that missed
-            // refreshes.  (Readings from a heavy moment a while ago held it
-            // down, as did a 20 s hold after misses: climbing from 0.5 took
-            // 10-20 s once the load had dropped.)
-            float predicted[kCostLevels], rest = 0.0f;
-            predictCosts(predicted, &rest);
-            float now = sSumMs / (float)sTimedEyes;
-            rest = fminf(0.7f * now, fmaxf(0.2f * now, rest));
+            // says fits the target (at most six steps), only the pixel part
+            // growing (sFixedRatio).  A step measured in the last few
+            // seconds counts with its own time too, and the slowest recent
+            // reading scaled to the new size must fit under the limit.  Not
+            // for a few seconds past a scale that missed refreshes.
+            // The last 3 s of readings (the runtime's counters come once a
+            // second), or the last second of timer queries.
+            float now = 0.0f, recentWorst = 0.0f;
+            if (!recentReadings(metricsActive() ? 3.0 : 1.0, &now, &recentWorst)) now = recentWorst = sSumMs / (float)sTimedEyes;
+            float rest = fixedPart(now, scale);
             float slow = metricsActive() ? kSlowM * sMetricBudgetMs : kSlow * sBudgetMs;
             float top = sNow > sCeilingUntil ? scaleMax() : fminf(scaleMax(), sCeiling);
             const CostEntry* table = sCosts[costTable()];
@@ -1652,7 +1686,7 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
                 float p = rest + (now - rest) * grow;
                 const CostEntry& c = table[scaleLevel(s2)];
                 if (c.weight > 0.0f && sNow - c.at < 4.0) p = fmaxf(p, c.ms);
-                float worst = rest + fmaxf(sWorstMs - rest, 0.0f) * grow;
+                float worst = rest + fmaxf(recentWorst - rest, 0.0f) * grow;
                 if (p > target || worst > slow) break;
                 next = s2;
                 nextMs = p;
@@ -1821,6 +1855,7 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
     float ms = appGpuMs / eyesPerFrame;
     sTimedEyes++;
     sSumMs += ms;
+    noteReading(ms);
     recordCost(activeScale(), ms, true);
     if (ms > sWorstMs) {
         sSecondMs = sWorstMs;

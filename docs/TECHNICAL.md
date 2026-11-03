@@ -322,20 +322,23 @@ In the diorama:
   rendered matter on this tiled GPU: rendering part of a larger target
   still loads and stores the whole of it in every render pass. The scale
   steps down when the frame loop misses refreshes in the diorama, or when
-  GPU timer queries on the eyes come close to the refresh. Going up is
-  predicted from what the current scale costs now (the average of its
-  readings), scaled by pixels: the part of an eye's time that does not
-  scale comes from a cost model's fit (after melee-pc's: each 0.05 step's
-  measured time, trusted less over 12 s, ms = rest + k * scale^2 across
-  steps), held between a fifth and seven tenths of it. A step measured in
-  the last 4 s counts with its own time too, and the slowest reading here
-  scaled to the new size must fit under the limit. With the runtime's
-  counters (once a second) it goes up after one fresh reading and 1.2 s,
-  as far as fits, up to six steps at once; not for 4 s past a scale that
-  missed refreshes. The first rule waited for 24 readings (minutes from
-  0.5); the next held 20 s after misses and trusted stale readings from
-  the heavy moment (10-20 s from 0.5 in the user's session). Each step up
-  is logged (`vr: render scale up`, with the time now and predicted).
+  GPU timer queries on the eyes come close to the refresh. Both ways it
+  goes by a model ms = k * (fixed + scale^2): only the pixel part changes
+  with the scale. The fixed share is learned from the scale's own changes
+  (the cost just before and after one; logged as `vr: render cost`),
+  starting from 60% at 1.0: on the Quest most of an eye's cost does not
+  depend on its size, and taken as all pixels one heavy moment dropped the
+  scale from 1.2 to 0.55 and it climbed back in small bites. Going up is
+  judged on the last 3 s of readings (the last second of timer queries):
+  the average scaled to the new size must fit 82% of the budget and the
+  slowest the 92% limit, and a step measured in the last 4 s counts with
+  its own time. After one fresh reading and 1.2 s it goes as far as fits,
+  up to six steps; not for 4 s past a scale that missed refreshes. Earlier
+  rules waited for 24 readings (minutes from 0.5), held 20 s after misses,
+  and judged on every reading since the last change, so once the scale
+  stopped moving a heavy moment's readings held it down for good. Each
+  step up is logged (`vr: render scale up`, with the time now and
+  predicted).
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `GL_QCOM_texture_foveated` on the diorama's eye targets (the
   multiview array, a focal point per layer at the eye's projection axis).

@@ -20,7 +20,7 @@ controllers are mapped onto them like this. The mapping lives in
 | X | − | Pause menu (one press) |
 | Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
 | Right stick up | D-pad up | First-person look (shown on the virtual screen); page up in lists |
-| Right stick click | — | Laser on / off while playing (menus always show it; see *Laser in play* in the VR settings) |
+| Right grip | — | The laser while playing: squeeze to show it, as strongly as you squeeze (half a squeeze, half see-through). Menus and the VR panels always show it |
 | Right stick down | D-pad down | Page down in lists |
 
 Rumble is played on both controllers' haptics.
@@ -256,9 +256,6 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Controllers**: your controllers in your hands, with their buttons,
   trigger, grip and stick moving as you press them: *Solid* (the default),
   *Translucent* (a see-through blue shell) or *Off*.
-- **Laser in play** (on by default): the laser from the right controller
-  while playing. Clicking the right stick turns it on and off in play; menus
-  and the VR panels always show it.
 - **Spin shake strength**: how fast to shake either controller to spin,
   20% to 160% in steps of 10%. Lower values need a gentler shake. The
   default, 100%, keeps the original 2.5 m/s threshold. Drag the slider or
@@ -309,9 +306,6 @@ invert_camera = 1
 # Your controllers, drawn in your hands: 1 solid, 2 translucent blue,
 # 0 hidden
 controllers = 1
-# The laser while playing (0 = off; the right stick's click toggles it, and
-# menus always show it)
-laser_in_game = 1
 # Speed needed to shake either controller to spin, relative to the original
 # 2.5 m/s (0.2 to 1.6; 1 = 100%, the default). Lower needs a gentler shake.
 spin_shake_strength = 1

@@ -218,7 +218,6 @@ const Item kGameItems[] = {
      languageSet, languageFile},
     {"invert_camera", "Invert camera", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintInvert},
     {"controllers", "Controllers", "Your controllers in your hands", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr, nullptr, controllerStyleText},
-    {"laser_in_game", "Laser in play", "The right stick's click turns it on and off", kSwitch},
     {"spin_shake_strength", "Spin shake strength", "Lower needs a gentler shake", kSlider, 0.2f, 1.6f, 0.1f, nullptr, nullptr, nullptr, nullptr,
      spinStrengthText},
     {"skip_hold", "Hold A to skip", "Cutscenes and dialogues", kStepper, 0.0f, 3.0f, 0.25f, nullptr, nullptr, nullptr, nullptr, skipText},

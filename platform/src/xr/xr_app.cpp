@@ -175,7 +175,7 @@ struct App {
 
     // Input
     XrActionSet actionSet = XR_NULL_HANDLE;
-    XrAction moveAction, lookAction, aAction, bAction, xAction, yAction, triggerAction, gripAction, menuAction, stickClickAction,
+    XrAction moveAction, lookAction, aAction, bAction, xAction, yAction, triggerAction, gripAction, menuAction,
         aimPoseAction, gripPoseAction, hapticAction;
     XrPath handPath[2];
     XrSpace aimSpace[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
@@ -199,7 +199,6 @@ struct App {
     Swapchain eyeDepth[2][2];     // [set][eye], like eyes
     bool eyeDepthStencil = false; // their format has stencil (attached as depth-stencil)
     bool renderModelsDue = false; // the controllers' models are to be (re)loaded
-    bool rightClickWas = false;   // the right stick's click, last input update
     int renderModelTries = 0;     // attempts at it so far
     XrPassthroughFB passthrough = XR_NULL_HANDLE;
     XrPassthroughLayerFB passthroughLayer = XR_NULL_HANDLE;
@@ -579,8 +578,6 @@ void suggest(App& a, const char* profile, bool touchPlus) {
         {a.gripAction, path(a, "/user/hand/left/input/squeeze/value")},
         {a.gripAction, path(a, "/user/hand/right/input/squeeze/value")},
         {a.menuAction, path(a, "/user/hand/left/input/menu/click")},
-        {a.stickClickAction, path(a, "/user/hand/left/input/thumbstick/click")},
-        {a.stickClickAction, path(a, "/user/hand/right/input/thumbstick/click")},
         {a.aimPoseAction, path(a, "/user/hand/left/input/aim/pose")},
         {a.aimPoseAction, path(a, "/user/hand/right/input/aim/pose")},
         {a.gripPoseAction, path(a, "/user/hand/left/input/grip/pose")},
@@ -613,7 +610,6 @@ void initActions(App& a) {
     a.triggerAction = makeAction(a, "trigger", XR_ACTION_TYPE_FLOAT_INPUT, true);
     a.gripAction = makeAction(a, "grip", XR_ACTION_TYPE_FLOAT_INPUT, true);
     a.menuAction = makeAction(a, "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, false);
-    a.stickClickAction = makeAction(a, "stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true);
     a.aimPoseAction = makeAction(a, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, true);
     a.gripPoseAction = makeAction(a, "grip_pose", XR_ACTION_TYPE_POSE_INPUT, true);
     a.hapticAction = makeAction(a, "haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, true);
@@ -963,7 +959,7 @@ void updateInput(App& a, XrTime time) {
     // Button layout (see docs/CONTROLS.md):
     //   A = jump, right trigger = shoot star bits (B), B, Y or controller shake = spin,
     //   left trigger = crouch (Z), left grip = camera centre (C), menu = pause (+),
-    //   X = minus, right stick = D-pad, right stick click = first-person look (D-pad up).
+    //   X = minus, right stick = D-pad (up: first-person look), right grip = the laser in play.
     if (getBool(a, a.aAction)) pad.buttons |= W_A;
     if (getFloat(a, a.triggerAction, a.handPath[1]) > 0.5f) pad.buttons |= W_B;
     if (getFloat(a, a.triggerAction, a.handPath[0]) > 0.5f) pad.buttons |= W_Z;
@@ -974,11 +970,9 @@ void updateInput(App& a, XrTime time) {
     // B or shake.
     if (getBool(a, a.menuAction)) pad.buttons |= W_PLUS;
     if (getBool(a, a.xAction)) pad.buttons |= W_MINUS;
-    // Right stick click: the laser on or off while playing (first-person
-    // look stays on the stick pushed up).
-    bool rightClick = getBool(a, a.stickClickAction, a.handPath[1]);
-    if (rightClick && !a.rightClickWas) vr::toggleGameLaser();
-    a.rightClickWas = rightClick;
+    // Right grip: how strongly the laser shows while playing (half a
+    // squeeze, half its opacity; menus always show it).
+    vr::setGameLaser(getFloat(a, a.gripAction, a.handPath[1]));
     // Right stick: the D-pad.  In the diorama left/right turn it in steps
     // round Mario (a snap turn behind a blink; its yaw no longer follows the
     // game camera); elsewhere they turn the game camera.  With the

@@ -106,8 +106,6 @@ void init();
 //                     PETARI_MSAA=0|2|4 overrides it (read at start)
 //   controllers       the player's controllers: 1 (default) solid, 2
 //                     translucent blue, 0 hidden
-//   laser_in_game     1 (default) shows the laser while playing; the right
-//                     stick's click toggles it (menus always have it)
 //   invert_camera     1 (default) swaps the right stick's left and right
 //                     where they turn the camera: pushing it right turns the
 //                     view to the right (the camera goes round Mario to the
@@ -368,8 +366,8 @@ const std::string& gamePath();
 void saveGamePath(const std::string& path);
 // Writes one setting to the settings file (outside the panel).
 void saveSetting(const char* key, float value);
-// The right stick's click: the laser on or off while playing (laser_in_game).
-void toggleGameLaser();
+// The right grip's squeeze (0..1): the laser's opacity while playing.
+void setGameLaser(float squeeze);
 // Whether `dir` holds the game's files (sys/fst.bin and files/), and if so
 // whether they are converted for the port (tools/cook/cook.py); *outdated:
 // converted by an older converter, without the data it now also takes from

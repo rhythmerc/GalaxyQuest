@@ -452,13 +452,17 @@ In the diorama:
   cursor stays on the HUD panel for the back button and the yes/no prompt
   (held at the panel's edge when the ray misses it, so the game keeps
   testing its targets). The galaxies' name plates hang in the room at
-  their galaxies, as the talk balloons do (8 balloon panels now). The
-  dome's view lasts while the selector is up
-  (`SphereSelectorFunction::isActive`), through the confirmation's zoom
-  into the chosen galaxy and Mario's jump out; it used to follow the
-  selector's pointer mode, which ends at the confirmation and dropped the
-  view for the diorama on Mario in the middle of the zoom.
+  their galaxies, as the talk balloons do (8 balloon panels now).
 - The first-person view is shown on the virtual screen.
+- So is a galaxy's scenario select (`PORT_GX_CAMERA_FLAT_SCENARIO`, while
+  `ScenarioSelectScene::isExecForeground`): Mario flying to the galaxy,
+  then its stars to choose from. It is a scene of its own drawn over the
+  game's, 2D and 3D with a camera of its own; in the diorama the view was
+  empty from the dome until the galaxy's opening. It is drawn over the
+  scene's fade, closed while it is up, and the VR layer draws fades over
+  the whole view: the scene controller reports that fade covered
+  (`port_vr_wipe_covered`) before drawing the scenario select, whose own
+  wipes still count.
 - Switching between the diorama and the virtual screen waits until the
   wish has held 0.3 s, and the diorama goes dark while a frame has no
   camera: scene changes (entering a terrace, the title's start) had single
@@ -561,7 +565,7 @@ controlled with environment variables:
 | `PETARI_SHOT_MS`, `PETARI_SHOT_FROM=s` | Capture interval (default 2000); first capture at s seconds (for bursts of close captures) |
 | `PETARI_VRTEST`, `PETARI_VRHEAD="x,y,z,yaw,pitch"`, `PETARI_VRSIZE=WxH[,WxH...]`, `PETARI_FOVEATE=gain[,gain...]` | Also render the frame through the VR rig; time an eye at each size (and with fixed foveation at each gain, 0 = none) |
 | `PETARI_GLSTEPS=a,b,...`, `PETARI_GLITEMS=n`, `PETARI_DUMP=n`, `PETARI_COPYDUMP=dir`, `PETARI_COPYDUMP_EYE=1` | Partial renders (also of the VR test view), batch list of every nth prepared frame (1: all; markers, depth state and the player tag per batch), register dump with the first n textures (default 16), EFB copies as PNGs (of the left eye with `PETARI_COPYDUMP_EYE`) |
-| `PETARI_STAGE="Galaxy[:scenario]"` | Enter that galaxy two seconds into ordinary gameplay (e.g. `HeavensDoorGalaxy:1`); `tools/galaxy_tour.sh` runs a list of galaxies and collects captures and crash reports in `out/tour/` |
+| `PETARI_STAGE="Galaxy[:scenario]"` | Enter that galaxy two seconds into ordinary gameplay (e.g. `HeavensDoorGalaxy:1`; `@EggStarGalaxy` goes through its scenario select, as a dome does, which the plain form runs hidden); `tools/galaxy_tour.sh` runs a list of galaxies and collects captures and crash reports in `out/tour/` |
 | `PETARI_MOVIE=n` | Play movie n (0 = PrologueA .. 6 = EndingB) two seconds into gameplay in a stage with a movie player (the castle garden or the observatory) |
 | `PETARI_NERVES=N`, `PETARI_THREADS=1` | Trace N state-machine transitions; dump emulated threads at exit |
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |

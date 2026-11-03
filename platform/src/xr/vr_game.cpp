@@ -1016,6 +1016,13 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
     sWipeFrame = frame;
 }
 
+extern "C" void port_vr_wipe_covered(void) {
+    std::lock_guard<std::mutex> lock(sWipeLock);
+    sWipeKind = 0;
+    sWipeClosed = 0.0f;
+    sWipeFrame = port_gx_recording_frame();
+}
+
 namespace {
 std::atomic<int> sFrameDiorama{0};
 }  // namespace
@@ -1945,7 +1952,9 @@ void beginFrame(const FrameInfo& frame) {
         sLastWant = wantVr;
         sWantSince = now;
     }
-    if (wantVr != sShownVrMode && now - sWantSince >= kSwitchDelay && !sFadingOut && sFade <= 0.0f) {
+    // (From whatever the fade is at: dark without a camera, the fade held
+    // at black, never let a switch start.)
+    if (wantVr != sShownVrMode && now - sWantSince >= kSwitchDelay && !sFadingOut) {
         sFadingOut = true;
     }
     if (sShownVrMode && !cameraOk && !sFadingOut) {

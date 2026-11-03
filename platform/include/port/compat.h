@@ -126,6 +126,7 @@ void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_OVERVIEW 32768 // a galaxy's opening shots: the diorama on each shot's point, scaled to the shot
 #define PORT_GX_CAMERA_EVENT 65536    // a demo's (event) camera is on (not a launch star's flight): its facing is followed by blinks
 #define PORT_GX_CAMERA_DOME 131072    // a dome's galaxy choice (with MENU): the galaxies are picked with the controller's 3D ray
+#define PORT_GX_CAMERA_FLAT_SCENARIO 262144  // a galaxy's scenario select (a 2D screen with a camera of its own): on the virtual screen
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the
@@ -167,6 +168,10 @@ void port_vr_pointer_touched(unsigned long long id);
 // (port_vr_diorama), the VR layer draws the wipe across the whole view and
 // the game skips its 2D version, which would only cover the HUD panel.
 void port_vr_wipe(int kind, float closed, unsigned int rgb);
+// A scene drawn over what was drawn so far this frame (a galaxy's scenario
+// select over the closed fade of the scene beneath it): the wipes reported
+// so far this frame are covered; later reports count as usual.
+void port_vr_wipe_covered(void);
 int port_vr_diorama(void);
 // GameScene, each frame: whether this frame is for the diorama (its camera
 // hint), so the 2D wipes and filters above skip themselves from that very

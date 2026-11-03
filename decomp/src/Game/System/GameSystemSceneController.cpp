@@ -243,6 +243,13 @@ void GameSystemSceneController::drawScene() {
     if (pScene != nullptr) {
         pScene->draw();
         mPlayTimerScene->draw();
+#ifdef TARGET_PC
+        // The scenario select draws over the scene's fade, closed while it
+        // is up: in VR, where fades cover the whole view, it hid it all.
+        if (mScenarioSelectScene->isExecForeground()) {
+            port_vr_wipe_covered();
+        }
+#endif
         mScenarioSelectScene->draw();
     }
 }

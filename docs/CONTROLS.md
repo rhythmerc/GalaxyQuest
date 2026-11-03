@@ -66,7 +66,9 @@ laser never counts as a shake.
   of you and 0.8 m below eye level.
 - When scenery hides Mario from you, the part between you and him fades
   away until he is in view again.
-- The first-person view happens on the virtual screen.
+- The first-person view happens on the virtual screen, and so does a
+  galaxy's scenario select (Mario flying to the galaxy and its stars to
+  choose from).
 - Choosing a galaxy in an observatory dome shows the dome in 3D in front
   of you. Point the controller straight at a galaxy to pick it; the
   galaxies' names float next to them.

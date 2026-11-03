@@ -8,7 +8,6 @@
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/Map/LightFunction.hpp"
 #include "Game/Map/SleepControllerHolder.hpp"
-#include "Game/Map/SphereSelector.hpp"
 #include "Game/Map/StageSwitch.hpp"
 #include "Game/MapObj/StarPieceDirector.hpp"
 #include "Game/NPC/EventDirector.hpp"
@@ -29,6 +28,10 @@
 #include "Game/Screen/ScreenAlphaCapture.hpp"
 #include "Game/System/GalaxyMapController.hpp"
 #include "Game/System/GameSequenceFunction.hpp"
+#include "Game/System/GameSystem.hpp"
+#include "Game/Util/SingletonHolder.hpp"
+#include "Game/System/GameSystemSceneController.hpp"
+#include "Game/Scene/ScenarioSelectScene.hpp"
 #include "Game/Camera/CameraDirector.hpp"
 #ifdef TARGET_PC
 #include "Game/Camera/CameraHolder.hpp"
@@ -213,7 +216,8 @@ void GameScene::update() {
 #ifdef TARGET_PC
     {
         // Debug: PETARI_STAGE="Galaxy[:scenario]" enters that galaxy once
-        // ordinary gameplay has run for two seconds (for testing levels).
+        // ordinary gameplay has run for two seconds (for testing levels);
+        // "@Galaxy" goes through its scenario select instead.
         static int sGameplayFrames = 0;
         static bool sJumped = false;
         const char* stage = getenv("PETARI_STAGE");
@@ -227,8 +231,16 @@ void GameScene::update() {
                     scenario = atoi(colon + 1);
                 }
                 sJumped = true;
-                OSReport("port: jumping to %s scenario %d\n", name, (int)scenario);
-                MR::requestChangeStageInGameMoving(name, scenario);
+                if (name[0] == '@') {
+                    // "@Galaxy": through its scenario select, as a dome's
+                    // galaxy choice goes (Mario flying to the galaxy, then
+                    // its stars to choose from).
+                    OSReport("port: scenario select of %s\n", name + 1);
+                    MR::requestStartScenarioSelect(name + 1);
+                } else {
+                    OSReport("port: jumping to %s scenario %d\n", name, (int)scenario);
+                    MR::requestChangeStageInGameMoving(name, scenario);
+                }
             }
         }
     }
@@ -600,7 +612,7 @@ namespace {
         static u32 sLoggedFlat = ~0u;
         u32 flat = flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_FLAT_DEMO | PORT_GX_CAMERA_FLAT_TRANSIT | PORT_GX_CAMERA_FLAT_ARRIVING |
                             PORT_GX_CAMERA_FLAT_FIRST_PERSON | PORT_GX_CAMERA_FLAT_DOME | PORT_GX_CAMERA_FLAT_FILE_SELECT | PORT_GX_CAMERA_POINTER_UI |
-                            PORT_GX_CAMERA_FLIGHT | PORT_GX_CAMERA_OVERVIEW | PORT_GX_CAMERA_MENU);
+                            PORT_GX_CAMERA_FLIGHT | PORT_GX_CAMERA_OVERVIEW | PORT_GX_CAMERA_MENU | PORT_GX_CAMERA_FLAT_SCENARIO);
         const DemoDirector* demo = DemoFunction::getDemoDirector();
         static const char* sLoggedDemo = nullptr;
         const char* demoName = demo != nullptr ? demo->getCurrentDemoName() : nullptr;
@@ -619,6 +631,7 @@ namespace {
             if (flags & PORT_GX_CAMERA_FLAT_FIRST_PERSON) strcat(why, " first-person");
             if (flags & PORT_GX_CAMERA_FLAT_DOME) strcat(why, " dome");
             if (flags & PORT_GX_CAMERA_FLAT_FILE_SELECT) strcat(why, " file-select");
+            if (flags & PORT_GX_CAMERA_FLAT_SCENARIO) strcat(why, " scenario-select");
             char stage[64];
             escapeName(MR::getCurrentStageName(), stage, sizeof(stage));
             if (flags & PORT_GX_CAMERA_FLIGHT) strcat(why, " launch star flight");
@@ -764,12 +777,7 @@ void GameScene::draw3D() const {
         // title and file select are (PORT_GX_CAMERA_MENU), where the pointer
         // on the HUD panel lands exactly where the player aims
         // (PETARI_FLAT_DOME=1: on the flat screen, as before).
-        // A dome's galaxy choice: from its start through the confirmation's
-        // zoom into the chosen galaxy and Mario's jump out (the selector's
-        // pointer mode ends at the confirmation, which dropped the dome's
-        // view for the diorama on Mario mid-zoom).
-        bool domePointing = pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger;
-        bool domeSelect = domePointing || SphereSelectorFunction::isActive();
+        bool domeSelect = pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger;
         static const bool sFlatDome = getenv("PETARI_FLAT_DOME") != nullptr;
         bool flatDome = domeSelect && sFlatDome;
         // The first-person view looks out through Mario's eyes: also flat.
@@ -853,7 +861,14 @@ void GameScene::draw3D() const {
         const char* demoName = demoDirector != nullptr ? demoDirector->getCurrentDemoName() : nullptr;
         bool talkDemo = demoName != nullptr && strcmp(demoName, "\x89\xef\x98\x62") == 0;
         bool flatDemo = MR::isDemoActive() && (talkDemo ? sFlatTalk : sFlatDemo);
-        if (!flatMenu && !flatDemo && !flatDome && !MR::isFirstPersonCamera() && !transit && !arriving) {
+        // A galaxy's scenario select (Mario flying to the galaxy, then its
+        // stars to choose from) is a scene of its own drawn over this one,
+        // 2D and 3D with a camera of its own that the diorama does not
+        // carry: in the diorama the view was empty.  On the virtual screen.
+        const GameSystemSceneController* sceneController = SingletonHolder< GameSystem >::get()->mSceneController;
+        bool scenarioSelect = sceneController != nullptr && sceneController->mScenarioSelectScene != nullptr &&
+                              sceneController->mScenarioSelectScene->isExecForeground();
+        if (!flatMenu && !flatDemo && !flatDome && !MR::isFirstPersonCamera() && !transit && !arriving && !scenarioSelect) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
             if (MR::isStageFileSelect() || domeSelect) flags |= PORT_GX_CAMERA_MENU;
@@ -867,6 +882,7 @@ void GameScene::draw3D() const {
             if (MR::isFirstPersonCamera()) flags |= PORT_GX_CAMERA_FLAT_FIRST_PERSON;
             if (flatDome) flags |= PORT_GX_CAMERA_FLAT_DOME;
             if (flatMenu) flags |= PORT_GX_CAMERA_FLAT_FILE_SELECT;
+            if (scenarioSelect) flags |= PORT_GX_CAMERA_FLAT_SCENARIO;
         }
         if (pointerMode <= StarPointerMode_PictureBook || domeSelect) {
             flags |= PORT_GX_CAMERA_POINTER_UI;

@@ -20,12 +20,6 @@ namespace {
     }
 };  // namespace
 
-#ifdef TARGET_PC
-bool SphereSelectorFunction::isActive() {
-    return MR::isExistSceneObj(SceneObj_SphereSelector) && !MR::isDead(getSphereSelector());
-}
-#endif
-
 namespace NrvSphereSelector {
     NEW_NERVE(SphereSelectorNrvSelectStart, SphereSelector, SelectStart);
     NEW_NERVE(SphereSelectorNrvSelectWait, SphereSelector, SelectWait);

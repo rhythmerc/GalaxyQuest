@@ -111,8 +111,9 @@ struct RigState {
     float flightAmount = 0.0f;
     // On a far point the game camera shows instead of Mario, the facing and
     // up to come back to, and the point the camera watched last update.
-    bool away = false;
+    bool away = false, homeValid = false;
     xm::Vec3 homeForward{0, 0, -1}, homeUp{0, 1, 0};
+    float overviewScale = 0.0f;  // the world's scale through an opening shot (0: none)
     xm::Vec3 lastWatch{0, 0, 0};
 };
 

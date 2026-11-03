@@ -21,8 +21,14 @@ Technical notes for people working on the port. For playing, see the
   you, even where the game camera turns upside down on small planets.
   Ordinary jumps don't move the world; it follows once Mario is 0.7 m above
   where he left the ground.
-- A galaxy's opening shots and Mario's flight into it play on the virtual
-  screen (in the diorama they flew the world around you).
+- A galaxy's opening shots play in the diorama, on the point each shot
+  watches (`PORT_GX_CAMERA_OVERVIEW`): a blink at each cut, the world
+  scaled so you are as far from that point as the game camera is (the shot
+  reads as a model in front of you), its facing and up held through the
+  shot. Mario's flight into the galaxy is treated as a launch star's
+  flight: the diorama follows him, shrunk, until he lands.
+  `PETARI_FLAT_ARRIVING=1` puts both back on the virtual screen (once the
+  diorama flew the world around you through them).
 - Cutscenes (DemoDirector demos) and conversations stay in the diorama.
   While the demo's camera watches a point near Mario the diorama stays on
   him and does not move. When it watches something over 2500 units away
@@ -105,9 +111,12 @@ Technical notes for people working on the port. For playing, see the
   screen came up beside or behind the player.
 - The HUD (coins, star bits, life meter, menus) sits on a transparent panel
   1 m in front of you.
-- The observatory domes' galaxy choice, the first-person view and a
-  galaxy's opening shots appear on a large virtual screen. Changes between
-  the two presentations fade through black.
+- The first-person view appears on a large virtual screen. Changes
+  between the two presentations fade through black.
+- An observatory dome's galaxy choice is shown from the game camera, like
+  the title and file select (`PORT_GX_CAMERA_MENU`): the dome round you,
+  its view filling the HUD panel, so the pointer on the panel lands on
+  the galaxy you aim at (`PETARI_FLAT_DOME=1`: on the virtual screen).
 - The right Touch Plus controller is the Wii Remote pointer. In gameplay you
   aim it into the diorama to collect star bits, and the star bits you shoot
   leave from it. On menus it points at the HUD panel or the virtual screen.

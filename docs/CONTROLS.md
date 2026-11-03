@@ -66,8 +66,11 @@ laser never counts as a shake.
   of you and 0.8 m below eye level.
 - When scenery hides Mario from you, the part between you and him fades
   away until he is in view again.
-- Choosing a galaxy in the observatory domes, and the first-person view,
-  happen on the virtual screen.
+- The first-person view happens on the virtual screen.
+- Choosing a galaxy in an observatory dome shows the dome in 3D in front
+  of you; point at a galaxy the same way you point at the menus.
+- Arriving in a galaxy, its opening shots appear as small models in front
+  of you, and the view follows Mario's flight in.
 - Cutscenes play in the diorama. When one shows something far from Mario,
   the view blinks over to it, and blinks back to Mario when it's done.
 

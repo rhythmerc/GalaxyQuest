@@ -73,11 +73,16 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // turn the world).  A cut of the camera (its watched point jumping) is
     // another blink; back on Mario, a blink, facing as before.
     bool centre = player && (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) != 0;
-    bool away = player && !centre;
+    // (Without Mario, as through a galaxy's opening shots, the same.)
+    bool away = !centre;
+    bool overview = (cam.flags & PORT_GX_CAMERA_OVERVIEW) != 0;
     xm::Vec3 watch = vec(cam.watch);
     bool leaving = rig.valid && away && !rig.away;
     bool returning = rig.valid && !away && rig.away;
-    bool shotCut = rig.valid && away && rig.away && xm::length(watch - rig.lastWatch) > params.shotCutDistance;
+    // A cut: the watched point jumping shotCutDistance, or half a metre in
+    // the room at the world's scale (a shot of a whole planet moves far).
+    float cutDistance = fmaxf(params.shotCutDistance, 0.5f / fmaxf(rig.scale, 1e-6f));
+    bool shotCut = rig.valid && away && rig.away && xm::length(watch - rig.lastWatch) > cutDistance;
     float shotJump = rig.valid ? xm::length(watch - rig.lastWatch) : 0.0f;
     rig.lastWatch = watch;
     if (away) {
@@ -225,12 +230,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         if (leaving) {
             rig.homeForward = rig.forward;
             rig.homeUp = rig.up;
+            rig.homeValid = true;
+        } else if (away && !rig.away) {
+            rig.homeValid = false;  // away from the start: no facing to come back to
         }
-        if (returning) {
+        if (returning && rig.homeValid) {
             // The facing from before, carried over to Mario's up now.
             xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.homeUp, up), rig.homeForward), up);
             rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
-        } else if (teleport) {
+        } else if (teleport && !returning) {
             // The facing carried over to the new up, as for a gravity flip.
             xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
             rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
@@ -255,6 +263,19 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.pendingTurn = 0.0f;
     rig.away = away;
+    // A galaxy's opening shots: the world scaled so the eye is as far from
+    // the watched point as the game camera is (each shot reads as a model
+    // in front of the player), set at each blink and held through the shot.
+    if (away && overview) {
+        if (rig.snapped || rig.overviewScale <= 0.0f) {
+            float d = xm::length(vec(cam.pos) - watch);
+            float eye = xm::length(rig.anchor);
+            rig.overviewScale = d > 1.0f ? fminf(rig.scale, eye / d) : rig.scale;
+        }
+        rig.scale = rig.overviewScale;
+    } else {
+        rig.overviewScale = 0.0f;
+    }
     if (!rig.snapped) {
         xm::Vec3 prevUp = rig.up, prevFwd = rig.forward;
         // Follow Mario once he is more than followDeadZone away along the

@@ -599,7 +599,7 @@ namespace {
         static u32 sLoggedFlat = ~0u;
         u32 flat = flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_FLAT_DEMO | PORT_GX_CAMERA_FLAT_TRANSIT | PORT_GX_CAMERA_FLAT_ARRIVING |
                             PORT_GX_CAMERA_FLAT_FIRST_PERSON | PORT_GX_CAMERA_FLAT_DOME | PORT_GX_CAMERA_FLAT_FILE_SELECT | PORT_GX_CAMERA_POINTER_UI |
-                            PORT_GX_CAMERA_FLIGHT);
+                            PORT_GX_CAMERA_FLIGHT | PORT_GX_CAMERA_OVERVIEW | PORT_GX_CAMERA_MENU);
         const DemoDirector* demo = DemoFunction::getDemoDirector();
         static const char* sLoggedDemo = nullptr;
         const char* demoName = demo != nullptr ? demo->getCurrentDemoName() : nullptr;
@@ -621,6 +621,8 @@ namespace {
             char stage[64];
             escapeName(MR::getCurrentStageName(), stage, sizeof(stage));
             if (flags & PORT_GX_CAMERA_FLIGHT) strcat(why, " launch star flight");
+            if (flags & PORT_GX_CAMERA_OVERVIEW) strcat(why, " opening shots");
+            if ((flags & PORT_GX_CAMERA_MENU) && (pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger)) strcat(why, " dome");
             port_log("vr event: %s%s%s, pointer %s (mode %d), stage %s", (flags & PORT_GX_CAMERA_DIORAMA) ? "diorama" : "flat screen",
                      why[0] ? ":" : "", why, (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world", (int)pointerMode, stage);
         }
@@ -757,9 +759,13 @@ void GameScene::draw3D() const {
         u32 flags = 0;
         s32 pointerMode = MR::getStarPointerModeForPort();
         // Choosing a galaxy in an observatory dome means pointing at and
-        // dragging the galaxy spheres: shown on the flat screen, where the
-        // pointer lands exactly where the player aims.
+        // dragging the galaxy spheres: shown from the game camera, as the
+        // title and file select are (PORT_GX_CAMERA_MENU), where the pointer
+        // on the HUD panel lands exactly where the player aims
+        // (PETARI_FLAT_DOME=1: on the flat screen, as before).
         bool domeSelect = pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger;
+        static const bool sFlatDome = getenv("PETARI_FLAT_DOME") != nullptr;
+        bool flatDome = domeSelect && sFlatDome;
         // The first-person view looks out through Mario's eyes: also flat.
         // So are scripted transits (port_vr_transit_begin) while Mario is
         // still bound to the object carrying him: in the diorama he would
@@ -810,10 +816,19 @@ void GameScene::draw3D() const {
                 carried = true;  // launch stars and pipes, the only transits so far
             }
         }
-        // A galaxy's opening shots and Mario's flight into it are camera
-        // work too: shown on the screen, the diorama flew the whole world
-        // around the player.
-        bool arriving = isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera)) || isNerve(GET_NERVE(GameScene, GameSceneScenarioStarter));
+        // A galaxy's opening shots: in the diorama, on the point each shot
+        // watches behind a blink, the world scaled to the shot
+        // (PORT_GX_CAMERA_OVERVIEW).  Mario's flight into the galaxy: as a
+        // launch star's, the diorama following him, until he lands.
+        // (PETARI_FLAT_ARRIVING=1: both on the flat screen, as before.)
+        static const bool sFlatArriving = getenv("PETARI_FLAT_ARRIVING") != nullptr;
+        bool opening = isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera));
+        bool flyingIn = isNerve(GET_NERVE(GameScene, GameSceneScenarioStarter));
+        bool arriving = sFlatArriving && (opening || flyingIn);
+        if (!sFlatArriving && flyingIn && MR::isExistMario()) {
+            flight = true;
+            carried = true;
+        }
         // The title and file select: in the diorama too (PETARI_FLAT_MENU=1:
         // on the flat screen, as before).
         static const bool sFlatMenu = getenv("PETARI_FLAT_MENU") != nullptr;
@@ -832,17 +847,18 @@ void GameScene::draw3D() const {
         const char* demoName = demoDirector != nullptr ? demoDirector->getCurrentDemoName() : nullptr;
         bool talkDemo = demoName != nullptr && strcmp(demoName, "\x89\xef\x98\x62") == 0;
         bool flatDemo = MR::isDemoActive() && (talkDemo ? sFlatTalk : sFlatDemo);
-        if (!flatMenu && !flatDemo && !domeSelect && !MR::isFirstPersonCamera() && !transit && !arriving) {
+        if (!flatMenu && !flatDemo && !flatDome && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
-            if (MR::isStageFileSelect()) flags |= PORT_GX_CAMERA_MENU;
+            if (MR::isStageFileSelect() || domeSelect) flags |= PORT_GX_CAMERA_MENU;
+            if (opening) flags |= PORT_GX_CAMERA_OVERVIEW;
             if (teleported) flags |= PORT_GX_CAMERA_TELEPORT;
         } else {
             if (flatDemo) flags |= PORT_GX_CAMERA_FLAT_DEMO;
             if (transit) flags |= PORT_GX_CAMERA_FLAT_TRANSIT;
             if (arriving) flags |= PORT_GX_CAMERA_FLAT_ARRIVING;
             if (MR::isFirstPersonCamera()) flags |= PORT_GX_CAMERA_FLAT_FIRST_PERSON;
-            if (domeSelect) flags |= PORT_GX_CAMERA_FLAT_DOME;
+            if (flatDome) flags |= PORT_GX_CAMERA_FLAT_DOME;
             if (flatMenu) flags |= PORT_GX_CAMERA_FLAT_FILE_SELECT;
         }
         if (pointerMode <= StarPointerMode_PictureBook || domeSelect) {

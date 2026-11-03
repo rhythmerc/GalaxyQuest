@@ -95,6 +95,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_MARK_ZCLEAR_END 11
 #define PORT_GX_MARK_BALLOON_BEGIN 12  // a talk balloon (inside the HUD markers; port_gx_balloon says where)
 #define PORT_GX_MARK_BALLOON_END 13
+#define PORT_GX_MARK_WIPE 14  // a closed screen wipe drawn here (port_vr_wipe): what was drawn before it is under it
 // A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
 // words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
 // screen (left, top, right, bottom; fractions of the screen from its top
@@ -126,7 +127,8 @@ void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_OVERVIEW 32768 // a galaxy's opening shots: the diorama on each shot's point, scaled to the shot
 #define PORT_GX_CAMERA_EVENT 65536    // a demo's (event) camera is on (not a launch star's flight): its facing is followed by blinks
 #define PORT_GX_CAMERA_DOME 131072    // a dome's galaxy choice (with MENU): the galaxies are picked with the controller's 3D ray
-#define PORT_GX_CAMERA_FLAT_SCENARIO 262144  // a galaxy's scenario select (a 2D screen with a camera of its own): on the virtual screen
+#define PORT_GX_CAMERA_FLAT_SCENARIO 262144  // a galaxy's scenario select on the virtual screen (PETARI_FLAT_SCENARIO=1)
+#define PORT_GX_CAMERA_SCENARIO 524288        // a galaxy's scenario select, shown from its own camera (with MENU)
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

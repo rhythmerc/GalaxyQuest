@@ -413,6 +413,7 @@ struct Renderer::Impl {
     void evictCopies();
     bool snapshotTaken = false;    // the last execute() filled eye->depthSnapshot
     int hudDraws = 0;              // draws the last execute() sent to the HUD target
+    int drawsOverWipe = -1;        // draws after the last closed wipe (see Renderer::drawsOverWipe)
     EfbTarget* balloonTargets[kMaxBalloons] = {};  // talk balloons' own targets (setBalloonTargets)
     int balloonTargetCount = 0;
     int balloonDraws[kMaxBalloons] = {};  // draws the last execute() sent to each
@@ -2043,6 +2044,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     bool tagPlayer = eye && eye->depthSnapshot;
     snapshotTaken = false;
     hudDraws = 0;
+    int overWipe = -1;
     // Talk balloons go to their own targets (the frame's first balloon to
     // the first, and so on; any beyond them stay in the HUD), each cleared
     // at its first draw.
@@ -2309,6 +2311,17 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
                 snapshotTaken = true;
                 continue;
             }
+            if (it.marker == MARK_WIPE) {
+                // A closed wipe: the HUD so far is under it.
+                if (inHudSection && hudMode == HudMode::Target && hud) {
+                    clearTarget(*hud, true);
+                    hudDraws = 0;
+                    bound = nullptr;
+                    gs.forget();
+                }
+                overWipe = 0;
+                continue;
+            }
             if (it.marker == MARK_BALLOON_BEGIN || it.marker == MARK_BALLOON_END) {
                 if (balloonCount > 0 && inHudSection) {
                     if (it.marker == MARK_BALLOON_BEGIN) {
@@ -2390,6 +2403,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             setScissor(true, sx, t.height - sb, sr - sx > 0 ? sr - sx : 0, sb - st > 0 ? sb - st : 0);
         }
 
+        if (overWipe >= 0) overWipe++;
         if (toHudTarget) {
             if (curBalloon >= 0) {
                 balloonDraws[curBalloon]++;
@@ -2488,6 +2502,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // The picture for the composite (explicit MSAA renderbuffers; rendering
     // to the textures multisampled resolves them itself).
     resolveMsaa(efb);
+    if (hudMode != HudMode::Skip) drawsOverWipe = overWipe;
 }
 
 // ---------------------------------------------------------------------------
@@ -2881,6 +2896,7 @@ bool Renderer::frameBlank() const {
 
 bool Renderer::snapshotTaken() const { return sImpl && sImpl->snapshotTaken; }
 int Renderer::hudDrawCount() const { return sImpl ? sImpl->hudDraws : 0; }
+int Renderer::drawsOverWipe() const { return sImpl ? sImpl->drawsOverWipe : -1; }
 int Renderer::balloonDrawCount(int slot) const { return sImpl && slot >= 0 && slot < kMaxBalloons ? sImpl->balloonDraws[slot] : 0; }
 void Renderer::setBalloonTargets(EfbTarget* const* targets, int count) {
     if (!sImpl) return;

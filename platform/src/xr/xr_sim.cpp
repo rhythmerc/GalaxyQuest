@@ -242,7 +242,9 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     }
     simControllers(aimFrom, xm::normalize(aimAt - aimFrom));
     for (int i = 0; i < frames; i++) {
-        sTime += 1.0 / 72.0;
+        // (PETARI_XRSIM_HZ: the headless lockstep's 60, a frame per game frame.)
+        const double sStep = 1.0 / (getenv("PETARI_XRSIM_HZ") ? atof(getenv("PETARI_XRSIM_HZ")) : 72.0);
+        sTime += sStep;
         fi.time = sTime;
         float px, py;
         xm::Vec3 aimDir = xm::normalize(aimAt - aimFrom);  // unit, like the controller's

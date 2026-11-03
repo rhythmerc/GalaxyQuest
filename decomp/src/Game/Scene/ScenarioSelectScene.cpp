@@ -8,7 +8,9 @@
 #include "Game/System/GalaxyStatusAccessor.hpp"
 #include "Game/System/GameSequenceFunction.hpp"
 #include "Game/System/GameSystemFunction.hpp"
+#include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/LayoutUtil.hpp"
+#include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MutexHolder.hpp"
 #include "Game/Util/NerveUtil.hpp"
 #include "Game/Util/SceneUtil.hpp"
@@ -18,6 +20,8 @@
 #include <revolution/gx/GXEnum.h>
 #include <JSystem/J3DGraphBase/J3DDrawBuffer.hpp>
 #include <JSystem/J3DGraphBase/J3DSys.hpp>
+#include <JSystem/JUtility/JUTVideo.hpp>
+#include <stdlib.h>
 
 namespace NrvScenarioSelectScene {
     NEW_NERVE(ScenarioSelectSceneNrvDeactive, ScenarioSelectScene, Deactive);
@@ -121,6 +125,40 @@ void ScenarioSelectScene::calcViewAndEntry() {
     bool res = isExecForeground() && _28 == 0;
 
     if (res) {
+#ifdef TARGET_PC
+        // In VR the scenario select is shown from its own camera, as the
+        // title and file select are from theirs (PORT_GX_CAMERA_MENU): its
+        // stars and backdrop in front of the player, its 2D on the HUD
+        // panel.  The scene beneath leaves the frame's camera to it.  The
+        // watched point is where the stars stand (ScenarioSelectLayout puts
+        // them at the focal length's depth), so they are kMenuDepth away.
+        // PETARI_FLAT_SCENARIO=1: on the virtual screen instead.
+        {
+            static const bool sFlatScenario = getenv("PETARI_FLAT_SCENARIO") != nullptr;
+            float cam[PORT_GX_CAMERA_WORDS] = {};
+            const TPos3f& view = mCameraContext->getViewMtx();
+            const TPos3f& inv = mCameraContext->getInvViewMtx();
+            for (int r = 0; r < 3; r++) {
+                for (int col = 0; col < 4; col++) {
+                    cam[r * 4 + col] = view.mMtx[r][col];
+                }
+            }
+            f32 fovy = mCameraContext->getFovy();
+            f32 depth = (JUTVideo::getManager()->getEfbHeight() * 0.5f) / MR::tan(fovy * (PI / 180.0f) * 0.5f);
+            for (int i = 0; i < 3; i++) {
+                cam[12 + i] = inv.mMtx[i][3];                           // position
+                cam[15 + i] = inv.mMtx[i][3] - inv.mMtx[i][2] * depth;  // watched point, ahead
+                cam[18 + i] = inv.mMtx[i][1];                           // up
+                cam[21 + i] = inv.mMtx[i][1];
+            }
+            cam[24] = fovy;
+            u32 flags = sFlatScenario ? PORT_GX_CAMERA_FLAT_SCENARIO
+                                      : (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_MENU | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_SCENARIO);
+            memcpy(&cam[25], &flags, 4);
+            cam[26] = mCameraContext->getAspect();  // (MR::getAspect reads the game scene's, not there through a scene change)
+            port_gx_camera(cam);
+        }
+#endif
         OSLockMutex(&MR::MutexHolder< 0 >::sMutex);
         setupCameraMtx();
         j3dSys.mDrawBuffer[0] = _20;
@@ -132,6 +170,13 @@ void ScenarioSelectScene::calcViewAndEntry() {
 
 void ScenarioSelectScene::draw() const {
     bool res = isExecForeground() && _28 == 0;
+#ifdef TARGET_PC
+    static bool sLoggedRes = false;
+    if (res != sLoggedRes) {
+        sLoggedRes = res;
+        OSReport("vr event: scenario select %s\n", res ? "up (from its own camera)" : "done");
+    }
+#endif
 
     if (res) {
         OSLockMutex(&MR::MutexHolder< 0 >::sMutex);
@@ -145,9 +190,15 @@ void ScenarioSelectScene::draw() const {
         _24->frameInit();
         OSUnlockMutex(&MR::MutexHolder< 0 >::sMutex);
         MR::Effect::drawEffect3D(mEffectSystem, mCameraContext->getViewMtx());
+#ifdef TARGET_PC
+        port_gx_marker(PORT_GX_MARK_HUD_BEGIN);  // its 2D on the HUD panel
+#endif
         mScenarioLayout->draw();
         MR::Effect::drawEffect2D(mEffectSystem);
         mCinemaFrame->draw();
+#ifdef TARGET_PC
+        port_gx_marker(PORT_GX_MARK_HUD_END);
+#endif
     }
 }
 

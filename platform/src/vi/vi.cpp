@@ -61,6 +61,10 @@ static void viIrq() {
     OSWakeupThread(&sRetraceQueue);
 }
 
+// Headless lockstep (PETARI_LOCKSTEP_FROM): the retraces come only from
+// port_vi_retrace, one game frame per simulated headset frame.
+static std::atomic<int> sLockstep{0};
+
 static void viClock() {
     // NTSC / EURGB60 field rate.
     const int64_t period = 16683350;  // ns (1001/60000 s)
@@ -75,7 +79,7 @@ static void viClock() {
         if (now > next + period * 4) {
             next = now + period;  // resync after a long stall instead of bursting
         }
-        if (sPaused.load()) {
+        if (sPaused.load() || sLockstep.load()) {
             continue;  // no retrace: the game stays in VIWaitForRetrace
         }
         if (now - sExternalAt.load() < period * 4) {
@@ -101,6 +105,12 @@ void port_set_paused(int paused) {
 }
 
 int port_is_paused(void) { return sPaused.load(); }
+
+void port_vi_lockstep(int on) {
+    if (sLockstep.exchange(on ? 1 : 0) != (on ? 1 : 0)) {
+        port_log("vi: lockstep %s", on ? "on (retraces from the headless loop)" : "off");
+    }
+}
 
 void VIInit(void) {
     if (sInited) {

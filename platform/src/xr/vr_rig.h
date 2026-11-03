@@ -60,7 +60,7 @@ struct RigParams {
     // followed loosely, only past flightTrackDeadZone and at most
     // flightTrackRate, so his weaving does not swing the world.
     float flightScale = 0.7f;
-    float flightFollow = 0.06f;              // seconds
+    float flightFollow = 0.0f;               // seconds (0: exactly on him; any lag at flight speeds is metres)
     float flightAlignSpeed = 600.0f;         // game units per second
     float flightAlignAngle = 0.52f;          // radians (30 deg)
     float flightTrackDeadZone = 0.44f;       // radians (25 deg)

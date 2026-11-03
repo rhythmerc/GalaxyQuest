@@ -107,6 +107,7 @@ enum Marker : uint32_t {
     MARK_ZCLEAR_END = 11,
     MARK_BALLOON_BEGIN = 12,
     MARK_BALLOON_END = 13,
+    MARK_WIPE = 14,
 };
 
 struct Frame {

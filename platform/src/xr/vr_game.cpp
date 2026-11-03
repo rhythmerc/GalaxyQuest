@@ -434,7 +434,10 @@ bool sSkipForwarding = false;
 unsigned sSkipsSeen = 0;
 
 // Brightness of what is drawn over the view (panels, laser).
-float overlayBrightness() { return (1.0f - sFade) * (1.0f - sWipeDim) * (1.0f - sSkipDim); }
+// The HUD drew over the frame's closed wipe (the save prompt on returning
+// from a galaxy): the panels and the laser stay lit, the world dark.
+bool sHudOverWipe = false;
+float overlayBrightness() { return (1.0f - sFade) * (1.0f - (sHudOverWipe ? 0.0f : sWipeDim)) * (1.0f - sSkipDim); }
 
 gpu::EfbTarget sEye[2], sHud, sFlat;
 // World-space talk balloons (and the talk prompt): the renderer draws the
@@ -1014,6 +1017,9 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
     sWipeClosed = closed;
     sWipeRgb = rgb;
     sWipeFrame = frame;
+    // Closed: what is drawn after it this frame (a save prompt over a fade
+    // to black) is over it, and stays visible (Renderer::drawsOverWipe).
+    if (closed > 0.995f) port_gx_marker(PORT_GX_MARK_WIPE);
 }
 
 extern "C" void port_vr_wipe_covered(void) {
@@ -1044,7 +1050,8 @@ bool screenBlank() {
     float closed;
     unsigned int rgb;
     currentWipe(&kind, &closed, &rgb);
-    return !sSeenCamera || r.frameBlank() || (kind == 0 && closed > 0.995f);
+    // (Not with something drawn over the closed wipe: a save prompt.)
+    return !sSeenCamera || r.frameBlank() || (kind == 0 && closed > 0.995f && r.drawsOverWipe() <= 0);
 }
 }  // namespace
 
@@ -2149,6 +2156,7 @@ void prepareEyes(const FrameInfo& frame) {
     if (sStereoDone) {
         sHudFresh = true;
         sHudDraws = r.hudDrawCount();
+        sHudOverWipe = r.drawsOverWipe() > 0 && sHudDraws > 0;
         updateBalloon(frame, r);
         sSnapTaken[0] = sSnapTaken[1] = sMotionOn && r.snapshotTaken();
         sStereoFrames++;
@@ -2217,6 +2225,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             if (eye == 0) {
                 sHudFresh = true;
                 sHudDraws = r.hudDrawCount();
+                sHudOverWipe = r.drawsOverWipe() > 0 && sHudDraws > 0;
                 updateBalloon(frame, r);
             }
             sSnapTaken[eye] = sMotionOn && r.snapshotTaken();

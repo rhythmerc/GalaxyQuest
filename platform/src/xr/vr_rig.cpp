@@ -133,21 +133,24 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.centred = centre;
 
-    // Which way Mario flies (see RigParams::flightAlignSpeed).
-    if (flying && centre && dt > 0.0f) {
+    // Which way Mario flies (see RigParams::flightAlignSpeed), measured
+    // whenever he is there (also while the view is away on an opening's
+    // shot, so it faces his heading as it comes back to him mid-flight).
+    if (player && dt > 0.0f) {
+        xm::Vec3 p = vec(cam.player);
         if (rig.flightPrevValid) {
-            xm::Vec3 v = (target - rig.flightPrev) * (1.0f / dt);
+            xm::Vec3 v = (p - rig.flightPrev) * (1.0f / dt);
             rig.flightVel = rig.flightVel + (v - rig.flightVel) * blend(dt, 0.25f);
         }
-        rig.flightPrev = target;
+        rig.flightPrev = p;
         rig.flightPrevValid = true;
-    } else if (!flying) {
+    } else if (!player) {
         rig.flightVel = {0, 0, 0};
         rig.flightPrevValid = false;
-        rig.flightAligned = false;
     }
+    if (!flying) rig.flightAligned = false;
     xm::Vec3 flightAlong = flatten(rig.flightVel, rig.valid ? rig.up : up);
-    bool flightHeading = flying && centre && xm::length(flightAlong) > params.flightAlignSpeed;
+    bool flightHeading = flying && centre && rig.flightPrevValid && xm::length(flightAlong) > params.flightAlignSpeed;
     xm::Vec3 flightDir = flightHeading ? xm::normalize(flightAlong) : fwd;
 
     // A demo's camera facing far from the diorama (Mario posing with a star
@@ -290,10 +293,13 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         } else if (away && !rig.away && !rig.valid) {
             rig.homeValid = false;  // away from the start: no facing to come back to
         }
-        if (flightAlign) {
-            // Behind Mario as he flies (the up holds through the flight).
-            xm::Vec3 f = flatten(flightDir, rig.up);
+        if (flightAlign || (returning && flight && flightHeading)) {
+            // Behind Mario as he flies (the up holds through the flight);
+            // coming back to him mid-flight, at once (one blink, not two).
+            xm::Vec3 f = flatten(flightDir, flightAlign ? rig.up : up);
             rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : rig.forward;
+            rig.flightAligned = true;
+            if (returning) rig.homeValid = false;
         } else if ((returning && rig.homeValid && !returnToCamera) || home) {
             // The facing from before, carried over to Mario's up now.
             rig.forward = homeNow;

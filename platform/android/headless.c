@@ -178,9 +178,44 @@ int main(int argc, char** argv) {
     long long nextXrsim = start;
     void (*xrsimFn)(const char*, int, float, float) = (void (*)(const char*, int, float, float))dlsym(lib, "port_headless_xrsim");
     uint32_t lastButtons = 0;
+    // PETARI_LOCKSTEP_FROM=<s>: from then on the game advances one frame per
+    // simulated headset frame (both on a 60 Hz clock), however slowly the
+    // pictures render, so what moves (the diorama's follow, blinks) reads
+    // as in the headset; every PETARI_LOCKSTEP_SHOT frames (6) one is saved.
+    // Needs PETARI_XRSIM.
+    double lockFrom = envSet("PETARI_LOCKSTEP_FROM") ? atof(envSet("PETARI_LOCKSTEP_FROM")) : -1.0;
+    int lockShot = envSet("PETARI_LOCKSTEP_SHOT") ? atoi(envSet("PETARI_LOCKSTEP_SHOT")) : 6;
+    if (lockShot < 1) lockShot = 1;
+    int lockFrames = 0;
+    void (*lockstep)(int) = (void (*)(int))dlsym(lib, "port_vi_lockstep");
+    void (*retrace)(void) = (void (*)(void))dlsym(lib, "port_vi_retrace");
+    unsigned long long (*recordingFrame)(void) = (unsigned long long (*)(void))dlsym(lib, "port_gx_recording_frame");
     for (;;) {
         long long now = nowMs();
         if (now - start >= (long long)seconds * 1000) break;
+        if (lockFrom >= 0.0 && now - start >= (long long)(lockFrom * 1000.0) && shotIndex > 0 && lockstep && retrace && recordingFrame && xrsimFn &&
+            envSet("PETARI_XRSIM")) {
+            if (lockFrames == 0) {
+                lockstep(1);
+                setenv("PETARI_XRSIM_HZ", "60", 1);
+            }
+            // The input script runs on game time from here (a frame is
+            // 1/60 s), so presses land where they would in real time.
+            padAt(events, eventCount, (int)(lockFrom * 1000.0 + lockFrames * 1000.0 / 60.0), &pad);
+            if (inputSet) inputSet(0, &pad);
+            // One game frame: a retrace, then until it is recorded.
+            unsigned long long before = recordingFrame();
+            retrace();
+            for (int wait = 0; wait < 2000 && recordingFrame() == before; wait++) usleep(500);
+            if (lockFrames % lockShot == 0) {
+                snprintf(shot, sizeof(shot), "%s/../shots/lock_%05d_xr.png", argv[2], lockFrames / lockShot);
+                xrsimFn(shot, 1, 0.0f, -20.0f);
+            } else {
+                xrsimFn(NULL, 1, 0.0f, -20.0f);
+            }
+            lockFrames++;
+            continue;
+        }
         padAt(events, eventCount, (int)(now - start), &pad);
         if (wanderFrom >= 0 && now - start >= wanderFrom) wander(&pad, (int)(now - start - wanderFrom));
         if (now >= nextMemory) {

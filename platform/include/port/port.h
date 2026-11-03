@@ -125,6 +125,9 @@ int port_is_paused(void);
 // coming, the free-running 59.94 Hz clock stays quiet, so every game frame
 // stays on screen for the same whole number of display refreshes.
 void port_vi_retrace(void);
+// Headless only: retraces come from port_vi_retrace alone (the game advances
+// a frame per call), or from the VI clock again.
+void port_vi_lockstep(int on);
 
 // Cutscene skipping (platform/src/port/cutscene_skip.cpp; the game's side is
 // in port/compat.h).

@@ -159,6 +159,11 @@ public:
     bool snapshotTaken() const;
     // Draws the last render() sent to the HUD target (0: it stayed clear).
     int hudDrawCount() const;
+    // Draws after the frame's last closed wipe (MARK_WIPE) in the last
+    // render that drew the HUD (-1: no closed wipe): the save prompt over a
+    // fade to black.  In HudMode::Target the HUD drawn before the wipe is
+    // erased (it is under it).
+    int drawsOverWipe() const;
 
     // Camera recorded in the current frame (valid = false if none).
     const CameraInfo& camera() const;

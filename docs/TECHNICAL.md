@@ -33,7 +33,11 @@ Technical notes for people working on the port. For playing, see the
   his back if it was more than 30 degrees off, then the facing follows his
   heading loosely (only past a 25 degree dead zone, eased, at most 45
   degrees/s). The world shrinks to 0.7 of its size (`flight` in the rig's
-  log for the blink).
+  log for the blink), and the pivot stays exactly on Mario (any smoothing
+  lag at flight speeds left him metres ahead, a speck). His movement is
+  measured whenever he is there, so coming back to him from a galaxy's
+  opening shots in the middle of the flight in faces his heading at once:
+  one blink, not two (in lockstep, 0.8 s of black before).
   `PETARI_FLAT_ARRIVING=1` puts both back on the virtual screen (once the
   diorama flew the world around you through them).
 - Cutscenes (DemoDirector demos) and conversations stay in the diorama.
@@ -454,11 +458,15 @@ In the diorama:
   testing its targets). The galaxies' name plates hang in the room at
   their galaxies, as the talk balloons do (8 balloon panels now).
 - The first-person view is shown on the virtual screen.
-- So is a galaxy's scenario select (`PORT_GX_CAMERA_FLAT_SCENARIO`, while
-  `ScenarioSelectScene::isExecForeground`): Mario flying to the galaxy,
-  then its stars to choose from. It is a scene of its own drawn over the
-  game's, 2D and 3D with a camera of its own; in the diorama the view was
-  empty from the dome until the galaxy's opening. It is drawn over the
+- A galaxy's scenario select (Mario flying to the galaxy, then its stars
+  to choose from; while `ScenarioSelectScene::isExecForeground`) is a scene
+  of its own drawn over the game's, 2D and 3D with a camera of its own. It
+  hands the VR layer that camera (`PORT_GX_CAMERA_SCENARIO` with `MENU`,
+  the watched point at the stars' depth, the focal length) and the scene
+  beneath sends none, so it is shown from it as the file select is: its
+  stars and backdrop in front of you, its 2D between HUD markers on the
+  HUD panel. `PETARI_FLAT_SCENARIO=1` puts it on the virtual screen. It is
+  drawn over the
   scene's fade, closed while it is up, and the VR layer draws fades over
   the whole view: the scene controller reports that fade covered
   (`port_vr_wipe_covered`) before drawing the scenario select, whose own
@@ -475,7 +483,12 @@ In the diorama:
   camera pulls back to show the whole planet, which put the viewer inside
   it.
 - Screen wipes (fades, and the ring that closes on Mario) cover the whole
-  view instead of the HUD panel.
+  view instead of the HUD panel. A closed one leaves a marker in the frame
+  (`PORT_GX_MARK_WIPE`): the HUD drawn before it is erased (it is under
+  the wipe), and what is drawn after it (the save prompt on returning from
+  a galaxy, over a fade to black) keeps the HUD panel and the laser lit and
+  the virtual screen shown (`Renderer::drawsOverWipe`); both were dark, and
+  the save had to be done blind.
 - Water and heat haze sample a capture of the screen where each surface
   lands on it. The renderer recognises those texture coordinates (they
   match the game camera's projection) and uses the eye's screen position
@@ -566,6 +579,7 @@ controlled with environment variables:
 | `PETARI_VRTEST`, `PETARI_VRHEAD="x,y,z,yaw,pitch"`, `PETARI_VRSIZE=WxH[,WxH...]`, `PETARI_FOVEATE=gain[,gain...]` | Also render the frame through the VR rig; time an eye at each size (and with fixed foveation at each gain, 0 = none) |
 | `PETARI_GLSTEPS=a,b,...`, `PETARI_GLITEMS=n`, `PETARI_DUMP=n`, `PETARI_COPYDUMP=dir`, `PETARI_COPYDUMP_EYE=1` | Partial renders (also of the VR test view), batch list of every nth prepared frame (1: all; markers, depth state and the player tag per batch), register dump with the first n textures (default 16), EFB copies as PNGs (of the left eye with `PETARI_COPYDUMP_EYE`) |
 | `PETARI_STAGE="Galaxy[:scenario]"` | Enter that galaxy two seconds into ordinary gameplay (e.g. `HeavensDoorGalaxy:1`; `@EggStarGalaxy` goes through its scenario select, as a dome does, which the plain form runs hidden); `tools/galaxy_tour.sh` runs a list of galaxies and collects captures and crash reports in `out/tour/` |
+| `PETARI_LOCKSTEP_FROM=s`, `PETARI_LOCKSTEP_SHOT=n` | Headless with `PETARI_XRSIM`: from s seconds on, the game advances one frame per simulated headset frame (both on a 60 Hz clock, `port_vi_lockstep`), however slowly the pictures render, so motion (the diorama's follow, flights, blinks) reads as in the headset, and `PETARI_INPUT` runs on game time from then; every n frames (6) one is saved as `shots/lock_NNNNN_xr.png` |
 | `PETARI_MOVIE=n` | Play movie n (0 = PrologueA .. 6 = EndingB) two seconds into gameplay in a stage with a movie player (the castle garden or the observatory) |
 | `PETARI_NERVES=N`, `PETARI_THREADS=1` | Trace N state-machine transitions; dump emulated threads at exit |
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |

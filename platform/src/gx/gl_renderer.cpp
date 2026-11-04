@@ -413,6 +413,7 @@ struct Renderer::Impl {
     }
     GLuint vao(u32 flags);
     GLuint sampler(u32 mode0, u32 mode1, u32 levels);
+    void msaaDepthProbe();
     void upload(Prepared& p, bool syncPrograms);
     void workerMain();
     void requestLatest();
@@ -589,6 +590,7 @@ void Renderer::Impl::init() {
     port_log("gl: MSAA up to %dx: %s; multiview %s", maxSamples,
              framebufferTexture2DMultisample ? "rendering to textures multisampled" : msaaExplicit ? "renderbuffers resolved by blits" : "none",
              framebufferTextureMultisampleMultiview ? "rendering to textures multisampled" : "without MSAA");
+    if (debugEnv("PETARI_MSAA_PROBE")) msaaDepthProbe();
     loadShaderCache();
     ready = true;
 }
@@ -597,6 +599,163 @@ void Renderer::Impl::init() {
 // Programs: disk cache of linked binaries + background compilation
 // ---------------------------------------------------------------------------
 static const u32 kCacheMagic = 0x32434750;  // "PGC2"
+
+// PETARI_MSAA_PROBE=1 (tests): does a multisampled target's depth outlive a
+// render pass break?  Depth 0.5 is drawn, another framebuffer is drawn to,
+// then two quads test against it (LESS, depth 0.3 left and 0.7 right): kept,
+// the left one is drawn and the right one not.  For each way of attaching
+// the target, logged.
+void Renderer::Impl::msaaDepthProbe() {
+    const int N = 64;
+    std::string body =
+        "uniform vec4 u_rect; uniform float u_z;\n"
+        "void main() { vec2 c[4] = vec2[4](vec2(0, 0), vec2(1, 0), vec2(0, 1), vec2(1, 1));\n"
+        "  gl_Position = vec4(mix(u_rect.xy, u_rect.zw, c[gl_VertexID]), u_z, 1.0); }\n";
+    std::string fsSrc = "#version 320 es\nprecision highp float;\nuniform vec4 u_color;\nout vec4 o;\nvoid main() { o = u_color; }\n";
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fsSrc);
+    GLuint progs[2] = {linkProgram(compileShader(GL_VERTEX_SHADER, "#version 320 es\n" + body), fs),
+                       linkProgram(compileShader(GL_VERTEX_SHADER, "#version 320 es\n#extension GL_OVR_multiview2 : require\nlayout(num_views = 2) in;\n" + body), fs)};
+    typedef void (*StartTiling)(GLuint, GLuint, GLuint, GLuint, GLbitfield);
+    typedef void (*EndTiling)(GLbitfield);
+    StartTiling startTiling = (StartTiling)eglGetProcAddress("glStartTilingQCOM");
+    EndTiling endTiling = (EndTiling)eglGetProcAddress("glEndTilingQCOM");
+    GLuint vao = 0;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    // Something else drawn in between: the break.
+    GLuint otherTex = 0, other = 0;
+    glGenTextures(1, &otherTex);
+    glBindTexture(GL_TEXTURE_2D, otherTex);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, N, N);
+    glGenFramebuffers(1, &other);
+    glBindFramebuffer(GL_FRAMEBUFFER, other);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, otherTex, 0);
+    struct Variant {
+        const char* name;
+        int samples;
+        bool multiview;
+        GLenum depthFmt;
+        int qcom;  // 0 none, 1 tiling with depth preserved, 2 with the multisample bits too
+    };
+    const Variant variants[] = {
+        {"plain D24S8", 0, false, GL_DEPTH24_STENCIL8, 0},
+        {"msrtt D24S8", 2, false, GL_DEPTH24_STENCIL8, 0},
+        {"msrtt D24", 2, false, GL_DEPTH_COMPONENT24, 0},
+        {"msrtt D32F", 2, false, GL_DEPTH_COMPONENT32F, 0},
+        {"msrtt D24S8 qcom", 2, false, GL_DEPTH24_STENCIL8, 1},
+        {"msrtt D24S8 qcom+ms", 2, false, GL_DEPTH24_STENCIL8, 2},
+        {"multiview plain D24S8", 0, true, GL_DEPTH24_STENCIL8, 0},
+        {"multiview msrtt D24S8", 2, true, GL_DEPTH24_STENCIL8, 0},
+        {"multiview msrtt D24", 2, true, GL_DEPTH_COMPONENT24, 0},
+        {"multiview msrtt D24S8 qcom", 2, true, GL_DEPTH24_STENCIL8, 1},
+        {"multiview msrtt D24S8 qcom+ms", 2, true, GL_DEPTH24_STENCIL8, 2},
+    };
+    for (const Variant& v : variants) {
+        if (v.samples && !(v.multiview ? framebufferTextureMultisampleMultiview != nullptr : framebufferTexture2DMultisample != nullptr)) continue;
+        if (v.multiview && !framebufferTextureMultiview) continue;
+        if (v.qcom && !(startTiling && endTiling)) continue;
+        GLenum target = v.multiview ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+        GLuint tex[2] = {0, 0};
+        glGenTextures(2, tex);
+        glBindTexture(target, tex[0]);
+        v.multiview ? glTexStorage3D(target, 1, GL_RGBA8, N, N, 2) : glTexStorage2D(target, 1, GL_RGBA8, N, N);
+        glBindTexture(target, tex[1]);
+        v.multiview ? glTexStorage3D(target, 1, v.depthFmt, N, N, 2) : glTexStorage2D(target, 1, v.depthFmt, N, N);
+        GLenum depthAtt = v.depthFmt == GL_DEPTH24_STENCIL8 ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
+        GLuint fbo = 0, readFbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        if (v.multiview && v.samples) {
+            framebufferTextureMultisampleMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex[0], 0, v.samples, 0, 2);
+            framebufferTextureMultisampleMultiview(GL_FRAMEBUFFER, depthAtt, tex[1], 0, v.samples, 0, 2);
+        } else if (v.multiview) {
+            framebufferTextureMultiview(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex[0], 0, 0, 2);
+            framebufferTextureMultiview(GL_FRAMEBUFFER, depthAtt, tex[1], 0, 0, 2);
+        } else if (v.samples) {
+            framebufferTexture2DMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[0], 0, v.samples);
+            framebufferTexture2DMultisample(GL_FRAMEBUFFER, depthAtt, GL_TEXTURE_2D, tex[1], 0, v.samples);
+        } else {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[0], 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, depthAtt, GL_TEXTURE_2D, tex[1], 0);
+        }
+        GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (st != GL_FRAMEBUFFER_COMPLETE) {
+            port_log("gl: MSAA probe %s: incomplete (0x%x)", v.name, st);
+            glDeleteFramebuffers(1, &fbo);
+            glDeleteTextures(2, tex);
+            continue;
+        }
+        GLuint prog = progs[v.multiview ? 1 : 0];
+        glUseProgram(prog);
+        GLint rectLoc = glGetUniformLocation(prog, "u_rect"), zLoc = glGetUniformLocation(prog, "u_z"), colorLoc = glGetUniformLocation(prog, "u_color");
+        auto quad = [&](float x0, float x1, float depth, float r, float g) {
+            glUniform4f(rectLoc, x0, -1.0f, x1, 1.0f);
+            glUniform1f(zLoc, depth * 2.0f - 1.0f);
+            glUniform4f(colorLoc, r, g, 0.0f, 1.0f);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        };
+        const GLbitfield keep = 0x1 | 0x100 | (v.qcom == 2 ? 0x01000000u : 0u);  // COLOR0, DEPTH0 (, MULTISAMPLE0)
+        glViewport(0, 0, N, N);
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_BLEND);
+        if (v.qcom) startTiling(0, 0, N, N, 0);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_TRUE);
+        glClearColor(0, 0, 0, 1);
+        glClearDepthf(1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_ALWAYS);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        quad(-1.0f, 1.0f, 0.5f, 0, 0);  // depth 0.5 everywhere
+        if (v.qcom) endTiling(keep);
+        // The break.
+        glBindFramebuffer(GL_FRAMEBUFFER, other);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glClearColor(0, 0, 1, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glUseProgram(progs[0]);
+        glDisable(GL_DEPTH_TEST);
+        glUniform4f(glGetUniformLocation(progs[0], "u_rect"), -1, -1, 0, 0);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        // Back: the left quad nearer than 0.5, the right one further.
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glUseProgram(prog);
+        if (v.qcom) startTiling(0, 0, N, N, keep);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_FALSE);
+        quad(-1.0f, 0.0f, 0.3f, 0, 1);
+        quad(0.0f, 1.0f, 0.7f, 1, 0);
+        if (v.qcom) endTiling(0x1);
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glGenFramebuffers(1, &readFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, readFbo);
+        if (v.multiview) {
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex[0], 0, 1);
+        } else {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[0], 0);
+        }
+        u8 px[2][4] = {};
+        glReadPixels(N / 4, N / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px[0]);
+        glReadPixels(3 * N / 4, N / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px[1]);
+        bool nearDrawn = px[0][1] > 128, farDrawn = px[1][0] > 128;
+        port_log("gl: MSAA probe %s: near quad %s, far quad %s: depth %s", v.name, nearDrawn ? "drawn" : "hidden", farDrawn ? "drawn" : "hidden",
+                 nearDrawn && !farDrawn ? "kept" : nearDrawn && farDrawn ? "lost (far)" : !nearDrawn && !farDrawn ? "lost (near)" : "odd");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &readFbo);
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(2, tex);
+    }
+    glBindVertexArray(0);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteFramebuffers(1, &other);
+    glDeleteTextures(1, &otherTex);
+    glDeleteProgram(progs[0]);
+    glDeleteProgram(progs[1]);
+    glUseProgram(0);
+}
 
 void Renderer::Impl::loadShaderCache() {
     if (sShaderCachePath.empty()) {

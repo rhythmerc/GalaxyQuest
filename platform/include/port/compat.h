@@ -105,8 +105,6 @@ void port_input_use_tilt(float neutralPitchDeg);
 // itself instead: GL_EXT_shader_framebuffer_fetch).
 #define PORT_GX_MARK_FETCH_BEGIN 17
 #define PORT_GX_MARK_FETCH_END 18
-// The next EFB copy is the screen capture for indirect (refracting) objects.
-#define PORT_GX_MARK_INDIRECT_CAPTURE 19
 // A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
 // words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
 // screen (left, top, right, bottom; fractions of the screen from its top

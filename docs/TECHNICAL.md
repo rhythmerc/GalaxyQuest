@@ -388,11 +388,6 @@ In the diorama:
   recorded (`PETARI_MV_AB=shadow`) is identical outside the HUD (whose
   edges differ in any A/B). Observatory orb view on the Quest 3 (scale
   1.0, foveation high): 13.1-13.3 ms a frame before, 11.0 after.
-  The indirect objects' capture can be taken at the end of the frame for
-  the next instead (`gpu::setIndirectFromLastFrame`, the Dev tab's
-  "Refraction: last frame", off by default: refraction lags a frame and
-  sees the refracting objects themselves). In that view it saved only
-  ~0.1 ms: the copy at the end costs about what the break did.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with

@@ -30,8 +30,8 @@ namespace gpu {
 int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLSTOP")) : -1;
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
-// See setShadowPrepass and the others (gl_renderer.h).
-std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true}, gIndirectLastFrame{false};
+// See setShadowPrepass and setShadowFetch (gl_renderer.h).
+std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true};
 bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
 bool gCopiesAsRecorded = false;
 
@@ -166,7 +166,6 @@ struct Item {
     u32 copy[10];
     u32 copyPixFmt, copyCmode, copyZmode;
     u8 copyFetched;   // read back by draws that fetch the framebuffer instead: left out
-    u8 copyIndirect;  // the indirect objects' screen capture
     u32 marker;
 };
 
@@ -283,7 +282,6 @@ struct Builder {
     // (>> 5) of the copy left out (~0u: none yet), sampled by fetching.
     bool inFetch = false, fetchOn = false;
     u32 fetchAddr = ~0u;
-    bool nextIndirect = false;  // the next copy is the indirect capture
     // The shader key of the last draw, reused while nothing it depends on
     // changed (hashing a key for each of ~40,000 draws was most of the
     // preparation time).
@@ -1318,7 +1316,6 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     inFetch = false;
     fetchOn = gHasFetch && gShadowFetch.load();
     fetchAddr = ~0u;
-    nextIndirect = false;
     uidDirty = true;
     lastUidFlags = ~0u;
     drawStateDirty = true;
@@ -1407,9 +1404,6 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 fetchAddr = ~0u;
                 uidDirty = true;  // the keys of the draws in it differ
             }
-            if (it.marker == MARK_INDIRECT_CAPTURE) {
-                nextIndirect = true;
-            }
             items.push_back(it);
             break;
         }
@@ -1453,8 +1447,6 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 it.copyFetched = 1;
                 fetchAddr = it.copy[3] & 0xFFFFFF;
             }
-            it.copyIndirect = nextIndirect;
-            nextIndirect = false;
             items.push_back(it);
             // The XFB copy's source rectangle tells us the native EFB size.
             if ((it.copy[9] >> 14) & 1) {
@@ -2199,10 +2191,6 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // tiler, a store) for nothing.
     glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
     EfbTarget* bound = cur;
-    // The indirect objects' capture, taken at the end instead
-    // (setIndirectFromLastFrame): the next frame's see this one's picture.
-    bool deferIndirect = vrEye && hudMode == HudMode::Target && gIndirectLastFrame.load();
-    int deferredCopy = -1;
     // The VR eyes' closing Z clear, when nothing reads the depth after it.
     bool skipZClear = gPassHygiene && eye && !eye->flatStereo && hudMode == HudMode::Target && this->cur->zclearSkippable;
     int lastDepthUse = skipZClear ? this->cur->lastDepthUseNoZClear : this->cur->lastDepthUse;
@@ -2555,10 +2543,6 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         if (it.type == IT_COPY && it.copyFetched && !gCopiesAsRecorded) {
             continue;  // its draws fetch the framebuffer
         }
-        if (it.type == IT_COPY && it.copyIndirect && deferIndirect && !((it.copy[9] >> 11) & 1) && cur == &efb) {
-            deferredCopy = index;
-            continue;
-        }
         if (it.type == IT_COPY) {
             // Perf experiments: PETARI_NOCOPY=1 skips the frame's EFB copies
             // (not the display copy); =f<n> only those of copy format n
@@ -2715,14 +2699,6 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         clearTarget(*hud, true);
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
     }
-    if (deferredCopy >= 0) {
-        static bool sLogged = false;
-        if (!sLogged) {
-            sLogged = true;
-            port_log("gl: the indirect objects' capture taken at the end of the frame (item %d), for the next", deferredCopy);
-        }
-        doCopy(items[deferredCopy], efb, r, true);
-    }
     // The picture for the composite (explicit MSAA renderbuffers; rendering
     // to the textures multisampled resolves them itself).
     resolveMsaa(efb);
@@ -2736,7 +2712,6 @@ static Renderer::Impl* sImpl;
 
 void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
 void setShadowFetch(bool on) { gShadowFetch.store(on); }
-void setIndirectFromLastFrame(bool on) { gIndirectLastFrame.store(on); }
 bool shadowFetchSupported() { return gHasFetch; }
 
 bool Renderer::init() {

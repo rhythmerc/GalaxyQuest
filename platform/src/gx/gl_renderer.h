@@ -122,19 +122,14 @@ struct EyeView {
 
 // Ways the VR eyes avoid breaking their render pass for an EFB copy (each
 // such break stores both eyes' color and depth and loads them back, ~0.7 ms
-// at the usual resolution).  Switched on the dev panel; on by default but
-// the last, which changes the picture.
+// at the usual resolution).  On by default; switches on the dev panel.
 //  - Mario's shadow outline (PORT_GX_MARK_SHADOW_STRIP_*) is drawn and
 //    copied in a small target of its own before the eyes' pass starts.
 //  - The alpha copy his shadow's darkening reads back pixel for pixel
 //    (PORT_GX_MARK_FETCH_*) is left out: the draw reads the framebuffer
 //    (GL_EXT_shader_framebuffer_fetch, where the GPU has it).
-//  - Indirect (refracting) objects see the previous frame's finished picture
-//    instead of a capture of the scene so far (PORT_GX_MARK_INDIRECT_CAPTURE):
-//    the copy is taken after the pass, at the end of the frame.
 void setShadowPrepass(bool on);
 void setShadowFetch(bool on);
-void setIndirectFromLastFrame(bool on);
 bool shadowFetchSupported();
 
 class Renderer {

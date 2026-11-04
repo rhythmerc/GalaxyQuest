@@ -23,11 +23,6 @@ void CaptureScreenDirector::captureIfAllow(const char* pName) {
     const TimingInfo* pInfo = findFromName(pName);
 
     if (getUsingTiming() == pInfo && (getUsingTiming()->_C == 0 || _18)) {
-#ifdef TARGET_PC
-        if (pInfo != nullptr && strcmp(pInfo->mName, "Indirect") == 0) {
-            port_gx_marker(PORT_GX_MARK_INDIRECT_CAPTURE);
-        }
-#endif
         capture();
 
         _18 = false;

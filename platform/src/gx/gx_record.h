@@ -112,7 +112,6 @@ enum Marker : uint32_t {
     MARK_SHADOW_STRIP_END = 16,
     MARK_FETCH_BEGIN = 17,
     MARK_FETCH_END = 18,
-    MARK_INDIRECT_CAPTURE = 19,
 };
 
 struct Frame {

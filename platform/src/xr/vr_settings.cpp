@@ -231,7 +231,6 @@ void hintFetch(char* out, size_t size) {
 const Item kDevItems[] = {
     {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
     {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
-    {"dev_refraction_last_frame", "Refraction: last frame", "Refracting objects see the previous frame", kSwitch},
 };
 
 struct Tab {

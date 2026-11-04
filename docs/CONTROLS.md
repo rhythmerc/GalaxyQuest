@@ -275,9 +275,6 @@ rendering, saved like the rest (`dev_*` lines).
   the eyes' picture instead of in its corner, sparing the GPU a break.
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
-- **Refraction: last frame** (off): refracting objects (the Observatory's
-  orb) bend the previous frame's finished picture instead of a capture
-  taken while the frame is drawn. It lags a frame and they see themselves.
 
 The paused scene behind the menu changes as you change a setting, so you
 can judge it before you carry on. When the menu closes, the settings you

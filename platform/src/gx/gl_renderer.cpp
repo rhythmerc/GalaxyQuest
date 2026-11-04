@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -29,6 +30,10 @@ namespace gpu {
 int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLSTOP")) : -1;
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
+// See setShadowPrepass and the others (gl_renderer.h).
+std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true}, gIndirectLastFrame{false};
+bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
+bool gCopiesAsRecorded = false;
 
 // ---------------------------------------------------------------------------
 // Deferred GL deletes (texture images die on whichever thread drops them)
@@ -160,6 +165,8 @@ struct Item {
     // Copy: BP 0x49..0x52 values plus PE state at that point.
     u32 copy[10];
     u32 copyPixFmt, copyCmode, copyZmode;
+    u8 copyFetched;   // read back by draws that fetch the framebuffer instead: left out
+    u8 copyIndirect;  // the indirect objects' screen capture
     u32 marker;
 };
 
@@ -272,6 +279,11 @@ struct Builder {
     bool inSky = false;     // between sky markers: drawn around the game camera
     bool inPlayer = false;  // between player markers
     bool inPointer = false; // between pointer markers: the pointer's 2D cursor
+    // Between the fetch markers, with framebuffer fetch on: the address
+    // (>> 5) of the copy left out (~0u: none yet), sampled by fetching.
+    bool inFetch = false, fetchOn = false;
+    u32 fetchAddr = ~0u;
+    bool nextIndirect = false;  // the next copy is the indirect capture
     // The shader key of the last draw, reused while nothing it depends on
     // changed (hashing a key for each of ~40,000 draws was most of the
     // preparation time).
@@ -364,6 +376,10 @@ struct Renderer::Impl {
     // The explicit kind: the multisampled renderbuffers into the textures.
     void resolveMsaa(EfbTarget& t);
     std::vector<int> itemOrder;  // execute(): the items in the order replayed (empty: as recorded)
+    // Mario's shadow outline drawn apart (setShadowPrepass): its part target,
+    // and the outline's items (first, last) in the current frame.
+    EfbTarget stripTarget;
+    EfbTarget* prepareStrip(EfbTarget& efb, bool multiview, int* first, int* last, Renderer& r);
 
     // The frame being replayed.
     std::unique_ptr<Prepared> cur;
@@ -536,6 +552,13 @@ void Renderer::Impl::init() {
         if (!copyProgramMv) framebufferTextureMultiview = nullptr;
     }
     port_log("gl: multiview %s", framebufferTextureMultiview ? "available" : mv2 ? "off (PETARI_NO_MULTIVIEW)" : "not supported");
+    // Framebuffer fetch (Mario's shadow darkening reads the framebuffer
+    // instead of a copy of it; PETARI_NO_FETCH=1 keeps the copy).
+    for (GLint i = 0; i < numExt; i++) {
+        if (!strcmp((const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i), "GL_EXT_shader_framebuffer_fetch")) gHasFetch = true;
+    }
+    if (debugEnv("PETARI_NO_FETCH")) gHasFetch = false;
+    port_log("gl: framebuffer fetch %s", gHasFetch ? "available" : "not used");
 
     // MSAA for the eye targets (Renderer::createTarget's samples).
     bool msrtt2 = false, mvMsrtt = false;
@@ -1292,6 +1315,10 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     inSky = false;
     inPlayer = false;
     inPointer = false;
+    inFetch = false;
+    fetchOn = gHasFetch && gShadowFetch.load();
+    fetchAddr = ~0u;
+    nextIndirect = false;
     uidDirty = true;
     lastUidFlags = ~0u;
     drawStateDirty = true;
@@ -1375,6 +1402,14 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 inPointer = it.marker == MARK_POINTER_BEGIN;
                 drawStateDirty = true;  // the draw record changes
             }
+            if (it.marker == MARK_FETCH_BEGIN || it.marker == MARK_FETCH_END) {
+                inFetch = it.marker == MARK_FETCH_BEGIN && fetchOn;
+                fetchAddr = ~0u;
+                uidDirty = true;  // the keys of the draws in it differ
+            }
+            if (it.marker == MARK_INDIRECT_CAPTURE) {
+                nextIndirect = true;
+            }
             items.push_back(it);
             break;
         }
@@ -1414,6 +1449,12 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             it.copyCmode = bp[0x41];
             it.copyZmode = bp[0x40];
             c += 10;
+            if (inFetch && !((it.copy[9] >> 14) & 1)) {
+                it.copyFetched = 1;
+                fetchAddr = it.copy[3] & 0xFFFFFF;
+            }
+            it.copyIndirect = nextIndirect;
+            nextIndirect = false;
             items.push_back(it);
             // The XFB copy's source rectangle tells us the native EFB size.
             if ((it.copy[9] >> 14) & 1) {
@@ -1476,8 +1517,14 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             // full-screen draws after the frame's camera.
             it.useVr = perspective && fullscreen && !inHud && cam.valid;
 
-            if (uidDirty || flags != lastUidFlags || inHud != lastUidHud) {
+            if (uidDirty || inFetch || flags != lastUidFlags || inHud != lastUidHud) {
                 ShaderUid uid = makeShaderUid(bp, xfRegs, flags, inHud);
+                if (inFetch && fetchAddr != ~0u) {
+                    u32 used = usedTexUnits(bp);
+                    for (int t = 0; t < 8; t++) {
+                        if (((used >> t) & 1) && boundTex[t] == (0x80000000u | fetchAddr)) uid.fetchTex |= 1u << t;
+                    }
+                }
                 // Screen texgens depend on each draw's matrices: such keys
                 // are never reused.
                 bool perDraw = false;
@@ -1792,9 +1839,12 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
     bool clear = (ctrl >> 11) & 1;
     float fx = (float)src.width / (float)nativeW, fy = (float)src.height / (float)nativeH;
 
-    // Source rectangle in target pixels (GL origin bottom-left).
+    // Source rectangle in target pixels (GL origin bottom-left; a part
+    // target's own pixels, from its origin).
     int sx0 = (int)lroundf(x * fx), sx1 = (int)lroundf((x + w) * fx);
     int sy1 = src.height - (int)lroundf(y * fy), sy0 = src.height - (int)lroundf((y + h) * fy);
+    sx0 -= src.originX, sx1 -= src.originX;
+    sy0 -= src.originY, sy1 -= src.originY;
     // MSAA: the copy reads the resolved textures (rendering to them
     // multisampled resolves as the pass ends, at the next bind).
     resolveMsaa(src);
@@ -1914,7 +1964,8 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         // the clear instead of loading the old contents.  Depth is cleared
         // with its stencil (one D24S8 buffer; the stencil only holds
         // SpaceWarp's player tags): clearing half of it means loading it.
-        bool whole = gPassHygiene && sx0 <= 0 && sy0 <= 0 && sx1 >= src.width && sy1 >= src.height;
+        int partW = std::min(src.width - src.originX, src.texWidth()), partH = std::min(src.height - src.originY, src.texHeight());
+        bool whole = gPassHygiene && sx0 <= 0 && sy0 <= 0 && sx1 >= partW && sy1 >= partH;
         if (whole) {
             GLenum drop[3];
             GLsizei n = 0;
@@ -1955,6 +2006,74 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
             glClear(mask);
         }
     }
+}
+
+// Mario's shadow outline (PORT_GX_MARK_SHADOW_STRIP_*), drawn apart from
+// the eyes: its items (one section outside the HUD, with an EFB copy and
+// no draw sampling one) and a part target of efb's scale covering what they
+// copy.  Null if the frame has no such section.  It starts from the
+// frame's clear instead of whatever the scene left in that corner.
+EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* first, int* last, Renderer& r) {
+    const std::vector<Item>& items = cur->items;
+    int b = -1, e = -1;
+    bool inHud = false;
+    for (int i = 0; i < (int)items.size(); i++) {
+        const Item& it = items[i];
+        if (it.type != IT_MARKER) continue;
+        if (it.marker == MARK_HUD_BEGIN || it.marker == MARK_HUD_END) inHud = it.marker == MARK_HUD_BEGIN;
+        if (it.marker == MARK_SHADOW_STRIP_BEGIN) {
+            if (b >= 0 || inHud) return nullptr;  // one section, in the scene
+            b = i;
+        } else if (it.marker == MARK_SHADOW_STRIP_END && b >= 0 && e < 0) {
+            e = i;
+        }
+    }
+    if (b < 0 || e < 0) return nullptr;
+    // What the section copies, in native EFB pixels (top-left origin): what
+    // its draws leave elsewhere is not kept (its circle mask is drawn with
+    // a full-screen viewport, inside the outline's square).
+    int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+    bool copies = false;
+    for (int i = b + 1; i < e; i++) {
+        const Item& it = items[i];
+        if (it.type == IT_MARKER) return nullptr;
+        if (it.type == IT_COPY) {
+            if ((it.copy[9] >> 14) & 1) return nullptr;  // a display copy
+            int cx = (int)(it.copy[1] & 0x3FF), cy = (int)((it.copy[1] >> 10) & 0x3FF);
+            int cw = (int)(it.copy[2] & 0x3FF) + 1, ch = (int)((it.copy[2] >> 10) & 0x3FF) + 1;
+            x0 = std::min(x0, cx), y0 = std::min(y0, cy), x1 = std::max(x1, cx + cw), y1 = std::max(y1, cy + ch);
+            copies = true;
+        } else if (it.type == IT_DRAW) {
+            if (it.useVr || it.hud) return nullptr;
+            for (int u = 0; u < 8; u++) {
+                if ((it.texMask & (1u << u)) && it.tex[u] != ~0u && (it.tex[u] & 0x80000000u)) return nullptr;
+            }
+        }
+    }
+    int nw = (int)cur->nativeW, nh = (int)cur->nativeH;
+    x0 = std::max(x0, 0), y0 = std::max(y0, 0), x1 = std::min(x1, nw), y1 = std::min(y1, nh);
+    if (!copies || x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > nw * nh / 4) return nullptr;
+    // In efb's pixels (GL origin bottom-left), a pixel to spare each side.
+    float fx = (float)efb.width / (float)nw, fy = (float)efb.height / (float)nh;
+    int px0 = std::max(0, (int)floorf(x0 * fx) - 1), px1 = std::min(efb.width, (int)ceilf(x1 * fx) + 1);
+    int py0 = std::max(0, efb.height - (int)ceilf(y1 * fy) - 1), py1 = std::min(efb.height, efb.height - (int)floorf(y0 * fy) + 1);
+    int w = px1 - px0, h = py1 - py0;
+    if (w <= 0 || h <= 0) return nullptr;
+    int layers = multiview ? 2 : 1;
+    EfbTarget& s = stripTarget;
+    if (!s.fbo || s.layers != layers || s.samples != efb.samples || s.texW < w || s.texH < h) {
+        int tw = (std::max(w, s.fbo && s.layers == layers ? s.texW : 0) + 63) & ~63;
+        int th = (std::max(h, s.fbo && s.layers == layers ? s.texH : 0) + 63) & ~63;
+        if (s.fbo) r.destroyTarget(s);
+        s = r.createTarget(tw, th, layers, efb.samples);
+        if (!s.fbo) return nullptr;
+        s.texW = tw, s.texH = th;
+        port_log("gl: Mario's shadow outline drawn apart, in a %dx%d target (%d layers)", tw, th, layers);
+    }
+    s.width = efb.width, s.height = efb.height;
+    s.originX = px0, s.originY = py0;
+    *first = b, *last = e;
+    return &s;
 }
 
 void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, EfbTarget* hud, HudMode hudMode, Renderer& r) {
@@ -2041,7 +2160,12 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         glClearStencil(0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     };
-    clearTarget(efb, false);
+    // Mario's shadow outline (setShadowPrepass): in the VR eyes it is drawn
+    // and copied in a small target of its own before the eyes' pass (which
+    // then starts with its clear when the outline is done).
+    int stripFirst = -1, stripLast = -1;
+    EfbTarget* strip = vrEye && gShadowPrepass.load() && !gCopiesAsRecorded ? prepareStrip(efb, multiview, &stripFirst, &stripLast, r) : nullptr;
+    clearTarget(strip ? *strip : efb, false);
     // The HUD target is cleared when its first draw comes (or at the end),
     // so the EFB's pass is not broken by it before the scene is drawn.
     bool hudCleared = hudMode != HudMode::Target;
@@ -2069,12 +2193,16 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
     }
 
-    EfbTarget* cur = &efb;
+    EfbTarget* cur = strip ? strip : &efb;
     // Framebuffers are bound only when something is drawn, copied or cleared
     // in them: a bind with nothing after it ends the pass before (on the
     // tiler, a store) for nothing.
-    glBindFramebuffer(GL_FRAMEBUFFER, efb.fbo);
-    EfbTarget* bound = &efb;
+    glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+    EfbTarget* bound = cur;
+    // The indirect objects' capture, taken at the end instead
+    // (setIndirectFromLastFrame): the next frame's see this one's picture.
+    bool deferIndirect = vrEye && hudMode == HudMode::Target && gIndirectLastFrame.load();
+    int deferredCopy = -1;
     // The VR eyes' closing Z clear, when nothing reads the depth after it.
     bool skipZClear = gPassHygiene && eye && !eye->flatStereo && hudMode == HudMode::Target && this->cur->zclearSkippable;
     int lastDepthUse = skipZClear ? this->cur->lastDepthUseNoZClear : this->cur->lastDepthUse;
@@ -2307,9 +2435,32 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             }
         }
     }
+    if (strip) {
+        // The outline first, then (-1) the eyes' clear and the rest.
+        std::vector<int> base;
+        if (order.empty()) {
+            for (int i = 0; i < (int)items.size(); i++) base.push_back(i);
+        } else {
+            base.swap(order);
+        }
+        order.clear();
+        for (int i = stripFirst; i <= stripLast; i++) order.push_back(i);
+        order.push_back(-1);
+        for (int i : base) {
+            if (i < stripFirst || i > stripLast) order.push_back(i);
+        }
+    }
     size_t itemCount = order.empty() ? items.size() : order.size();
     for (size_t oi = 0; oi < itemCount; oi++) {
         int index = order.empty() ? (int)oi : order[oi];
+        if (index < 0) {
+            // The outline is done: on to the eyes.
+            clearTarget(efb, false);
+            cur = &efb;
+            bound = &efb;
+            gs.forget();
+            continue;
+        }
         const Item& it = items[index];
         if (it.type == IT_MARKER && (it.marker == MARK_ZCLEAR_BEGIN || it.marker == MARK_ZCLEAR_END)) {
             inZClear = it.marker == MARK_ZCLEAR_BEGIN;
@@ -2401,6 +2552,13 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             continue;
         }
         bool toHudTarget = inHudSection && hudMode == HudMode::Target;
+        if (it.type == IT_COPY && it.copyFetched && !gCopiesAsRecorded) {
+            continue;  // its draws fetch the framebuffer
+        }
+        if (it.type == IT_COPY && it.copyIndirect && deferIndirect && !((it.copy[9] >> 11) & 1) && cur == &efb) {
+            deferredCopy = index;
+            continue;
+        }
         if (it.type == IT_COPY) {
             // Perf experiments: PETARI_NOCOPY=1 skips the frame's EFB copies
             // (not the display copy); =f<n> only those of copy format n
@@ -2426,13 +2584,13 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         EfbTarget& t = *cur;
         float fx = (float)t.width / (float)nativeW, fy = (float)t.height / (float)nativeH;
         if (it.useVr && vrEye) {
-            setViewport(0, 0, t.width, t.height);
+            setViewport(-t.originX, -t.originY, t.width, t.height);
             setScissor(false, 0, 0, 0, 0);
         } else {
             int vx = (int)lroundf(it.vp[0] * fx), vw = (int)lroundf(it.vp[2] * fx);
             int vh = (int)lroundf(it.vp[3] * fy);
             int vy = t.height - (int)lroundf(it.vp[1] * fy) - vh;
-            setViewport(vx, vy, vw, vh);
+            setViewport(vx - t.originX, vy - t.originY, vw, vh);
             int sx = (int)lroundf(it.sc[0] * fx), sr = (int)lroundf(it.sc[2] * fx);
             int st = (int)lroundf(it.sc[1] * fy), sb = (int)lroundf(it.sc[3] * fy);
             if (it.hud && eye && eye->flatStereo && eye->stereo[3] != 0.0f) {
@@ -2446,7 +2604,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
                 sx = moved(sx);
                 sr = moved(sr);
             }
-            setScissor(true, sx, t.height - sb, sr - sx > 0 ? sr - sx : 0, sb - st > 0 ? sb - st : 0);
+            setScissor(true, sx - t.originX, t.height - sb - t.originY, sr - sx > 0 ? sr - sx : 0, sb - st > 0 ? sb - st : 0);
         }
 
         if (overWipe >= 0) overWipe++;
@@ -2493,6 +2651,18 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             prog = cutActive && it.useVr && this->cur->mvCutProgs[i] ? this->cur->mvCutProgs[i] : this->cur->mvProgs[i];
         } else if (cutActive && it.useVr && it.uid < cutProgs.size() && cutProgs[it.uid]) {
             prog = cutProgs[it.uid];
+        }
+        if (gCopiesAsRecorded && this->cur->uids[it.uid].fetchTex) {
+            // The draw sampling the copy instead of fetching (compiled now).
+            ShaderUid u = this->cur->uids[it.uid];
+            u.fetchTex = 0;
+            if (mvDraw) {
+                u.multiview = 1;
+                for (int t = 0; t < 8; t++) {
+                    if ((it.texMask & (1u << t)) && it.tex[t] != ~0u && (it.tex[t] & 0x80000000u)) u.arrayTex |= 1u << t;
+                }
+            }
+            prog = program(u, true);
         }
         if (prog != lastProgram) {
             glUseProgram(prog);
@@ -2545,6 +2715,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         clearTarget(*hud, true);
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
     }
+    if (deferredCopy >= 0) {
+        static bool sLogged = false;
+        if (!sLogged) {
+            sLogged = true;
+            port_log("gl: the indirect objects' capture taken at the end of the frame (item %d), for the next", deferredCopy);
+        }
+        doCopy(items[deferredCopy], efb, r, true);
+    }
     // The picture for the composite (explicit MSAA renderbuffers; rendering
     // to the textures multisampled resolves them itself).
     resolveMsaa(efb);
@@ -2555,6 +2733,11 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
 // Public interface
 // ---------------------------------------------------------------------------
 static Renderer::Impl* sImpl;
+
+void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
+void setShadowFetch(bool on) { gShadowFetch.store(on); }
+void setIndirectFromLastFrame(bool on) { gIndirectLastFrame.store(on); }
+bool shadowFetchSupported() { return gHasFetch; }
 
 bool Renderer::init() {
     if (!sImpl) {

@@ -108,6 +108,11 @@ enum Marker : uint32_t {
     MARK_BALLOON_BEGIN = 12,
     MARK_BALLOON_END = 13,
     MARK_WIPE = 14,
+    MARK_SHADOW_STRIP_BEGIN = 15,
+    MARK_SHADOW_STRIP_END = 16,
+    MARK_FETCH_BEGIN = 17,
+    MARK_FETCH_END = 18,
+    MARK_INDIRECT_CAPTURE = 19,
 };
 
 struct Frame {

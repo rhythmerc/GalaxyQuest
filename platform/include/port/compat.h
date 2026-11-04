@@ -96,6 +96,17 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_MARK_BALLOON_BEGIN 12  // a talk balloon (inside the HUD markers; port_gx_balloon says where)
 #define PORT_GX_MARK_BALLOON_END 13
 #define PORT_GX_MARK_WIPE 14  // a closed screen wipe drawn here (port_vr_wipe): what was drawn before it is under it
+// Mario's shadow outline: drawn into a corner of the EFB and copied from it,
+// whatever the scene there (the renderer may draw it apart, before the scene).
+#define PORT_GX_MARK_SHADOW_STRIP_BEGIN 15
+#define PORT_GX_MARK_SHADOW_STRIP_END 16
+// An EFB copy read back where it was taken, pixel for pixel, by the draws
+// after it up to the end marker (the renderer may read the framebuffer
+// itself instead: GL_EXT_shader_framebuffer_fetch).
+#define PORT_GX_MARK_FETCH_BEGIN 17
+#define PORT_GX_MARK_FETCH_END 18
+// The next EFB copy is the screen capture for indirect (refracting) objects.
+#define PORT_GX_MARK_INDIRECT_CAPTURE 19
 // A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
 // words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
 // screen (left, top, right, bottom; fractions of the screen from its top

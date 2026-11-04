@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "../gx/gl_renderer.h"
 #include "port/heap_routing.h"
 #include "port/port.h"
 #include "ui_canvas.h"
@@ -93,7 +94,7 @@ void hintPassthrough(char* out, size_t size) {
     }
 }
 void hintStereo(char* out, size_t size) { hintScreenOnly(out, size, "A picture for each eye"); }
-void hintDiorama(char* out, size_t size) { snprintf(out, size, "%s", giantOn() ? "Used while the giant screen is off" : "How far away Mario stands"); }
+void hintDiorama(char* out, size_t size) { snprintf(out, size, "%s", giantOn() ? "Used while the giant screen is off" : "How far away Mario stands, at world size 1.0"); }
 void hintScreenTilt(char* out, size_t size) { hintScreenOnly(out, size, "Lift it all to look up or lie back"); }
 void hintDioramaTilt(char* out, size_t size) {
     snprintf(out, size, "%s", giantOn() ? "Used while the giant screen is off" : "Lift it all to look ahead, not down");
@@ -184,9 +185,9 @@ const Item kScreenItems[] = {
 };
 const Item kDioramaItems[] = {
     {"diorama_distance", "Diorama distance", nullptr, kSlider, 0.6f, 4.0f, 0.1f, "%.1f m", nullptr, hintDiorama},
-    {"diorama_height", "Height", "Mario below your eyes", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
+    {"diorama_height", "Height", "Mario below your eyes, at world size 1.0", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
     {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintDioramaTilt, nullptr, tiltText},
-    {"diorama_scale", "World size", "1.0 is the usual size", kStepper, 0.5f, 3.0f, 0.1f, "%.1f"},
+    {"diorama_scale", "World size", "Mario's distance and height go with it", kStepper, 0.5f, 3.0f, 0.1f, "%.1f"},
     {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
 };
 // How the diorama moves with Mario (and what softens it).
@@ -222,6 +223,16 @@ const Item kGameItems[] = {
      spinStrengthText},
     {"skip_hold", "Hold A to skip", "Cutscenes and dialogues", kStepper, 0.0f, 3.0f, 0.25f, nullptr, nullptr, nullptr, nullptr, skipText},
 };
+// Developer switches: ways the eyes' render pass is kept whole, to compare.
+bool fetchUsable() { return gpu::shadowFetchSupported(); }
+void hintFetch(char* out, size_t size) {
+    snprintf(out, size, "%s", fetchUsable() ? "Reads the frame instead of a copy of it" : "Not supported by this GPU");
+}
+const Item kDevItems[] = {
+    {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
+    {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
+    {"dev_refraction_last_frame", "Refraction: last frame", "Refracting objects see the previous frame", kSwitch},
+};
 
 struct Tab {
     const char* name;
@@ -232,12 +243,13 @@ const int kMaxItems = 9;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
-                     TAB("Game", kGameItems)};
+                     TAB("Game", kGameItems), TAB("Dev", kDevItems)};
 FITS(kScreenItems);
 FITS(kDioramaItems);
 FITS(kComfortItems);
 FITS(kPictureItems);
 FITS(kGameItems);
+FITS(kDevItems);
 #undef TAB
 #undef FITS
 const int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
@@ -281,7 +293,10 @@ const xm::Vec3 kCenter{0.60f, -0.12f, -0.88f};
 // Layout, in texture pixels (top-down rows).  Under the title, the tabs;
 // under them the tab's settings, one row each (a slider takes two).
 const float kDefaultsX0 = 448.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDefaultsY1 = 70.0f;
-const float kTabsY0 = 92.0f, kTabsY1 = 148.0f, kTabsX0 = 24.0f, kTabW = (kTexW - 48.0f) / kTabCount;
+// The last tab (Dev) has no room in the row: its button is in the title's.
+const int kRowTabs = kTabCount - 1;
+const float kDevX0 = 336.0f, kDevX1 = 428.0f;
+const float kTabsY0 = 92.0f, kTabsY1 = 148.0f, kTabsX0 = 24.0f, kTabW = (kTexW - 48.0f) / kRowTabs;
 const float kRowsTop = 172.0f, kRowH = 124.0f;
 const float kControlY = 42.0f;  // a row's control, below the row's top
 const float kButtonR = 30.0f;
@@ -391,13 +406,15 @@ void drawPanel() {
     c.roundRect(kDefaultsX0, kDefaultsY0, kDefaultsX1, kDefaultsY1, 23.0f, fill({kDefaults, 0}));
     c.text((kDefaultsX0 + kDefaultsX1) * 0.5f, 56, kFontSmall, "Defaults", rgb(230, 234, 242), 1);
 
-    // Tabs.
+    // Tabs (the last one's button beside Defaults).
     for (int t = 0; t < kTabCount; t++) {
-        float x0 = kTabsX0 + kTabW * t + 3.0f, x1 = kTabsX0 + kTabW * (t + 1) - 3.0f;
+        bool row = t < kRowTabs;
+        float x0 = row ? kTabsX0 + kTabW * t + 3.0f : kDevX0, x1 = row ? kTabsX0 + kTabW * (t + 1) - 3.0f : kDevX1;
+        float y0 = row ? kTabsY0 : kDefaultsY0, y1 = row ? kTabsY1 : kDefaultsY1;
         Hit h{kTabButton, t};
         Color back = t == sTab ? accent : sPressed == h || sHover == h ? rgb(84, 93, 116) : rgb(44, 49, 62);
-        c.roundRect(x0, kTabsY0, x1, kTabsY1, 20.0f, back);
-        c.text((x0 + x1) * 0.5f, kTabsY0 + 38.0f, kFontSmall, kTabs[t].name, t == sTab ? white : bright, 1);
+        c.roundRect(x0, y0, x1, y1, row ? 20.0f : 23.0f, back);
+        c.text((x0 + x1) * 0.5f, row ? kTabsY0 + 38.0f : 56.0f, kFontSmall, kTabs[t].name, t == sTab ? white : bright, 1);
     }
 
     // A round - or + button.
@@ -644,7 +661,8 @@ void describe(const Hit& h, char* out, size_t size) {
 Hit hitAt(float x, float y) {
     auto near = [](float x, float y, float cx, float cy, float r) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r; };
     if (x >= kDefaultsX0 - 8 && x <= kDefaultsX1 + 8 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kDefaults, 0};
-    if (y >= kTabsY0 - 6 && y <= kTabsY1 + 6 && x >= kTabsX0 && x < kTabsX0 + kTabW * kTabCount) {
+    if (x >= kDevX0 - 8 && x <= kDevX1 + 8 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kTabButton, kTabCount - 1};
+    if (y >= kTabsY0 - 6 && y <= kTabsY1 + 6 && x >= kTabsX0 && x < kTabsX0 + kTabW * kRowTabs) {
         return {kTabButton, (int)((x - kTabsX0) / kTabW)};
     }
     const Tab& tab = kTabs[sTab];
@@ -682,7 +700,11 @@ void logControls() {
     log("any", "Defaults", (kDefaultsX0 + kDefaultsX1) * 0.5f, (kDefaultsY0 + kDefaultsY1) * 0.5f);
     int tabWas = sTab;
     for (int t = 0; t < kTabCount; t++) {
-        log("any", kTabs[t].name, kTabsX0 + kTabW * (t + 0.5f), (kTabsY0 + kTabsY1) * 0.5f);
+        if (t < kRowTabs) {
+            log("any", kTabs[t].name, kTabsX0 + kTabW * (t + 0.5f), (kTabsY0 + kTabsY1) * 0.5f);
+        } else {
+            log("any", kTabs[t].name, (kDevX0 + kDevX1) * 0.5f, (kDefaultsY0 + kDefaultsY1) * 0.5f);
+        }
         sTab = t;
         for (int i = 0; i < kTabs[t].count; i++) {
             const Item& item = kTabs[t].items[i];

@@ -330,6 +330,9 @@ namespace MR {
     }
 
     void fillSilhouetteColor() {
+#ifdef TARGET_PC
+        port_gx_marker(PORT_GX_MARK_FETCH_BEGIN);
+#endif
         MR::captureScreenAlpha(0);
         MR::loadScreenAlphaTexture(0, GX_TEXMAP0);
         Mtx44 projMtx;
@@ -388,6 +391,9 @@ namespace MR {
             GXTexCoord2f32(1.0f, 1.0f);
         }
         GXEnd();
+#ifdef TARGET_PC
+        port_gx_marker(PORT_GX_MARK_FETCH_END);
+#endif
 
         GXSetDstAlpha(GX_FALSE, 0);
         GXSetAlphaUpdate(GX_FALSE);

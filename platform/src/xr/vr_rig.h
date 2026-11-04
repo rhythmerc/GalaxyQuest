@@ -19,7 +19,7 @@ namespace vr {
 
 struct RigParams {
     float scale = 1.0f / 500.0f;             // metres per game unit
-    xm::Vec3 anchor = {0.0f, -0.8f, -1.5f};  // stage position of the watched point
+    xm::Vec3 anchor = {0.0f, -0.8f, -1.5f};  // stage position of the watched point at the default scale (goes with scale)
     float posHalfLife = 0.12f;               // seconds
     float rotHalfLife = 0.35f;               // seconds
     float snapDistance = 3000.0f;            // game units: jump instead of glide

@@ -225,10 +225,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // Mario's place and the world's scale for this update: on curved ground
     // the eye goes round him to look down more steeply (same distance) and
     // the world shrinks.
+    // The anchor is set for the usual world size and goes with it: a bigger
+    // world puts the eye as much further from Mario, so Mario keeps his
+    // size in the view and only the world's size changes.
     {
-        float d0 = sqrtf(params.anchor.y * params.anchor.y + params.anchor.z * params.anchor.z);
-        float e = fminf(1.4f, atan2f(-params.anchor.y, -params.anchor.z) + rig.curveAmount * params.curveRaise);
-        rig.anchor = {params.anchor.x, -d0 * sinf(e), -d0 * cosf(e)};
+        xm::Vec3 a = params.anchor * (params.scale * 500.0f);
+        float d0 = sqrtf(a.y * a.y + a.z * a.z);
+        float e = fminf(1.4f, atan2f(-a.y, -a.z) + rig.curveAmount * params.curveRaise);
+        rig.anchor = {a.x, -d0 * sinf(e), -d0 * cosf(e)};
         rig.scale = params.scale * (1.0f - rig.curveAmount * params.curvePullBack);
     }
     // Shrunk through a flight: the world streams past at a calmer pace.

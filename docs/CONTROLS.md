@@ -188,7 +188,9 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   without bending your neck and see past a planet's horizon; more is for
   playing reclined or lying down. The ground then slopes up away from you.
 - **World size**: the size of the world, 1.0 by default (1.5 is half as big
-  again).
+  again). Mario's distance and height above are for size 1.0 and grow with
+  it, so Mario keeps his size in your view and only the world around you
+  changes.
 - **Follow smoothing** and **Turn smoothing**: how gently the world follows
   Mario and turns with his gravity (the seconds it takes to close half the
   gap; more is gentler), 0.12 s and 0.35 s by default.
@@ -266,6 +268,17 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Hold A to skip**: how long to hold A to skip a cutscene or a dialogue,
   1 s by default; at 0 ("Off") nothing is skipped.
 
+**Dev** (the button beside *Defaults*): switches for comparing ways of
+rendering, saved like the rest (`dev_*` lines).
+
+- **Shadow outline apart** (on): Mario's shadow outline is drawn before
+  the eyes' picture instead of in its corner, sparing the GPU a break.
+- **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
+  the picture itself instead of a copy of it.
+- **Refraction: last frame** (off): refracting objects (the Observatory's
+  orb) bend the previous frame's finished picture instead of a capture
+  taken while the frame is drawn. It lags a frame and they see themselves.
+
 The paused scene behind the menu changes as you change a setting, so you
 can judge it before you carry on. When the menu closes, the settings you
 changed are written to `petari_vr.ini` (each as its own line; the rest of
@@ -282,8 +295,9 @@ these lines. The file is read when the app starts.
 ```
 # Size of the world (1 = default, 1.5 = half as big again)
 diorama_scale = 1
-# Where Mario stands: metres below your eyes and in front of you (the
-# distance can also be set on the VR settings panel in the pause menu)
+# Where Mario stands: metres below your eyes and in front of you at world
+# size 1 (both grow with diorama_scale; the distance can also be set on the
+# VR settings panel in the pause menu)
 diorama_height = 0.8
 diorama_distance = 1.5
 # How quickly the world follows Mario and turns with his gravity (seconds

@@ -54,6 +54,9 @@ layout(std140, binding = 2) uniform EyeBlock { EyeData eyes[2]; };
 // the eye block (0 outside multiview).
 void header(Out& o, const ShaderUid& u, bool vertex) {
     o.w("#version 320 es\n");
+    if (!vertex && u.fetchTex) {
+        o.w("#extension GL_EXT_shader_framebuffer_fetch : require\n");
+    }
     if (u.multiview) {
         if (vertex) {
             o.w("#extension GL_OVR_multiview2 : require\nlayout(num_views = 2) in;\n");
@@ -461,9 +464,16 @@ std::string genFragmentShader(const ShaderUid& u) {
     header(o, u, false);
     o.s += kUniformBlocks;
     // smpN(uv, bias): unit N's texel; an EFB copy under multiview is an
-    // array texture with a layer per eye.
+    // array texture with a layer per eye.  A copy of the alpha read back
+    // where it was taken is the framebuffer's alpha at the pixel (the copy,
+    // A8 into an I8 texture, has it in all four).
+    if (u.fetchTex) {
+        o.w("vec4 g_last;\n");
+    }
     for (int i = 0; i < 8; i++) {
-        if (u.multiview && ((u.arrayTex >> i) & 1)) {
+        if ((u.fetchTex >> i) & 1) {
+            o.w("vec4 smp%d(vec2 uv, float bias) { return vec4(g_last.a); }\n", i);
+        } else if (u.multiview && ((u.arrayTex >> i) & 1)) {
             o.w("layout(binding = %d) uniform highp sampler2DArray s_tex%d;\n", i, i);
             o.w("vec4 smp%d(vec2 uv, float bias) { return texture(s_tex%d, vec3(uv, float(VIEW)), bias); }\n", i, i);
         } else {
@@ -474,7 +484,7 @@ std::string genFragmentShader(const ShaderUid& u) {
     o.w("flat in uint v_pix;\n");
     o.w("in vec4 v_clr0;\nin vec4 v_clr1;\n");
     for (uint32_t i = 0; i < u.numTexGens; i++) o.w("in vec3 v_tex%u;\n", i);
-    o.w("in float v_viewz;\nin float v_gxz;\nout vec4 o_color;\n");
+    o.w("in float v_viewz;\nin float v_gxz;\n%s vec4 o_color;\n", u.fetchTex ? "inout highp" : "out");
     o.w("vec2 projUv(vec3 t) { return (t.z != 0.0) ? t.xy / t.z : t.xy; }\n");
     o.w("int idot(ivec3 a, ivec3 b) { ivec3 t = a * b; return t.x + t.y + t.z; }\n");
     if (u.cutaway) {
@@ -483,6 +493,7 @@ std::string genFragmentShader(const ShaderUid& u) {
     }
 
     o.w("void main() {\n");
+    if (u.fetchTex) o.w("  g_last = o_color;\n");
     // VR cutaway (see gpu::EyeView): dither out 3D geometry between the eye
     // and the player, and geometry right in front of the eye.  Only in the
     // cutaway variant: a discard costs Adreno its early depth rejection.

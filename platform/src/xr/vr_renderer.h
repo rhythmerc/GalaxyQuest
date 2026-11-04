@@ -40,8 +40,9 @@ void init();
 
 // Optional comfort settings (petari_vr.ini: "key = value" lines, # comments):
 //   diorama_scale     size of the world, 1 = default (1/500 of the game's)
-//   diorama_height    Mario's height below the eyes, metres (default 0.8)
-//   diorama_distance  Mario's distance in front, metres (default 1.5)
+//   diorama_height    Mario's height below the eyes, metres at world size 1 (default 0.8)
+//   diorama_distance  Mario's distance in front, metres at world size 1 (default 1.5;
+//                     both grow with diorama_scale, so Mario keeps his size in view)
 //   follow_smoothing  half-life of the world following Mario, s (0.12)
 //   turn_smoothing    half-life of the world turning with the camera, s (0.35)
 //   vignette          strength of the vignette while turning, 0..1 (1)

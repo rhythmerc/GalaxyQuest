@@ -41,6 +41,10 @@ struct ShaderUid {
     // layers of an array target; the eye's data is picked by the view.
     uint32_t multiview;
     uint32_t arrayTex;    // bit n (multiview): unit n samples an EFB copy, an array texture with a layer per eye
+    // bit n: unit n samples an EFB copy of the alpha taken where it is drawn
+    // (PORT_GX_MARK_FETCH_BEGIN): it reads the framebuffer's alpha at the
+    // pixel instead (GL_EXT_shader_framebuffer_fetch), and the copy is left out.
+    uint32_t fetchTex;
 
     bool operator==(const ShaderUid& o) const { return memcmp(this, &o, sizeof(*this)) == 0; }
 };

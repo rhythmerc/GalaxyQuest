@@ -415,6 +415,9 @@ void CollisionShadow::drawAndCaptureTex(J3DModelX* pModel, const TVec3f& rPositi
         return;
     }
 
+#ifdef TARGET_PC
+    port_gx_marker(PORT_GX_MARK_SHADOW_STRIP_BEGIN);
+#endif
     if (!(_308 & 2)) {
         setViewMtx(_24);
         TDDraw::setup(0, 0, 1);
@@ -468,6 +471,9 @@ void CollisionShadow::drawAndCaptureTex(J3DModelX* pModel, const TVec3f& rPositi
     MR::setDefaultViewportAndScissor();
     TDDraw::cameraInit3D();
     GXSetDstAlpha(GX_FALSE, 0);
+#ifdef TARGET_PC
+    port_gx_marker(PORT_GX_MARK_SHADOW_STRIP_END);
+#endif
 }
 
 void CollisionShadow::clearAlphaBuffer() {

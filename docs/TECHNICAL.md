@@ -377,6 +377,22 @@ In the diorama:
   (the pass breaks are the cost, not the copies). No bloom, depth of
   field or heat haze in that view; the `screen_effects` setting leaves
   the last two out of the diorama anyway.
+- The VR eyes keep their pass whole past Mario's shadow (`gpu::setShadowPrepass`,
+  `gpu::setShadowFetch`; markers `PORT_GX_MARK_SHADOW_STRIP_*` and
+  `PORT_GX_MARK_FETCH_*` in the decomp): his silhouette strip is drawn and
+  copied in a small part target of its own (`EfbTarget::originX/Y`) before
+  the eyes' pass starts, from the frame's clear instead of whatever the
+  scene left in that corner; and the full-screen darkening reads the
+  framebuffer's alpha (`GL_EXT_shader_framebuffer_fetch`, `ShaderUid::fetchTex`)
+  instead of a copy of it. The same frame with both copies made as
+  recorded (`PETARI_MV_AB=shadow`) is identical outside the HUD (whose
+  edges differ in any A/B). Observatory orb view on the Quest 3 (scale
+  1.0, foveation high): 13.1-13.3 ms a frame before, 11.0 after.
+  The indirect objects' capture can be taken at the end of the frame for
+  the next instead (`gpu::setIndirectFromLastFrame`, the Dev tab's
+  "Refraction: last frame", off by default: refraction lags a frame and
+  sees the refracting objects themselves). In that view it saved only
+  ~0.1 ms: the copy at the end costs about what the break did.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with
@@ -483,7 +499,9 @@ In the diorama:
   pixels where per-sample depth meets the reloaded depth (about 70 an eye
   in Good Egg, a one-pixel line on Mario's overalls).
   `PETARI_MV_AB=noaa` compares a capture against the same frame without
-  MSAA (`<shot>_ref.png`).
+  MSAA (`<shot>_ref.png`). `PETARI_MV_AB=shadow` compares it against the
+  same frame with multiview and the EFB copies the shadow paths leave out
+  made as recorded (`gpu::gCopiesAsRecorded`).
 - The app asks for Meta's SustainedHigh CPU and GPU level range
   (`XR_EXT_performance_settings`, the `high_clocks` setting). Without it
   the system ran the CPU at level 2 (1.38 GHz) in gameplay. It also queries
@@ -636,6 +654,7 @@ controlled with environment variables:
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |
 | `PETARI_GLSWEEP="t0,period,steps[,from,to]"` | Perf bisection: from t0 s, every `period` s the frame stops after a growing share of its draws (from `from` to `to`, 0-1); each step logged, read with the runtime counters |
 | `PETARI_NOCOPY=1` / `=f<n>` | Skip the frame's EFB copies (all, or only copy format n: 4 RGB565, 7 A8) |
+| `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |
 | `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |
 | `PETARI_DIRECT=0` | Composite the diorama into the eye images instead of rendering it straight into them |
 | `PETARI_NO_FOVEATION=1` | Leave `XR_FB_foveation` off (the eye swapchains made without it) |

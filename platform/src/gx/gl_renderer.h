@@ -36,6 +36,9 @@ struct EfbTarget {
     // lower left width x height; its depth is its own, of texW x texH.
     bool external = false;
     int texW = 0, texH = 0;
+    // A part target: its texture (texW x texH) holds only the part of a
+    // width x height picture whose lower left is at (originX, originY).
+    int originX = 0, originY = 0;
     int texWidth() const { return texW ? texW : width; }
     int texHeight() const { return texH ? texH : height; }
     // A framebuffer reading the (resolved) textures of layer n.
@@ -116,6 +119,23 @@ struct EyeView {
     // target (a depth-stencil target of any size, see createDepthTarget).
     EfbTarget* depthSnapshot = nullptr;
 };
+
+// Ways the VR eyes avoid breaking their render pass for an EFB copy (each
+// such break stores both eyes' color and depth and loads them back, ~0.7 ms
+// at the usual resolution).  Switched on the dev panel; on by default but
+// the last, which changes the picture.
+//  - Mario's shadow outline (PORT_GX_MARK_SHADOW_STRIP_*) is drawn and
+//    copied in a small target of its own before the eyes' pass starts.
+//  - The alpha copy his shadow's darkening reads back pixel for pixel
+//    (PORT_GX_MARK_FETCH_*) is left out: the draw reads the framebuffer
+//    (GL_EXT_shader_framebuffer_fetch, where the GPU has it).
+//  - Indirect (refracting) objects see the previous frame's finished picture
+//    instead of a capture of the scene so far (PORT_GX_MARK_INDIRECT_CAPTURE):
+//    the copy is taken after the pass, at the end of the frame.
+void setShadowPrepass(bool on);
+void setShadowFetch(bool on);
+void setIndirectFromLastFrame(bool on);
+bool shadowFetchSupported();
 
 class Renderer {
 public:
@@ -218,6 +238,9 @@ extern int gDebugStopAfterDraws;
 // dropped once dead, whole-target clears, the VR eyes' closing Z clear left
 // out).  On unless PETARI_NO_PASSOPT; tests compare against it off.
 extern bool gPassHygiene;
+// Tests (PETARI_MV_AB=shadow): the copies setShadowPrepass and setShadowFetch
+// leave out are made where recorded, and the draws sample them.
+extern bool gCopiesAsRecorded;
 // MSAA eye targets draw the frame's sky before the first EFB copy when that
 // comes before it (see execute()).  On unless PETARI_SKY_FIRST=0;
 // PETARI_SKY_FIRST=1 does it without MSAA too (tests: no change).

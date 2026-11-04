@@ -353,6 +353,10 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         // PETARI_MV_AB=sky: the reference without the sky drawn first (with
         // PETARI_SKY_FIRST=1 and PETARI_MSAA=0 the two must be identical).
         bool noSkyFirst = !strcmp(sAB, "sky");
+        // PETARI_MV_AB=shadow: the reference with multiview, its EFB copies
+        // made as recorded (Mario's shadow outline in the eyes' pass, its
+        // darkening from a copy): the two should be identical.
+        bool shadow = !strcmp(sAB, "shadow");
         bool wasMv = vr::eyesMultiview();
         std::vector<unsigned char> first[2], second((size_t)rw * rh * 4);
         for (int e = 0; e < 2; e++) {
@@ -361,15 +365,17 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             glReadPixels(0, 0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, first[e].data());
         }
         // The reference: eye by eye, without the render-pass hygiene.
-        vr::setMultiview(false);
+        if (!shadow) vr::setMultiview(false);
         int samples = noAA ? vr::setEyeMsaa(0) : 0;
-        if (!noAA) gpu::gPassHygiene = false;
+        if (!noAA && !shadow) gpu::gPassHygiene = false;
+        gpu::gCopiesAsRecorded = shadow;
         bool skyFirst = gpu::gSkyFirst;
         if (noSkyFirst) gpu::gSkyFirst = false;
         for (int pass = 0; pass < 2; pass++) {
             for (int e = 0; e < 2; e++) vr::renderEye(e, fi, sFbo[e], kW, kH);
         }
         gpu::gPassHygiene = getenv("PETARI_NO_PASSOPT") == nullptr;
+        gpu::gCopiesAsRecorded = false;
         gpu::gSkyFirst = skyFirst;
         if (noAA) vr::setEyeMsaa(-1);
         vr::setMultiview(true);

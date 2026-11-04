@@ -527,6 +527,8 @@ bool sHighClocks = true;      // ask for Meta's SustainedHigh CPU/GPU levels
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sSuperRes = true;        // Meta Quest Super Resolution (eye at render size)
 bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
+// Dev panel switches (see gpu::setShadowPrepass and the others).
+bool sDevShadowPrepass = true, sDevShadowFetch = true, sDevRefractionLastFrame = false;
 bool sSharpen = false;        // AMD FidelityFX CAS in the composite
 float sSharpness = 0.5f;      // its strength, 0..1
 // 2x MSAA on the diorama's eye targets (msaa).  Off by default: on the
@@ -1265,6 +1267,23 @@ vr::Setting sSettings[] = {
     {"space_warp", 0.0f, 1.0f, 0.0f, FLAG(sSpaceWarp)},
     {"super_resolution", 0.0f, 1.0f, 0.0f, FLAG(sSuperRes)},
     {"screen_effects", 0.0f, 1.0f, 0.0f, FLAG(sScreenEffects)},
+    // Dev panel: ways the eyes keep their render pass (gpu::setShadowPrepass
+    // and the others; the last changes the picture).
+    {"dev_shadow_prepass", 0.0f, 1.0f, 0.0f, [] { return sDevShadowPrepass ? 1.0f : 0.0f; },
+     [](float x) {
+         sDevShadowPrepass = x != 0.0f;
+         gpu::setShadowPrepass(sDevShadowPrepass);
+     }},
+    {"dev_shadow_fetch", 0.0f, 1.0f, 0.0f, [] { return sDevShadowFetch ? 1.0f : 0.0f; },
+     [](float x) {
+         sDevShadowFetch = x != 0.0f;
+         gpu::setShadowFetch(sDevShadowFetch);
+     }},
+    {"dev_refraction_last_frame", 0.0f, 1.0f, 0.0f, [] { return sDevRefractionLastFrame ? 1.0f : 0.0f; },
+     [](float x) {
+         sDevRefractionLastFrame = x != 0.0f;
+         gpu::setIndirectFromLastFrame(sDevRefractionLastFrame);
+     }},
     {"sharpening", 0.0f, 1.0f, 0.0f, FLAG(sSharpen)},
     {"sharpening_strength", 0.0f, 1.0f, 0.0f, NUMBER(sSharpness)},
     {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},

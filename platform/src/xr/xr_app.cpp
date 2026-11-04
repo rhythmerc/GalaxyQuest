@@ -995,7 +995,7 @@ void updateInput(App& a, XrTime time) {
     // Button layout (see docs/CONTROLS.md):
     //   A = jump, right trigger = shoot star bits (B), B, Y or controller shake = spin,
     //   left trigger = crouch (Z), left grip = camera centre (C), menu = pause (+),
-    //   X = minus, right stick = D-pad (up: first-person look), right grip = the laser in play.
+    //   X = minus, right stick = D-pad (up: first-person look), right grip = the pointer in play.
     if (getBool(a, a.aAction)) pad.buttons |= W_A;
     if (getFloat(a, a.triggerAction, a.handPath[1]) > 0.5f) pad.buttons |= W_B;
     if (getFloat(a, a.triggerAction, a.handPath[0]) > 0.5f) pad.buttons |= W_Z;
@@ -1006,9 +1006,10 @@ void updateInput(App& a, XrTime time) {
     // B or shake.
     if (getBool(a, a.menuAction)) pad.buttons |= W_PLUS;
     if (getBool(a, a.xAction)) pad.buttons |= W_MINUS;
-    // Right grip: how strongly the laser shows while playing (half a
-    // squeeze, half its opacity; menus always show it).
-    vr::setGameLaser(getFloat(a, a.gripAction, a.handPath[1]));
+    // Right grip: in play the pointer (the laser, and the game's pointer)
+    // only exists while it is squeezed; menus always have it.  Set before
+    // pointerFromRay below.
+    vr::setPointerGrip(getFloat(a, a.gripAction, a.handPath[1]));
     // Right stick: the D-pad.  In the diorama left/right turn it in steps
     // round Mario (a snap turn behind a blink; its yaw no longer follows the
     // game camera); elsewhere they turn the game camera.  With the
@@ -1114,6 +1115,7 @@ void updateInput(App& a, XrTime time) {
             if (n >= 5 && s >= t0 && s < t1) {
                 aimFrom = {0.22f, -0.35f, -0.25f};
                 aimDir = xm::normalize(xm::Vec3{x, y, z} - aimFrom);
+                vr::setPointerGrip(1.0f);  // (the grip held: the pointer works in play too)
                 pad.pointerValid = vr::pointerFromRay(aimFrom, aimDir, &pad.pointerX, &pad.pointerY);
                 if (n == 6 && btn == 'A') pad.buttons |= W_A;
             }

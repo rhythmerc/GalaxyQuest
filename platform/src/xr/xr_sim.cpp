@@ -242,6 +242,20 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             sTurnsDone = index + 1;
         }
     }
+    // The right grip, which the pointer needs in play: held unless
+    // PETARI_XRSIM_GRIP="<squeeze>" or "t0-t1:<squeeze>;..." (from t0 to t1 s
+    // after boot; 0 outside those).
+    float grip = 1.0f;
+    if (const char* spec = getenv("PETARI_XRSIM_GRIP")) {
+        const char* t0env = getenv("PETARI_T0_MS");
+        double now = (port_host_time_ns() / 1000000 - (t0env ? atoll(t0env) : 0)) / 1000.0;
+        float t0, t1, v;
+        grip = strchr(spec, ':') ? 0.0f : (float)atof(spec);
+        for (const char* p = spec; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr) {
+            if (sscanf(p, "%f-%f:%f", &t0, &t1, &v) == 3 && now >= t0 && now < t1) grip = v;
+        }
+    }
+    vr::setPointerGrip(grip);
     simControllers(aimFrom, xm::normalize(aimAt - aimFrom));
     for (int i = 0; i < frames; i++) {
         // (PETARI_XRSIM_HZ: the headless lockstep's 60, a frame per game frame.)

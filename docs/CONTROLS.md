@@ -13,14 +13,14 @@ controllers are mapped onto them like this. The mapping lives in
 | Flick the right controller | Shake the Remote | Spin |
 | Flick the left controller | Shake the Nunchuk | Spin, keeping the pointer steady |
 | Right trigger | B | Shoot star bits, back/cancel in menus |
-| Right controller aim | Pointer | Collect star bits, grab Pull Stars, point at menus |
+| Right controller aim | Pointer | Collect star bits, grab Pull Stars, point at menus (in play: while the right grip is held) |
 | Left trigger | Z | Crouch, ground pound, long / backflip jumps (with A) |
 | Left grip | C | Put the camera behind Mario |
 | Menu (left) | + | Pause menu (one press) |
 | X | − | Pause menu (one press) |
 | Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
 | Right stick up | D-pad up | First-person look (shown on the virtual screen); page up in lists |
-| Right grip | — | The laser while playing: squeeze to show it, as strongly as you squeeze (half a squeeze, half see-through). Menus and the VR panels always show it |
+| Right grip | — | The pointer while playing: it only exists while you squeeze (past about a third). Let go and the laser and the game's cursor are gone, as if the Wii Remote pointed off the screen: nothing is collected, grabbed or shot. Held, the laser is as opaque as you squeeze. Menus and the VR panels always have the pointer |
 | Right stick down | D-pad down | Page down in lists |
 
 Rumble is played on both controllers' haptics.
@@ -42,6 +42,13 @@ laser never counts as a shake.
 
 ## Pointing
 
+- **The right grip:** while playing, the pointer only works while you
+  squeeze the right grip. Released, nothing points: no laser, no cursor,
+  and the game sees the Wii Remote pointing away from the screen (star
+  bits are neither collected nor shot, Pull Stars not grabbed). Menus (the
+  title, file select, pause menu, yes/no prompts, scenario select, the
+  observatory's galaxy choice) and the VR settings panel always have the
+  pointer, grip or not.
 - **In gameplay (diorama):** a laser and reticle show where the right
   controller aims; the game's own cursor is hidden. Star bits, Pull Stars
   and enemies respond to the laser itself, near or far. The reticle swells
@@ -50,8 +57,9 @@ laser never counts as a shake.
   bits you shoot leave from the controller and fly along the laser to its
   end.
 - **On the giant screen:** the game's own star cursor shows where the
-  controller points, as with a Wii Remote and a TV; no laser is drawn to
-  it. The laser only shows while you point at the VR settings panel.
+  controller points, as with a Wii Remote and a TV (while the grip is held);
+  no laser is drawn to it. The laser only shows while you point at the VR
+  settings panel.
 - **In menus:** the pause menu and yes/no prompts appear on the HUD panel in
   front of you, and the title and file select appear on the virtual screen.
   Point at them directly, the same way you point a Wii Remote at a TV.

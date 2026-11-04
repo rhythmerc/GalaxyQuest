@@ -234,6 +234,14 @@ In the diorama:
 - On the giant screen no laser is drawn from the controller (the game's
   cursor is on the screen); it shows only while the ray is on one of the VR
   layer's own panels (`vr::setAimLength`) or the setup screen is up.
+- In play (the game's pointer not on its 2D menus: no
+  `PORT_GX_CAMERA_POINTER_UI`) the pointer only exists while the right grip
+  is held (`vr::setPointerGrip`, on past 0.3, off under 0.2): released,
+  `vr::pointerFromRay` reports the pointer off the screen,
+  `port_vr_pointer_ray` and `port_vr_pointer_target_ray` give no ray and no
+  laser is drawn, so nothing visible points and nothing invisible acts.
+  Menus and the VR panels ignore the grip. The headless XR sim holds the
+  grip unless `PETARI_XRSIM_GRIP` says otherwise.
 - When level geometry hides Mario (a collision ray from the headset to him
   is blocked), the geometry between your eyes and him is dithered away: a
   cone from each eye to Mario, plus a small sphere around the eye

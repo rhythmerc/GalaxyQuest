@@ -517,9 +517,17 @@ bool sCutawayTest = false;
 bool sCutawayOn = true;
 bool sEyeDepthKept = false;     // the eye images' depth goes to the compositor (setEyeDepthKept)
 int sControllerStyle = 1;      // controllers: the controllers' models, 0 hidden, 1 solid, 2 translucent
-// The laser while playing: as opaque as the right grip is squeezed (a light
-// touch shows nothing, nearly full is all of it); menus always have it.
-std::atomic<float> sGameLaser{0.0f};
+// The right grip while playing: the pointer only exists while it is
+// squeezed (sGripHeld: past 0.3, until it drops under 0.2), and then the
+// laser is as opaque as the squeeze (never fainter than a third).  Menus
+// (the game's pointer on its 2D menus) and the VR layer's own panels always
+// have the pointer.  sPointerInPlay: the game's pointer is in the world
+// (not on menus), from the last pointerFromRay.
+std::atomic<float> sGripSqueeze{0.0f};
+std::atomic<bool> sGripHeld{false};
+std::atomic<bool> sPointerInPlay{false};
+// The game may use the pointer: on menus, or in play with the grip held.
+bool gamePointerActive() { return !sPointerInPlay.load() || sGripHeld.load(); }
 float sVignetteStrength = 1.0f;
 float sResolution = 1.6f;     // largest eye size, relative to the headset's recommended one
 float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
@@ -911,12 +919,13 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     // points, as on a TV: no beam from the controller to it.  The VR layer's
     // own panels have no cursor, so the beam stays for those.
     if (sGiantScreen && !sVrMode && !sAimOnPanel && !vr::setupActive()) return;
-    // In play the right grip fades it in (sGameLaser); menus and the VR
-    // layer's own panels always have it.
+    // In play it shows only while the right grip is held (the game has no
+    // pointer otherwise), as opaque as the squeeze; menus and the VR layer's
+    // own panels always have it.
     float opacity = 1.0f;
-    if (sPointerInWorld.load() && !sAimOnPanel && !vr::settingsShown() && !vr::setupActive()) {
-        opacity = fminf(1.0f, fmaxf(0.0f, (sGameLaser.load() - 0.05f) / 0.85f));
-        if (opacity <= 0.01f) return;
+    if (sPointerInPlay.load() && !sAimOnPanel && !vr::settingsShown() && !vr::setupActive()) {
+        if (!sGripHeld.load()) return;
+        opacity = fminf(1.0f, fmaxf(0.35f, (sGripSqueeze.load() - 0.05f) / 0.85f));
     }
     xm::Vec3 p0 = sAimOrigin, p1 = sAimOrigin + sAimDir * sAimLength;
     xm::Vec3 toEye = xm::normalize(eye.position - (p0 + p1) * 0.5f);
@@ -1189,7 +1198,7 @@ extern "C" void port_vr_pointer_reach(float distance) {
 
 extern "C" int port_vr_pointer_target_ray(float* origin, float* dir) {
     std::lock_guard<std::mutex> lock(sRayLock);
-    if (!sRayValid || !(sPointerInWorld.load() || sRayPicks)) return 0;
+    if (!sRayValid || !(sPointerInWorld.load() || sRayPicks) || !gamePointerActive()) return 0;
     memcpy(origin, sRayWorld, 3 * sizeof(float));
     memcpy(dir, sRayWorld + 3, 3 * sizeof(float));
     return 1;
@@ -1197,7 +1206,7 @@ extern "C" int port_vr_pointer_target_ray(float* origin, float* dir) {
 
 extern "C" int port_vr_pointer_ray(float* origin, float* dir) {
     std::lock_guard<std::mutex> lock(sRayLock);
-    if (!sRayValid || !sPointerInWorld.load()) return 0;
+    if (!sRayValid || !sPointerInWorld.load() || !gamePointerActive()) return 0;
     memcpy(origin, sRayWorld, 3 * sizeof(float));
     memcpy(dir, sRayWorld + 3, 3 * sizeof(float));
     return 1;
@@ -2783,7 +2792,11 @@ void drawPanelsBehindControllers(int eye, const xm::Mat4& viewProj) {
     }
 }
 
-void setGameLaser(float squeeze) { sGameLaser.store(squeeze); }
+void setPointerGrip(float squeeze) {
+    sGripSqueeze.store(squeeze);
+    bool held = sGripHeld.load();
+    if (held ? squeeze < 0.2f : squeeze > 0.3f) sGripHeld.store(!held);
+}
 
 void pointerLost() {
     sAimValid = false;
@@ -2793,6 +2806,10 @@ void pointerLost() {
 
 bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     bool hit = pointerFromRayImpl(origin, dir, x, y);
+    // In play the pointer is off the screen while the grip is not held.
+    const gpu::CameraInfo& shown = gpu::renderer().camera();
+    sPointerInPlay = shown.valid && !(shown.flags & PORT_GX_CAMERA_POINTER_UI);
+    if (!gamePointerActive()) hit = false;
     sAimValid = true;
     sAimOnPanel = false;  // until setAimLength says so
     sAimOrigin = origin;

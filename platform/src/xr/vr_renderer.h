@@ -336,7 +336,9 @@ void setUiLayerImage(int which, GLuint texture);
 enum ControllerPass { kControllersSolid, kControllersDepth, kControllersTranslucent };
 void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, ControllerPass pass);
 
-// Maps a controller aim ray (stage space) to the Wii pointer (-1..1).
+// Maps a controller aim ray (stage space) to the Wii pointer (-1..1); false
+// while it is off the screen (in play: also while the grip is not held, see
+// setPointerGrip).
 bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y);
 // The controller's aim is not tracked: no laser until pointerFromRay again.
 void pointerLost();
@@ -383,8 +385,11 @@ const std::string& gamePath();
 void saveGamePath(const std::string& path);
 // Writes one setting to the settings file (outside the panel).
 void saveSetting(const char* key, float value);
-// The right grip's squeeze (0..1): the laser's opacity while playing.
-void setGameLaser(float squeeze);
+// The right grip's squeeze (0..1).  While playing (the game's pointer not
+// on its menus) the pointer only exists while the grip is held: otherwise
+// pointerFromRay reports it off the screen, the game gets no aim ray and no
+// laser is drawn.  Held, the laser is as opaque as the squeeze.
+void setPointerGrip(float squeeze);
 // Whether `dir` holds the game's files (sys/fst.bin and files/), and if so
 // whether they are converted for the port (tools/cook/cook.py); *outdated:
 // converted by an older converter, without the data it now also takes from

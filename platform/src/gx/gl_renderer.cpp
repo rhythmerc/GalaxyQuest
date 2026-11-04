@@ -34,6 +34,7 @@ bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true};
 bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
 bool gCopiesAsRecorded = false;
+bool gSnapshotBlit = debugEnv("PETARI_SNAP_BLIT") != nullptr;
 
 // ---------------------------------------------------------------------------
 // Deferred GL deletes (texture images die on whichever thread drops them)
@@ -418,6 +419,11 @@ struct Renderer::Impl {
     GLuint vao(u32 flags);
     GLuint sampler(u32 mode0, u32 mode1, u32 levels);
     void msaaDepthProbe();
+    // The SpaceWarp depth snapshot drawn by shaders (see takeSnapshot):
+    // [array][0 depth, 1 stencil tags].
+    GLuint snapProgram[2][2] = {};
+    GLint snapScaleLoc[2][2] = {}, snapLayerLoc[2][2] = {};
+    void takeSnapshot(EfbTarget& efb, int layer, EfbTarget& snap);
     void upload(Prepared& p, bool syncPrograms);
     void workerMain();
     void requestLatest();
@@ -759,6 +765,81 @@ void Renderer::Impl::msaaDepthProbe() {
     glDeleteProgram(progs[0]);
     glDeleteProgram(progs[1]);
     glUseProgram(0);
+}
+
+// SpaceWarp's depth snapshot: efb's depth and player tags (stencil 1) at
+// the snapshot's size, each pixel the efb texel under its centre (as a
+// nearest blit), drawn by two small passes instead of a blit: the blit of
+// the eyes' depth-stencil to it took 0.2 or 1.4 ms on alternate frames on
+// the Quest 3 (ovrgpuprofiler), the passes cost next to nothing.  The
+// first copies depth (gl_FragDepth), the second marks the tagged pixels'
+// stencil (texels read as stencil indices, the rest discarded).
+void Renderer::Impl::takeSnapshot(EfbTarget& efb, int layer, EfbTarget& snap) {
+    int array = efb.layers > 1 ? 1 : 0;
+    if (!snapProgram[array][0]) {
+        static const char* kVs =
+            "#version 320 es\n"
+            "void main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }\n";
+        for (int a = 0; a < 2; a++) {
+            for (int k = 0; k < 2; k++) {
+                std::string fs = "#version 320 es\nprecision highp float;\nprecision highp int;\n";
+                const char* type = k == 0 ? (a ? "highp sampler2DArray" : "highp sampler2D") : (a ? "highp usampler2DArray" : "highp usampler2D");
+                fs += std::string("uniform ") + type + " uTex;\nuniform vec2 uScale;\nuniform int uLayer;\n";
+                fs += "void main() {\n  ivec2 p = ivec2(floor(gl_FragCoord.xy * uScale));\n";
+                const char* at = a ? "ivec3(p, uLayer)" : "p";
+                if (k == 0) {
+                    fs += std::string("  gl_FragDepth = texelFetch(uTex, ") + at + ", 0).r;\n}\n";
+                } else {
+                    fs += std::string("  if (texelFetch(uTex, ") + at + ", 0).r == 0u) discard;\n}\n";
+                }
+                GLuint p = linkProgram(compileShader(GL_VERTEX_SHADER, kVs), compileShader(GL_FRAGMENT_SHADER, fs));
+                snapProgram[a][k] = p;
+                snapScaleLoc[a][k] = glGetUniformLocation(p, "uScale");
+                snapLayerLoc[a][k] = glGetUniformLocation(p, "uLayer");
+            }
+        }
+    }
+    GLenum target = array ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+    glBindFramebuffer(GL_FRAMEBUFFER, snap.fbo);
+    glViewport(0, 0, snap.width, snap.height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xFF);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);  // (depth: every pixel written below)
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_ALWAYS);
+    glDisable(GL_STENCIL_TEST);
+    glActiveTexture(GL_TEXTURE0);
+    glBindSampler(0, 0);
+    glBindTexture(target, efb.depth);
+    glTexParameteri(target, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
+    glBindVertexArray(copyVao);
+    float sx = (float)efb.width / (float)snap.width, sy = (float)efb.height / (float)snap.height;
+    glUseProgram(snapProgram[array][0]);
+    glUniform2f(snapScaleLoc[array][0], sx, sy);
+    glUniform1i(snapLayerLoc[array][0], layer);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // The tags: stencil 1 where the efb's is.
+    glDepthMask(GL_FALSE);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glTexParameteri(target, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_STENCIL_INDEX);
+    glUseProgram(snapProgram[array][1]);
+    glUniform2f(snapScaleLoc[array][1], sx, sy);
+    glUniform1i(snapLayerLoc[array][1], layer);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glTexParameteri(target, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
+    glBindTexture(target, 0);
+    glDisable(GL_STENCIL_TEST);
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // Only the snapshot's depth and stencil are wanted: nothing to load.
 }
 
 void Renderer::Impl::loadShaderCache() {
@@ -2704,11 +2785,20 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
                 glDisable(GL_SCISSOR_TEST);
                 for (int v = 0; v < (multiview ? 2 : 1); v++) {
                     EfbTarget& snap = *eyes[v].depthSnapshot;
-                    glBindFramebuffer(GL_READ_FRAMEBUFFER, efb.readFbo(v));
-                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap.fbo);
-                    glBlitFramebuffer(0, 0, efb.width, efb.height, 0, 0, snap.width, snap.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
-                                      GL_NEAREST);
+                    if (gSnapshotBlit) {
+                        glBindFramebuffer(GL_READ_FRAMEBUFFER, efb.readFbo(v));
+                        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap.fbo);
+                        glBlitFramebuffer(0, 0, efb.width, efb.height, 0, 0, snap.width, snap.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                                          GL_NEAREST);
+                    } else {
+                        takeSnapshot(efb, v, snap);
+                    }
                 }
+                // The player's draws go on tagging the stencil.
+                glEnable(GL_STENCIL_TEST);
+                glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+                lastProgram = ~0u;
+                lastVao = ~0u;
                 bound = nullptr;
                 gs.forget();
                 snapshotTaken = true;

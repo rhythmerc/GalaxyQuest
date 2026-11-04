@@ -418,7 +418,16 @@ In the diorama:
   controllers and laser in each eye ~0.45 (each loads the eye's depth).
   The ~37,500 GX draws already go out as ~370 batches (`PETARI_BATCHSTATS`),
   so draw count is not the floor: binning, preemption, the HUD and the
-  snapshot are.
+  snapshot are. The snapshot is now two small passes at its own size (depth
+  by `gl_FragDepth`, the player tags by stencil indices) instead of a
+  depth-stencil blit, which took 0.2 or 1.4 ms on alternate frames (0.44 ms
+  for both eyes every frame now; the same average, without the spikes).
+  Same frame against the blit (`PETARI_MV_AB=snap` with `PETARI_XRSIM_MV`;
+  `PETARI_SNAP_BLIT=1` keeps the blit): identical depth; on the Quest the
+  player tags match (~265 px a shot both ways). With 2x MSAA each eye's
+  snapshot costs 0.6-0.8 ms either way (reading the depth resolves its
+  samples), and the main pass renders in 36 bins instead of 18 (8.4 ms
+  against 6.7; binning the same).
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with

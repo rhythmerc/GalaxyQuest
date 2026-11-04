@@ -236,6 +236,9 @@ extern bool gPassHygiene;
 // Tests (PETARI_MV_AB=shadow): the copies setShadowPrepass and setShadowFetch
 // leave out are made where recorded, and the draws sample them.
 extern bool gCopiesAsRecorded;
+// Tests (PETARI_SNAP_BLIT=1, PETARI_MV_AB=snap): SpaceWarp's depth snapshot by
+// a blit, as it was, instead of its two passes.
+extern bool gSnapshotBlit;
 // MSAA eye targets draw the frame's sky before the first EFB copy when that
 // comes before it (see execute()).  On unless PETARI_SKY_FIRST=0;
 // PETARI_SKY_FIRST=1 does it without MSAA too (tests: no change).

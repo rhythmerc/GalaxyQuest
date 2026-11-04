@@ -295,6 +295,108 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             for (int e = 0; e < 2; e++) {
                 vr::renderMotion(e, fi, sMvTex[e], sMvDepth[e]);
             }
+            // PETARI_MV_AB=snap (with PETARI_XRSIM_MV): every 60th frame the
+            // same frame's eyes and motion vectors again with the depth
+            // snapshot blitted as it was; the motion vectors must match.
+            static const char* sAbSnap = getenv("PETARI_MV_AB");
+            static int sAbFrame = 0;
+            if (sAbSnap && !strcmp(sAbSnap, "snap") && sAbFrame++ % 60 == 30) {
+                std::vector<float> a[2], b((size_t)kMvW * kMvH * 4);
+                GLuint rfbo = 0;
+                glGenFramebuffers(1, &rfbo);
+                // Each motion vector (r, g), and the depth image's depth and
+                // stencil tag (b, a) read by a shader.
+                static GLuint dsProg = 0, dsTex = 0;
+                if (!dsProg) {
+                    const char* vs = "#version 320 es\nvoid main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }\n";
+                    const char* fs = "#version 320 es\nprecision highp float;\nuniform highp sampler2D uMv; uniform highp sampler2D uD; uniform highp usampler2D uS;\nout vec4 o;\n"
+                                     "void main() { ivec2 p = ivec2(gl_FragCoord.xy); o = vec4(texelFetch(uMv, p, 0).rg, texelFetch(uD, p, 0).r, float(texelFetch(uS, p, 0).r)); }\n";
+                    GLuint v = glCreateShader(GL_VERTEX_SHADER), f = glCreateShader(GL_FRAGMENT_SHADER);
+                    glShaderSource(v, 1, &vs, nullptr);
+                    glCompileShader(v);
+                    glShaderSource(f, 1, &fs, nullptr);
+                    glCompileShader(f);
+                    dsProg = glCreateProgram();
+                    glAttachShader(dsProg, v);
+                    glAttachShader(dsProg, f);
+                    glLinkProgram(dsProg);
+                    glGenTextures(1, &dsTex);
+                    glBindTexture(GL_TEXTURE_2D, dsTex);
+                    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA32F, kMvW, kMvH);
+                }
+                auto readMv = [&](int e, float* out) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, rfbo);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dsTex, 0);
+                    glViewport(0, 0, kMvW, kMvH);
+                    glDisable(GL_DEPTH_TEST);
+                    glDisable(GL_STENCIL_TEST);
+                    glDisable(GL_BLEND);
+                    glDisable(GL_SCISSOR_TEST);
+                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                    glUseProgram(dsProg);
+                    GLuint stencilView = 0;
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, sMvTex[e]);
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, sMvDepth[e]);
+                    glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    // (The same texture as stencil indices needs its own
+                    // binding mode: sampled in a second draw below.)
+                    glUniform1i(glGetUniformLocation(dsProg, "uMv"), 0);
+                    glUniform1i(glGetUniformLocation(dsProg, "uD"), 1);
+                    glUniform1i(glGetUniformLocation(dsProg, "uS"), 2);
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D, stencilView);
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                    glReadPixels(0, 0, kMvW, kMvH, GL_RGBA, GL_FLOAT, out);
+                    // The stencil: the depth texture read as stencil indices.
+                    std::vector<float> st(b.size());
+                    glActiveTexture(GL_TEXTURE1);
+                    glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_STENCIL_INDEX);
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D, sMvDepth[e]);
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                    glReadPixels(0, 0, kMvW, kMvH, GL_RGBA, GL_FLOAT, st.data());
+                    for (size_t i = 3; i < st.size(); i += 4) out[i] = st[i];
+                    glActiveTexture(GL_TEXTURE2);
+                    glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                    glActiveTexture(GL_TEXTURE0);
+                    glUseProgram(0);
+                };
+                for (int e = 0; e < 2; e++) {
+                    a[e].resize(b.size());
+                    readMv(e, a[e].data());
+                }
+                gpu::gSnapshotBlit = true;
+                vr::setEyeImage(sTex[0], kW, kH);
+                vr::prepareEyes(fi);
+                for (int e = 0; e < 2; e++) vr::renderEye(e, fi, sFbo[e], kW, kH);
+                for (int e = 0; e < 2; e++) vr::renderMotion(e, fi, sMvTex[e], sMvDepth[e]);
+                gpu::gSnapshotBlit = false;
+                for (int e = 0; e < 2; e++) {
+                    readMv(e, b.data());
+                    int differ = 0, tagged = 0, tagsDiffer = 0, depthDiffer = 0, near = 0;
+                    float maxd = 0.0f;
+                    for (size_t i = 0; i < b.size(); i += 4) {
+                        float d = std::max(fabsf(a[e][i] - b[i]), fabsf(a[e][i + 1] - b[i + 1]));
+                        if (d > 1e-4f) differ++;
+                        maxd = std::max(maxd, d);
+                        depthDiffer += fabsf(a[e][i + 2] - b[i + 2]) > 1e-6f;
+                        near += a[e][i + 2] < 0.999f;
+                        tagged += a[e][i + 3] > 0.5f;
+                        tagsDiffer += (a[e][i + 3] > 0.5f) != (b[i + 3] > 0.5f);
+                    }
+                    port_log("xrsim: A/B snapshot %s eye: %d of %d motion vectors differ (max %.5f), depth %d (%d not far), stencil tags %d (%d tagged)",
+                             e ? "right" : "left", differ, kMvW * kMvH, maxd, depthDiffer, near, tagsDiffer, tagged);
+                }
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glDeleteFramebuffers(1, &rfbo);
+            }
             xm::Quat dq;
             xm::Vec3 dp;
             bool cut = vr::finishMotion(&dq, &dp);

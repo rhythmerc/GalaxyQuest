@@ -253,7 +253,14 @@ In the diorama:
   (`port_vr_pointer_ray`), not the game camera's 2D cursor. The ray ends on
   the first map surface it meets, or as far past Mario as the original aims
   star bits past its camera (`MR::calcVrPointerAimEnd`); the laser is drawn
-  that long (`port_vr_pointer_reach`). Shot star bits leave from the
+  that long (`port_vr_pointer_reach`). It ends sooner at the nearest star
+  pointer target the game found pointed at the frame before (each target a
+  visible actor checks, with its own radius: `MR::noteVrPointerTarget`, where
+  the ray enters the target's sphere), and a target more than its radius
+  plus the original's 60-unit depth margin behind that one is not pointed
+  at, as the Wii's pointer depth (read from the drawn frame, models
+  included) hid it. Map surfaces do not hide targets that way: the
+  collision includes invisible walls. Shot star bits leave from the
   controller instead of from beside the game camera, which in the diorama
   is behind the player's head, and fly to the laser's end.
 - The game draws its models through display lists, most of them strips of

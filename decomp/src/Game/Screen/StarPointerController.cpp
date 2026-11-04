@@ -46,6 +46,15 @@ void StarPointerController::movement(const f32* pProjectionParams, const f32* pV
 
 void StarPointerController::storeDataFromCallback(const f32* pProjectionParams, const f32* pViewportParams) {
     TVec3f v1(mInfo.mPos.x, mInfo.mPos.y, static_cast< f32 >(mInfo.mZDepth));
+#ifdef TARGET_PC
+    // The nearest star pointer target the VR aim ray met last frame (see
+    // MR::noteVrPointerTarget; < 0: none), taken every frame.
+    f32 vrTargetAt = -1.0f;
+    if (mPadChannel == WPAD_CHAN0) {
+        f32 o[3], d[3];
+        vrTargetAt = MR::takeVrPointerTargetHit(port_vr_pointer_ray(o, d) != 0);
+    }
+#endif
 
     if (mInfo.mDrawReady == true) {
         TDDraw::invProject(&mWorldPos, v1, MR::getStarPointerViewMtx(), pProjectionParams, pViewportParams, false);
@@ -71,6 +80,12 @@ void StarPointerController::storeDataFromCallback(const f32* pProjectionParams, 
                 mWorldPos = hit;
             } else if (vrRay) {
                 mWorldPos = origin + dir * 30000.0f;
+            }
+            // The VR ray stops at the nearest target it points at, if that
+            // is before the map: the laser ends there, and star bits shot
+            // fly there.
+            if (vrRay && vrTargetAt >= 0.0f && vrTargetAt < (mWorldPos - origin).dot(dir)) {
+                mWorldPos = origin + dir * vrTargetAt;
             }
             // The VR laser reaches as far as star bits fly.
             TVec3f aimEnd;

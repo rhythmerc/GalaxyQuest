@@ -50,6 +50,14 @@ bool StarPointerTarget::isPointing(const TVec2f& rPointerPos, f32 zMargin, f32 r
             TVec3f off(rel.x - d[0] * along, rel.y - d[1] * along, rel.z - d[2] * along);
             f32 pixelsPerRadian = (MR::getScreenHeight() * 0.5f) / MR::tan(MR::getFovy() * PI_180 * 0.5f);
             f32 allowed = mRadius3d + along * (radiusMargin / pixelsPerRadian);
+            // Behind the nearest target the laser stopped at last frame (by
+            // more than the original's depth margin), it is hidden, as
+            // behind a drawn model on the Wii; not for the checks that skip
+            // depth (zMargin hPointColRayLength, 99999).
+            f32 stop = MR::getVrPointerTargetStop();
+            if (zMargin < 99999.0f && stop >= 0.0f && along - mRadius3d - ::hZCheckAddDepth > stop) {
+                return false;
+            }
             return off.squared() < allowed * allowed;
         }
     }

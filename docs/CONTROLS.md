@@ -52,8 +52,11 @@ laser never counts as a shake.
 - **In gameplay (diorama):** a laser and reticle show where the right
   controller aims; the game's own cursor is hidden. Star bits, Pull Stars
   and enemies respond to the laser itself, near or far. The reticle swells
-  and the controller ticks when the laser touches one. The laser runs on to
-  the first surface in its way, or far past Mario into open space. Star
+  and the controller ticks when the laser touches one. The laser stops at
+  the first thing in its way that the pointer can act on (an enemy, a star
+  bit, a Pull Star), or at the first surface, or runs far past Mario into
+  open space. What lies behind the thing it stops at is out of reach, as
+  behind a model on the Wii. Star
   bits you shoot leave from the controller and fly along the laser to its
   end.
 - **On the giant screen:** the game's own star cursor shows where the

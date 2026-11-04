@@ -6,6 +6,7 @@
 class LayoutActor;
 class LiveActor;
 class StarPointerOnOffController;
+class StarPointerTarget;
 
 namespace MR {
     void initStarPointerGameScene();
@@ -60,6 +61,17 @@ namespace MR {
     // original aims star bits past its camera) and its distance along the
     // ray.  Returns false while the pointer does not aim into the diorama.
     bool calcVrPointerAimEnd(TVec3f* pEnd, f32* pReach, s32 channel);
+    // VR: the laser stops at the star pointer targets it points at, not only
+    // at the map.  Each target found pointed at (a visible actor's, or a
+    // position's) is noted with its distance along the aim ray (where the ray
+    // enters its sphere, or its nearest point when it passes within the
+    // cursor's margin only); StarPointerController takes the nearest each
+    // frame (< 0: none, and none while the pointer does not aim into the
+    // diorama), which is then also the depth past which targets are hidden
+    // behind it, as the Wii's pointer depth hid them behind drawn models.
+    void noteVrPointerTarget(const StarPointerTarget* pTarget);
+    f32 takeVrPointerTargetHit(bool aiming);
+    f32 getVrPointerTargetStop();
 #endif
     void calcStarPointerWorldPointingPos(TVec3f*, const TVec3f&, s32);
     void calcStarPointerWorldPointingPosInsideEdge(TVec3f*, const TVec3f&, s32);

@@ -18,6 +18,7 @@
 #include "Game/Util/DemoUtil.hpp"
 #include "Game/Util/GamePadUtil.hpp"
 #include "Game/Util/JointUtil.hpp"
+#include "Game/Util/LiveActorUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
@@ -134,6 +135,11 @@ namespace {
         if (!targetPointCheckFunc(pTargetInfo, controller->mWorldPos, controller->mPastInfo.mPos, controller->getViewDistZ(), layout->getRadius())) {
             return false;
         }
+#ifdef TARGET_PC
+        if (channel == WPAD_CHAN0 && (pActor == nullptr || !MR::isHiddenModel(pActor))) {
+            MR::noteVrPointerTarget(pTargetInfo->mTarget);
+        }
+#endif
 
         onReaction(reinterpret_cast< u64 >(pActor), channel, enableTouch, disableShoot, singleTouch);
 
@@ -483,6 +489,11 @@ namespace MR {
         }
 
         if (target.isPointing(controller->mPastInfo.mPos, controller->getViewDistZ(), layout->getRadius())) {
+#ifdef TARGET_PC
+            if (channel == WPAD_CHAN0) {
+                MR::noteVrPointerTarget(&target);
+            }
+#endif
             ::onReaction(reinterpret_cast< u64 >(&rPos), channel, enableTouch, false, false);
             return true;
         }
@@ -579,6 +590,42 @@ namespace MR {
             *pReach = reach;
         }
         return true;
+    }
+
+    namespace {
+        f32 sVrTargetNearest = -1.0f;  // this frame's, so far
+        f32 sVrTargetStop = -1.0f;     // the last frame's
+    }  // namespace
+
+    void noteVrPointerTarget(const StarPointerTarget* pTarget) {
+        f32 o[3], d[3];
+        if (!port_vr_pointer_ray(o, d)) {
+            return;
+        }
+        TVec3f pos;
+        pTarget->calcPosition(&pos);
+        TVec3f rel(pos.x - o[0], pos.y - o[1], pos.z - o[2]);
+        f32 along = rel.x * d[0] + rel.y * d[1] + rel.z * d[2];
+        f32 off2 = rel.squared() - along * along;
+        f32 r2 = pTarget->mRadius3d * pTarget->mRadius3d;
+        f32 at = off2 < r2 ? along - __builtin_sqrtf(r2 - off2) : along;
+        if (at < 0.0f) {
+            at = 0.0f;  // the controller inside it
+        }
+        if (sVrTargetNearest < 0.0f || at < sVrTargetNearest) {
+            sVrTargetNearest = at;
+        }
+    }
+
+    f32 takeVrPointerTargetHit(bool aiming) {
+        f32 nearest = aiming ? sVrTargetNearest : -1.0f;
+        sVrTargetNearest = -1.0f;
+        sVrTargetStop = nearest;
+        return nearest;
+    }
+
+    f32 getVrPointerTargetStop() {
+        return sVrTargetStop;
     }
 #endif
 

@@ -428,6 +428,12 @@ In the diorama:
   snapshot costs 0.6-0.8 ms either way (reading the depth resolves its
   samples), and the main pass renders in 36 bins instead of 18 (8.4 ms
   against 6.7; binning the same).
+  Binning (the GPU's position-only pass over all geometry) was 1.45 ms;
+  the vertex shader now reads the GX projection only where a position
+  needs it (not for VR draws, whose fog alone uses it): 1.32 ms. Doubling
+  the position's chain of reads (draw record, slot, matrix rows) as a test
+  cost 0.26 ms more, so the rest (~1 ms) is the hardware binning ~120k
+  triangles for both eyes, not our shader.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with

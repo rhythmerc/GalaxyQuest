@@ -147,14 +147,14 @@ std::string genVertexShader(const ShaderUid& u) {
     o.w("uint slotRow(uint rb, uint firstSlot, int idx) { return recs[rb + firstSlot + uint(idx / 3)] + uint(idx %% 3); }\n");
     o.w("vec3 mulRows(uint r, vec4 v) { return vec3(dot(rows[r], v), dot(rows[r + 1u], v), dot(rows[r + 2u], v)); }\n");
     o.w("#define L(i) st[lbase + uint(i)]\n");
+    o.w("vec4 gxClip(uint pj, vec4 v) { return vec4(dot(st[pj], v), dot(st[pj + 1u], v), dot(st[pj + 2u], v), dot(st[pj + 3u], v)); }\n");
+    o.w("float gxDepth(uint pj, vec4 c) { vec4 dp = st[pj + 4u]; return (c.z * dp.x + c.w * dp.y) * (1.0 / 16777215.0); }\n");
     o.w("void main() {\n");
     if (u.multiview) o.w("  v_view = gl_ViewID_OVR;\n");
     o.w("  uint rb = vtxRec[u_firstOrdinal + uint(gl_VertexID)] * %uu;\n", (unsigned)kRecWords);
     o.w("  uint lbase = recs[rb + %uu];\n  uint pjbase = recs[rb + %uu];\n", (unsigned)kRecLights, (unsigned)kRecProj);
     o.w("  v_pix = recs[rb + %uu];\n", (unsigned)kRecPixel);
     o.w("  uint mA = recs[rb + %uu];\n  uint mB = recs[rb + %uu];\n", (unsigned)kRecMtxIdxA, (unsigned)kRecMtxIdxB);
-    o.w("  vec4 proj[4] = vec4[4](st[pjbase], st[pjbase + 1u], st[pjbase + 2u], st[pjbase + 3u]);\n");
-    o.w("  vec4 depthParams = st[pjbase + 4u];\n");
     o.w("  vec4 matColor[2] = vec4[2](L(40), L(41));\n  vec4 ambColor[2] = vec4[2](L(42), L(43));\n");
     if (f & VF_POSMTX) {
         o.w("  int pidx = int(a_posmtx);\n");
@@ -176,17 +176,16 @@ std::string genVertexShader(const ShaderUid& u) {
     }
 
     // Projection (GX clip space: z/w in [-1, 0]) with GX depth mapping, or
-    // the VR camera for 3D draws.
+    // the VR camera for 3D draws.  The GX projection is read where it is
+    // needed: the position of VR draws does not depend on it (only their
+    // fog does, through v_gxz), so the GPU's position-only binning variant
+    // of this shader leaves its five reads out for them.
     o.w("  vec4 v4 = vec4(pos, 1.0);\n");
-    // GX clip position and window depth (also drives fog in VR, where the
-    // rasterized depth comes from the eye projection instead).
-    o.w("  vec4 c = vec4(dot(proj[0], v4), dot(proj[1], v4), dot(proj[2], v4), dot(proj[3], v4));\n");
-    o.w("  float depth = (c.z * depthParams.x + c.w * depthParams.y) * (1.0 / 16777215.0);\n");
-    o.w("  v_gxz = c.w != 0.0 ? depth / c.w : depth;\n");
-    o.w("  bool vrDraw = (recs[rb + %uu] & 1u) != 0u && vrFlags.x == 1;\n", (unsigned)kRecFlags);
-    o.w("  bool stereoDraw = (recs[rb + %uu] & 1u) != 0u && vrFlags.x == 2;\n", (unsigned)kRecFlags);
+    o.w("  uint rflags = recs[rb + %uu];\n", (unsigned)kRecFlags);
+    o.w("  bool vrDraw = (rflags & 1u) != 0u && vrFlags.x == 1;\n");
+    o.w("  bool stereoDraw = (rflags & 1u) != 0u && vrFlags.x == 2;\n");
     o.w("  vec4 clipPos;\n");
-    o.w("  if (vrDraw && (recs[rb + %uu] & 2u) != 0u) {\n", (unsigned)kRecFlags);
+    o.w("  if (vrDraw && (rflags & 2u) != 0u) {\n");
     // A sky is modelled around the game camera, which is metres away from
     // the eye in the diorama: draw it around the eye, at the far plane.
     o.w("    vec4 e = vec4(dot(vrView[0].xyz, pos), dot(vrView[1].xyz, pos), dot(vrView[2].xyz, pos), 0.0);\n");
@@ -198,13 +197,14 @@ std::string genVertexShader(const ShaderUid& u) {
     o.w("    clipPos = vec4(dot(vrProj[0], e), dot(vrProj[1], e), dot(vrProj[2], e), dot(vrProj[3], e));\n");
     if (u.cutaway) o.w("    v_eye = e.xyz;\n");
     o.w("  } else {\n");
+    o.w("    vec4 c = gxClip(pjbase, v4);\n");
+    o.w("    float depth = gxDepth(pjbase, c);\n");
     // One picture of the flat screen's stereo pair: the game's own camera a
     // little to the side, its frustum sheared so what is vrStereo.y away
     // lands where it does without (the screen's own depth).  Nearer things
     // shift the other way, at most vrStereo.z times as far as the farthest
     // ones; a sky belongs with the farthest.
-    o.w("    if (stereoDraw) c.x += vrStereo.x * min(((recs[rb + %uu] & 2u) != 0u ? 0.0 : vrStereo.y) - c.w, vrStereo.z * c.w);\n",
-        (unsigned)kRecFlags);
+    o.w("    if (stereoDraw) c.x += vrStereo.x * min(((rflags & 2u) != 0u ? 0.0 : vrStereo.y) - c.w, vrStereo.z * c.w);\n");
     if (u.hud) {
         // The HUD of a stereo pair: shifted as a whole (it floats before
         // the screen, in front of the scene it is drawn over) and widened by
@@ -220,6 +220,9 @@ std::string genVertexShader(const ShaderUid& u) {
     if (u.cutaway) o.w("    v_eye = vec3(0.0, 0.0, 1.0e6);  // never cut\n");
     o.w("  }\n");
     o.w("  gl_Position = clipPos;\n");
+    // GX window depth (also drives fog in VR, where the rasterized depth
+    // comes from the eye projection instead).
+    o.w("  {\n    vec4 c = gxClip(pjbase, v4);\n    float depth = gxDepth(pjbase, c);\n    v_gxz = c.w != 0.0 ? depth / c.w : depth;\n  }\n");
     o.w("  v_viewz = pos.z;\n");
 
     // Color channels.

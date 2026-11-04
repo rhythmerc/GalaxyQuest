@@ -883,6 +883,7 @@ void GameScene::draw3D() const {
         }
         cam[27] = cam[28] = cam[29] = 0.0f;
         cam[30] = cam[31] = cam[32] = 0.0f;
+        cam[33] = 0.0f;
         // (The file select stage has a Mario of its own, hidden: not the
         // player.)
         if (MR::isExistMario() && !MR::isStageFileSelect()) {
@@ -910,6 +911,38 @@ void GameScene::draw3D() const {
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
+            // The field's radius of curvature at Mario, for the diorama's
+            // small planet view: how far its direction turns between two
+            // points 300 units either side of him, both ways across (a
+            // sphere's turns both ways, a cylinder's one: the larger
+            // counts).  0 where it doesn't turn (flat ground).
+            if (gravity == &field) {
+                TVec3f axis = fabsf(field.y) < 0.9f ? TVec3f(0.0f, 1.0f, 0.0f) : TVec3f(1.0f, 0.0f, 0.0f);
+                TVec3f across[2];
+                across[0] = field.cross(axis);
+                across[0].normalize();
+                across[1] = field.cross(across[0]);
+                across[1].normalize();
+                f32 turn = 0.0f;
+                for (s32 i = 0; i < 2; i++) {
+                    TVec3f a = *player + across[i] * 300.0f, b = *player - across[i] * 300.0f;
+                    TVec3f ga(0.0f, 0.0f, 0.0f), gb(0.0f, 0.0f, 0.0f);
+                    MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), a, &ga, nullptr, 0);
+                    MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), b, &gb, nullptr, 0);
+                    if (ga.dot(ga) > 1e-6f && gb.dot(gb) > 1e-6f) {
+                        ga.normalize();
+                        gb.normalize();
+                        f32 d = ga.dot(gb);
+                        turn = fmaxf(turn, acosf(d > 1.0f ? 1.0f : (d < -1.0f ? -1.0f : d)));
+                    }
+                }
+                cam[33] = turn > 1e-3f ? 600.0f / turn : 0.0f;
+                static const bool sRadiusLog = getenv("PETARI_CAMLOG") != nullptr;
+                static s32 sRadiusLogFrame = 0;
+                if (sRadiusLog && ++sRadiusLogFrame % 30 == 0) {
+                    OSReport("gravlog: ground radius %.0f\n", cam[33]);
+                }
+            }
             static const bool sGravLog = getenv("PETARI_CAMLOG") != nullptr;
             static s32 sGravLogFrame = 0;
             if (sGravLog && ++sGravLogFrame % 30 == 0) {

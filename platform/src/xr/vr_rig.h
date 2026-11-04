@@ -40,15 +40,20 @@ struct RigParams {
     float horizonLock = 0.0f;                // radians
     float relevelRate = 0.70f;               // radians per second (40 deg)
     bool relevelBlink = false;
-    // Small planets (curved ground): the view looks down more steeply and the
-    // world shrinks, so the planet shows over its curve.  The ground's radius
-    // is estimated from how fast Mario's gravity turns as he walks;
-    // curveFar and nearer radii (game units) bring the view in from 0 to
-    // smallPlanetView at curveNear and below.
+    // Small planets (curved ground): the world shrinks until the planet's
+    // radius is curvePlanetRadius times Mario's distance from the eye (the
+    // same size in the view whatever the diorama's distance), and the eye
+    // comes down to curveElevation above Mario's horizon, so the planet
+    // sits ahead of the player instead of under the view.  The ground's
+    // radius is the gravity field's where he stands (GameScene measures how
+    // its direction turns across him), else estimated from how fast Mario's
+    // gravity turns as he walks; curveFar and nearer radii (game units)
+    // bring the view in from 0 to smallPlanetView at curveNear and below
+    // (Megaleg's Moon's first planet: about 2000 on its cage).
     float smallPlanetView = 1.0f;            // 0 = off
-    float curveRaise = 0.436f;               // radians (25 deg) the view goes higher at most
-    float curvePullBack = 0.35f;             // the world this much smaller at most
-    float curveFar = 3000.0f, curveNear = 800.0f;
+    float curvePlanetRadius = 0.3f;          // of Mario's distance from the eye
+    float curveElevation = 0.21f;            // radians (12 deg); higher anchors come down to it
+    float curveFar = 4500.0f, curveNear = 2200.0f;
     // A launch star's flight (PORT_GX_CAMERA_FLIGHT): the world's up holds,
     // the pivot follows Mario closely (flightFollow, no dead zone) and the
     // world shrinks to flightScale.  After it, until he is down and level
@@ -116,6 +121,8 @@ struct RigState {
     // The ground's curvature (radians of gravity per game unit walked) and
     // the sample it is measured from; curveAmount 0..1 eases the view.
     float curvature = 0.0f, curveAmount = 0.0f;
+    float curveScale = 1.0f;  // the world's size on it, relative to the usual (eased)
+    float fieldRadius = 0.0f;  // the gravity field's radius where Mario last stood (0: flat)
     xm::Vec3 curvePos{0, 0, 0}, curveUp{0, 1, 0};
     bool curveSampled = false;
     // Where Mario is held and the world's scale this update (the params'

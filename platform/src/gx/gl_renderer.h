@@ -58,6 +58,7 @@ struct CameraInfo {
     float aspect;     // width / height of the game's projection
     float player[3];  // player centre (world), with PORT_GX_CAMERA_PLAYER
     float playerUp[3];  // against the player's gravity (world); zero while it has none
+    float groundRadius = 0.0f;  // the gravity field's radius of curvature at the player (game units); 0: flat or none
 };
 
 // A talk balloon of the frame (CMD_BALLOON): the point it speaks from

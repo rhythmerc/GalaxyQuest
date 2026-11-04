@@ -114,7 +114,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 33
+#define PORT_GX_CAMERA_WORDS 34
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus

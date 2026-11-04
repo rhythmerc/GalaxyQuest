@@ -201,7 +201,7 @@ const Item kComfortItems[] = {
      nullptr, nullptr, tiltText},
     {"relevel_blink", "Level with a blink", "Instead of turning the world smoothly", kSwitch},
     {"relevel_speed", "Levelling speed", "How fast the world turns level", kStepper, 10.0f, 120.0f, 5.0f, "%.0f deg/s"},
-    {"small_planet_view", "Small planet view", "Look down more and shrink the world on small planets", kStepper, 0.0f, 1.0f, 0.25f, "%.2f"},
+    {"small_planet_view", "Small planet view", "Shrink the world to put small planets in front of you", kStepper, 0.0f, 1.0f, 0.25f, "%.2f"},
 };
 const Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},

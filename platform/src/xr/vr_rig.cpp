@@ -219,21 +219,31 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     } else {
         rig.curveSampled = false;
     }
-    float radius = rig.curvature > 1e-6f ? 1.0f / rig.curvature : 1e9f;
+    // The ground's radius: the gravity field's own where the game gives it
+    // (cam.groundRadius, known standing still; taken on the ground only, as
+    // the fields between planets bend every way), else what walking measured.
+    if (centre && (cam.flags & PORT_GX_CAMERA_GROUNDED)) rig.fieldRadius = cam.groundRadius;
+    float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : rig.curvature > 1e-6f ? 1.0f / rig.curvature : 1e9f;
     float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / (params.curveFar - params.curveNear))) * params.smallPlanetView;
     rig.curveAmount += (curveGoal - rig.curveAmount) * blend(dt, 0.8f);
     // Mario's place and the world's scale for this update: on curved ground
-    // the eye goes round him to look down more steeply (same distance) and
-    // the world shrinks.
+    // the eye comes down round him (same distance), towards his horizon, so
+    // the planet under him is ahead of the player, and the world shrinks to
+    // fit it.
     // The anchor is set for the usual world size and goes with it: a bigger
     // world puts the eye as much further from Mario, so Mario keeps his
     // size in the view and only the world's size changes.
     {
         xm::Vec3 a = params.anchor * (params.scale * 500.0f);
         float d0 = sqrtf(a.y * a.y + a.z * a.z);
-        float e = fminf(1.4f, atan2f(-a.y, -a.z) + rig.curveAmount * params.curveRaise);
+        // The planet's radius in the view at the usual scale is radius *
+        // scale; shrunk to curvePlanetRadius * d0.
+        float planetFit = fminf(1.0f, params.curvePlanetRadius * d0 / fmaxf(radius * params.scale, 1e-6f));
+        rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * blend(dt, 0.8f);
+        float e0 = atan2f(-a.y, -a.z);
+        float e = e0 + rig.curveAmount * (fminf(e0, params.curveElevation) - e0);
         rig.anchor = {a.x, -d0 * sinf(e), -d0 * cosf(e)};
-        rig.scale = params.scale * (1.0f - rig.curveAmount * params.curvePullBack);
+        rig.scale = params.scale * rig.curveScale;
     }
     // Shrunk through a flight: the world streams past at a calmer pace.
     float flightGoal = flying ? 1.0f : 0.0f;

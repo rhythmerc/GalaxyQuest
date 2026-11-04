@@ -4,7 +4,7 @@
 // the giant screen (its distance and tilt, the room around it, its
 // stereoscopic 3D), the diorama (where Mario stands, the view's tilt, how
 // the world follows him), the picture
-// (SpaceWarp, Super Resolution, anti-aliasing, the render resolution, the
+// (SpaceWarp, anti-aliasing, the render resolution, the
 // display's refresh rate) and the game (its language, the camera's turns,
 // spinning with a shake, skipping cutscenes).  A change applies at once
 // (the paused scene behind the menu moves), except the two that are read at
@@ -84,7 +84,6 @@ bool setting(const char* key) {
 bool giantOn() { return setting("giant_screen"); }
 bool stereoOn() { return giantOn() && setting("stereo_screen"); }
 bool passthroughUsable() { return giantOn() && vr::passthroughAvailable(); }
-bool superResOn() { return setting("super_resolution"); }
 bool severalLanguages() { return port_language_count() > 1; }
 
 void hintScreenOnly(char* out, size_t size, const char* hint) { snprintf(out, size, "%s", giantOn() ? hint : "Only on the giant screen"); }
@@ -206,8 +205,6 @@ const Item kComfortItems[] = {
 };
 const Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},
-    {"super_resolution", "Super resolution", "Sharper upscaling by the headset", kSwitch},
-    {"super_resolution_below", "Super resolution below", "Only while the resolution is lower", kStepper, 0.5f, 2.0f, 0.05f, "%.2f", superResOn},
     {"foveation", "Foveated rendering", "Less detail at the edges of the view, for speed", kStepper, 0.0f, 3.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
      foveationText},
     {"min_resolution", "Lowest resolution", nullptr, kStepper, 0.5f, 1.25f, 0.05f, "%.2f", nullptr, hintScale},

@@ -458,13 +458,13 @@ In the diorama:
   stays there. Most of an eye's cost does not depend on its size (the
   game's draws and EFB copies: headless, an eye takes about 9 ms at
   0.8x and 1.0x, 12 ms at 1.25x).
-- With Super Resolution (the `super_resolution` setting, on by default)
-  the diorama goes to the compositor at its render size, as the lower left
-  part of the swapchain image (`imageRect`), with
-  `XR_FB_composition_layer_settings`' quality sharpening (Meta Quest Super
-  Resolution) on the layer: the compositor scales it to the display once,
-  instead of after a bilinear pass in the app. The virtual screen still
-  fills the whole image.
+- The diorama goes to the compositor at its render size, as the lower
+  left part of the swapchain image (`imageRect`): the compositor scales it
+  to the display once, instead of after a bilinear pass in the app. The
+  virtual screen still fills the whole image. Meta Quest Super Resolution
+  (`XR_FB_composition_layer_settings`' quality sharpening on the eye
+  layer) was tried and dropped (2026-11-04): no visible gain in the
+  headset, as was AMD FidelityFX CAS in the composite before it.
 - Passthrough around the giant screen (`passthrough`, off by default):
   Meta's `XR_FB_passthrough` (the manifest declares
   `com.oculus.feature.PASSTHROUGH`, without which the runtime does not list
@@ -501,14 +501,6 @@ In the diorama:
   3D camera (menus, movies) stay at the full size. Each of the two scales
   is judged afresh when the presentation changes.
   `PETARI_FIXED_SCALE` holds whichever is in use.
-- Meta Quest Super Resolution's sharpening is asked for only while the eye
-  layer holds the diorama (around the screen that layer is dark or
-  see-through), and only while the eyes render below
-  `super_resolution_below` (1.0 by default; `vr::superResolution`). It
-  turns on below the value and off only a dynamic-resolution step above
-  it, so a scale stepping back and forth across the line doesn't flicker
-  it. Above it the compositor still scales the render-size picture, only
-  without the filter.
 - The dynamic resolution reads Meta's performance counters
   (`XR_META_performance_metrics`: the app's and the compositor's GPU time,
   the GPU's utilization) when the runtime has them, and judges the eyes by

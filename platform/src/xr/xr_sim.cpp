@@ -32,7 +32,7 @@ double sTime = 1.0;
 bool sMotion = false;
 const int kMvW = kRecW / 4, kMvH = kRecH / 4;
 GLuint sMvTex[2], sMvDepth[2];
-vr::Extent sUsed{0, 0};  // part of the eye images rendered (Super Resolution: the render size)
+vr::Extent sUsed{0, 0};  // part of the eye images rendered (the render size)
 // PETARI_XRSIM_LAYERS=1: the panels go out as UI layers, as in the headset;
 // their images are composited into the eyes here in the compositor's stead.
 bool sLayers = false;

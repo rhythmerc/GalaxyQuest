@@ -435,8 +435,6 @@ float sResolution = 1.6f;     // largest eye size, relative to the headset's rec
 float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
 bool sHighClocks = true;      // ask for Meta's SustainedHigh CPU/GPU levels
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
-bool sSuperRes = true;        // Meta Quest Super Resolution (eye at render size)
-float sSuperResBelow = 1.0f;  // its filter only while the eyes render below this scale
 bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
 // Dev panel switches (see gpu::setShadowPrepass and the others).
 bool sDevShadowPrepass = true, sDevShadowFetch = true;
@@ -1176,8 +1174,6 @@ vr::Setting sSettings[] = {
     {"refresh_rate", 60.0f, 144.0f, 0.0f, NUMBER(sRefreshRate)},
     {"high_clocks", 0.0f, 1.0f, 0.0f, FLAG(sHighClocks)},
     {"space_warp", 0.0f, 1.0f, 0.0f, FLAG(sSpaceWarp)},
-    {"super_resolution", 0.0f, 1.0f, 0.0f, FLAG(sSuperRes)},
-    {"super_resolution_below", 0.5f, 2.0f, 0.0f, NUMBER(sSuperResBelow)},
     {"screen_effects", 0.0f, 1.0f, 0.0f, FLAG(sScreenEffects)},
     // Dev panel: ways the eyes keep their render pass (gpu::setShadowPrepass,
     // gpu::setShadowFetch).
@@ -1870,17 +1866,6 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
 }
 
 float renderScale() { return sScale; }
-
-// Super Resolution's filter only while the eyes render below
-// super_resolution_below: above it there is little left to upscale.  A
-// step of margin keeps it from flickering on and off while the dynamic
-// resolution steps back and forth across the line.
-bool superResolution() {
-    static bool low = true;
-    if (sScale < sSuperResBelow - 0.001f) low = true;
-    else if (sScale > sSuperResBelow + kScaleStep - 0.001f) low = false;
-    return sSuperRes && low;
-}
 float screenPictureScale() { return sScreenScale; }
 
 void noteMissedRefreshes(int count) {
@@ -2341,15 +2326,15 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
     Extent used{width, height};
 
     if (r.hasFrame() && sVrMode) {
-        // With Super Resolution the diorama goes out at its render size (the
-        // lower left part of the image) and the compositor does the one
-        // scaling to the display; bilinear here first only blurred it.  Not
+        // The diorama goes out at its render size (the lower left part of
+        // the image) and the compositor does the one scaling to the
+        // display; bilinear here first only blurred it.  Not
         // while the settings panel is up: it and the pause menu are drawn
         // into the same image, and their text lost a third of its pixels.
         bool direct = sDirectDone && stereo;
         if (direct) {
             used = {sDirect.width, sDirect.height};  // drawn there already
-        } else if (sSuperRes && (sUiLayers || !settingsShown()) && sEye[eye].width <= width && sEye[eye].height <= height) {
+        } else if ((sUiLayers || !settingsShown()) && sEye[eye].width <= width && sEye[eye].height <= height) {
             used = {sEye[eye].width, sEye[eye].height};
         }
         xm::Mat4 eyeFromView = ei.view * sStageFromView;

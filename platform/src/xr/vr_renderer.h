@@ -65,11 +65,6 @@ void init();
 //                     Meta's Application SpaceWarp (1): the compositor
 //                     synthesizes every other frame from motion vectors
 //                     instead of showing each frame twice; 0 turns it off
-//   super_resolution  1 (default) to hand the diorama to the compositor at
-//                     its render size and have Meta Quest Super Resolution
-//                     scale and sharpen it; 0 scales it in the app (bilinear)
-//   super_resolution_below  Super Resolution's filter only while the eyes
-//                     render below this scale (default 1.0)
 //   screen_effects    1 to keep the game's depth of field blur and heat
 //                     haze in the diorama (0, default: off there; each
 //                     costs a copy of the whole picture, about 4 ms a
@@ -164,9 +159,6 @@ bool passthroughAvailable();
 void setPassthroughAvailable(bool available);
 // SpaceWarp on (the setting, or the settings panel's switch since).
 bool spaceWarp();
-// Meta Quest Super Resolution's filter on the eye images (super_resolution,
-// while the eyes render below super_resolution_below).
-bool superResolution();
 // A snap turn of the diorama: its view goes a step (45 deg) round Mario to
 // the right (dir > 0) or the left, behind a blink.  Returns false (the
 // press is the game's D-pad then) unless the diorama is shown with its own
@@ -182,7 +174,7 @@ float screenPictureScale();
 // Compositor layers for the panels that carry text (xr_app.cpp submits them
 // over the eye layer, as Meta recommends for text and UI): the compositor
 // samples them once, at full sharpness whatever size the eye images are
-// rendered at, Super Resolution or not.  While they are on, the eye images
+// rendered at.  While they are on, the eye images
 // leave those panels out.
 enum { kBothEyes, kLeftEye, kRightEye };
 struct UiLayer {
@@ -247,9 +239,8 @@ void beginFrame(const FrameInfo& frame);
 void noteMissedRefreshes(int count);
 // Renders eye `eye` into `fbo` (a swapchain image, sRGB, width x height).
 // Returns the part of the image used, from its lower left corner: with
-// Super Resolution, the diorama at its render size when that fits (the
-// compositor scales it to the display in one step, with Meta Quest Super
-// Resolution); otherwise the whole image.
+// the diorama at its render size when that fits (the compositor scales it
+// to the display in one step); otherwise the whole image.
 struct Extent {
     int width, height;
 };

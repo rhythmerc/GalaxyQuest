@@ -120,7 +120,7 @@ struct App {
     bool hasTouchPlus = false;
     bool hasPerfSettings = false;
     bool hasSpaceWarp = false;  // XR_FB_space_warp enabled, with its swapchains
-    bool hasLayerSettings = false;  // XR_FB_composition_layer_settings (Super Resolution)
+    bool hasLayerSettings = false;  // XR_FB_composition_layer_settings (the screen's supersampling)
     bool hasRecommendedRes = false; // XR_META_recommended_layer_resolution (Meta's dynamic resolution)
     PFN_xrGetRecommendedLayerResolutionMETA xrGetRecommendedLayerResolutionMETA = nullptr;
     // Meta's performance counters (XR_META_performance_metrics): the app's
@@ -332,7 +332,7 @@ void initInstance(App& a) {
     if (a.hasSpaceWarp) {
         enable.push_back(XR_FB_SPACE_WARP_EXTENSION_NAME);
     }
-    // Meta Quest Super Resolution, through the eye layer's filter settings.
+    // Layer filter settings (the screen layers' supersampling).
     a.hasLayerSettings = hasExtension(exts, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
     if (a.hasLayerSettings) {
         enable.push_back(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
@@ -478,7 +478,7 @@ void initInstance(App& a) {
         xrGetInstanceProcAddr(a.instance, "xrQueryPerformanceMetricsCounterMETA", (PFN_xrVoidFunction*)&a.xrQueryPerformanceMetricsCounterMETA);
         a.hasPerfMetrics = a.xrEnumeratePerformanceMetricsCounterPathsMETA && a.xrSetPerformanceMetricsStateMETA && a.xrQueryPerformanceMetricsCounterMETA;
     }
-    port_log("XR layer settings (Super Resolution) ext: %d, recommended layer resolution ext: %d", a.hasLayerSettings, a.hasRecommendedRes);
+    port_log("XR layer settings ext: %d, recommended layer resolution ext: %d", a.hasLayerSettings, a.hasRecommendedRes);
 }
 
 // Asks for Meta's SustainedHigh CPU and GPU level range (the high_clocks
@@ -2015,16 +2015,6 @@ void renderFrame(App& a) {
             }
             layers[baseCount + layerCount + quadCount - 1] = (const XrCompositionLayerBaseHeader*)&q;
         }
-    }
-    // Meta Quest Super Resolution (the compositor's upscaling and
-    // sharpening filter) on the eye layer.
-    // Only while it holds the diorama: around the screen it is dark or
-    // see-through, and the filter would cost the compositor its time for
-    // nothing.
-    XrCompositionLayerSettingsFB layerSettings{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
-    if (layerCount && a.hasLayerSettings && vr::superResolution() && port_vr_diorama()) {
-        layerSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB;
-        layer.next = &layerSettings;
     }
     // The eye layer writes its depth (the controllers') into the compositor's
     // depth, which the panels are then tested against.

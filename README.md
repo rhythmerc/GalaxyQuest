@@ -74,9 +74,9 @@ French, German, Spanish or Italian on the European disc; English, French or
 Spanish on the American one): pick it on the *Game* tab of the VR settings.
 
 **Picture and smoothness.** The headset runs at 120 Hz with Meta's
-Application SpaceWarp, the resolution adapts to the load, and Meta Quest
-Super Resolution keeps the picture crisp when it drops. The HUD, menus and texts are separate layers, sharp at any
-resolution.
+Application SpaceWarp, the resolution adapts to the load, and 2x MSAA and
+foveated rendering keep the picture clean. The HUD, menus and texts are
+separate layers, sharp at any resolution.
 
 **Everything else is the original game.** Levels, physics, enemies, music,
 story and saves all come from the game's own code and your own game files.

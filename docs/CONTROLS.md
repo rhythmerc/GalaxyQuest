@@ -220,14 +220,6 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   flowers and the ground stay sharp while the view follows Mario; off,
   each game frame is shown twice and moving scenery looks doubled. It
   takes effect at once, to compare.
-- **Super resolution** (on by default) hands the world to the headset at the
-  size it was rendered and lets Meta Quest Super Resolution scale it to the
-  display and sharpen it; off, the app scales it itself (softer). The HUD,
-  the pause menu and this panel go to the headset as layers of their own,
-  so their text stays sharp either way.
-- **Super resolution below** (1.00 by default) keeps Super Resolution's
-  filter for when the resolution drops under this value, where there is
-  most to upscale; at or above it the headset scales the world without it.
 - **Foveated rendering** (Medium by default; Off, Low, Medium, High) draws
   the edges of the view in less detail than the middle, where the lenses
   blur it anyway, so the GPU has more time for the rest. Higher saves more
@@ -360,13 +352,6 @@ refresh_rate = 120
 # world moving past (as the view follows Mario) looks sharp instead of
 # doubled. 0 shows each game frame twice instead.
 space_warp = 1
-# Meta Quest Super Resolution: the headset scales the world from its render
-# size to the display with an edge-aware filter and sharpening. 0 scales it
-# in the app (bilinear).
-super_resolution = 1
-# Super Resolution's filter only while the resolution is below this (it
-# keeps a step of margin so it doesn't flicker as the resolution moves).
-super_resolution_below = 1.0
 # The game's depth of field blur and heat haze in the diorama (they stay on
 # the giant screen). Off by default: each copies the whole picture, which
 # costs the Quest about 4 ms a frame in the Comet Observatory.

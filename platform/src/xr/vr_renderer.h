@@ -377,6 +377,9 @@ void settingsDrawLayer();
 // Draws a round reticle centred at (x, y) with radii rx, ry in the bound
 // viewport's clip space (the settings panel's layer image).
 void drawReticle2d(float x, float y, float rx, float ry);
+// A hue (degrees), saturation and value (0..1) as red, green and blue (0..1),
+// e.g. the pointer's colour (dev_pointer_* settings).
+void hsvColor(float hue, float saturation, float value, float* rgb);
 void settingsDraw(const xm::Mat4& viewProj);
 
 // The game's files: the folder chosen on the setup screen (game_path in

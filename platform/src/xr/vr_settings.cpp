@@ -66,6 +66,7 @@ struct Item {
     // options: the values to step through, instead of min, max and step.
     // valueText: the value's text, instead of the format.  get, set and
     // fileText: a setting that is no number in the file (the language).
+    // swatch: a colour shown in the row, beside the value (sRGB 0..255).
     bool (*enabled)();
     void (*hintNow)(char* out, size_t size);
     int (*options)(float* out, int max);
@@ -73,6 +74,7 @@ struct Item {
     float (*get)();
     void (*set)(float value);
     void (*fileText)(char* out, size_t size);
+    Color (*swatch)();
 };
 
 bool setting(const char* key) {
@@ -228,9 +230,32 @@ bool fetchUsable() { return gpu::shadowFetchSupported(); }
 void hintFetch(char* out, size_t size) {
     snprintf(out, size, "%s", fetchUsable() ? "Reads the frame instead of a copy of it" : "Not supported by this GPU");
 }
+// The pointer's colour: its hue, saturation and brightness, used while
+// "Pointer colour" is on (dev_pointer_*, see pointerColor in vr_game.cpp).
+bool pointerTinted() { return setting("dev_pointer_tint"); }
+Color pointerSwatch() {
+    auto value = [](const char* key) {
+        const vr::Setting* s = vr::findSetting(key);
+        return s ? s->get() : 0.0f;
+    };
+    float c[3];
+    vr::hsvColor(value("dev_pointer_hue"), value("dev_pointer_saturation"), value("dev_pointer_brightness"), c);
+    // Drawn with this colour into the sRGB eye images: encoded the same.
+    auto encode = [](float x) { return (int)lroundf(255.0f * (x <= 0.0031308f ? 12.92f * x : 1.055f * powf(x, 1.0f / 2.4f) - 0.055f)); };
+    return rgb(encode(c[0]), encode(c[1]), encode(c[2]));
+}
+void hintPointerTint(char* out, size_t size) {
+    snprintf(out, size, "%s", pointerTinted() ? "Laser and reticle in the colour below" : "Off: a blue beam and a yellow reticle");
+}
+void hueText(float value, char* out, size_t size) { snprintf(out, size, "%.0f", value); }
 const Item kDevItems[] = {
     {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
     {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
+    {"dev_pointer_tint", "Pointer colour", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintPointerTint},
+    {"dev_pointer_hue", "Pointer hue", "Red 0, green 120, blue 240", kSlider, 0.0f, 360.0f, 5.0f, nullptr, pointerTinted, nullptr, nullptr,
+     hueText, nullptr, nullptr, nullptr, pointerSwatch},
+    {"dev_pointer_saturation", "Saturation", "From white (0) to full colour", kStepper, 0.0f, 1.0f, 0.05f, "%.2f", pointerTinted},
+    {"dev_pointer_brightness", "Brightness", "Of the pointer's colour", kStepper, 0.1f, 1.0f, 0.05f, "%.2f", pointerTinted},
 };
 
 struct Tab {
@@ -455,6 +480,12 @@ void drawPanel() {
             c.text((kStepMinusX + kStepPlusX) * 0.5f, y + 10, kFontSmall, text, live ? white : dim, 1);
         } else {
             c.text(608, top + kControlY + 14.0f, kFontLarge, text, live ? white : dim, 2);
+            if (item.swatch) {
+                // Left of the value.
+                float x1 = 608.0f - ui::textWidth(kFontLarge, text) - 16.0f;
+                c.roundRect(x1 - 64.0f, top + kControlY - 18.0f, x1, top + kControlY + 14.0f, 8.0f, line);
+                c.roundRect(x1 - 62.0f, top + kControlY - 16.0f, x1 - 2.0f, top + kControlY + 12.0f, 6.0f, item.swatch());
+            }
             float sy = top + kSliderY;
             drawButton({kMinus, i}, kSliderMinusX, sy, false, live);
             drawButton({kPlus, i}, kSliderPlusX, sy, true, live);

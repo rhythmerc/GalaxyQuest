@@ -286,6 +286,12 @@ rendering, saved like the rest (`dev_*` lines).
   the eyes' picture instead of in its corner, sparing the GPU a break.
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
+- **Pointer colour** (off): on, the laser and its reticle (also on the VR
+  panels) take the colour set below instead of a pale blue beam and a pale
+  yellow reticle. **Pointer hue** (0 to 360: red 0, green 120, blue 240; the
+  swatch beside the value shows the colour), **Saturation** (0, white, to
+  1) and **Brightness** (0.1 to 1) set it; they start at the reticle's
+  yellow. The game's own star cursor on the giant screen keeps its colours.
 
 The paused scene behind the menu changes as you change a setting, so you
 can judge it before you carry on. When the menu closes, the settings you

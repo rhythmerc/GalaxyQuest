@@ -528,6 +528,20 @@ std::atomic<bool> sGripHeld{false};
 std::atomic<bool> sPointerInPlay{false};
 // The game may use the pointer: on menus, or in play with the grip held.
 bool gamePointerActive() { return !sPointerInPlay.load() || sGripHeld.load(); }
+// The pointer's colour (Dev tab): off, the laser's beam is pale blue and its
+// reticle pale yellow; on, both take the hue (degrees), saturation and
+// brightness chosen, the reticle's default.
+bool sPointerTint = false;
+float sPointerHue = 53.0f, sPointerSat = 0.45f, sPointerValue = 1.0f;
+// Writes the beam's colour (beam) or the reticle's to rgb, linear 0..1.
+void pointerColor(bool beam, float* rgb) {
+    if (!sPointerTint) {
+        const float b[3] = {0.75f, 0.9f, 1.0f}, r[3] = {1.0f, 0.95f, 0.55f};
+        memcpy(rgb, beam ? b : r, sizeof(b));
+        return;
+    }
+    vr::hsvColor(sPointerHue, sPointerSat, sPointerValue, rgb);
+}
 float sVignetteStrength = 1.0f;
 float sResolution = 1.6f;     // largest eye size, relative to the headset's recommended one
 float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
@@ -947,7 +961,9 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     float beam[12] = {p0.x - side.x, p0.y - side.y, p0.z - side.z, p0.x + side.x, p0.y + side.y, p0.z + side.z,
                       p1.x - side1.x, p1.y - side1.y, p1.z - side1.z, p1.x + side1.x, p1.y + side1.y, p1.z + side1.z};
     glUniform3fv(sLaserCorners, 4, beam);
-    glUniform4f(sLaserColor, 0.75f, 0.9f, 1.0f, 0.8f * opacity * overlayBrightness());
+    float c[3];
+    pointerColor(true, c);
+    glUniform4f(sLaserColor, c[0], c[1], c[2], 0.8f * opacity * overlayBrightness());
     glUniform1i(sLaserShape, 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     // Reticle facing the eye, sized to stay readable with distance; it swells
@@ -963,7 +979,9 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     float ret[12] = {p1.x - u.x - v.x, p1.y - u.y - v.y, p1.z - u.z - v.z, p1.x + u.x - v.x, p1.y + u.y - v.y, p1.z + u.z - v.z,
                      p1.x - u.x + v.x, p1.y - u.y + v.y, p1.z - u.z + v.z, p1.x + u.x + v.x, p1.y + u.y + v.y, p1.z + u.z + v.z};
     glUniform3fv(sLaserCorners, 4, ret);
-    glUniform4f(sLaserColor, 1.0f, 0.95f + 0.05f * pulse, 0.55f + 0.45f * pulse, 0.95f * opacity * overlayBrightness());
+    pointerColor(false, c);  // towards white with the pulse
+    glUniform4f(sLaserColor, c[0] + (1.0f - c[0]) * pulse, c[1] + (1.0f - c[1]) * pulse, c[2] + (1.0f - c[2]) * pulse,
+                0.95f * opacity * overlayBrightness());
     glUniform1i(sLaserShape, 1);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisable(GL_BLEND);
@@ -1287,6 +1305,11 @@ vr::Setting sSettings[] = {
          sDevShadowFetch = x != 0.0f;
          gpu::setShadowFetch(sDevShadowFetch);
      }},
+    // Dev panel: the pointer's colour (pointerColor).
+    {"dev_pointer_tint", 0.0f, 1.0f, 0.0f, FLAG(sPointerTint)},
+    {"dev_pointer_hue", 0.0f, 360.0f, 0.0f, NUMBER(sPointerHue)},
+    {"dev_pointer_saturation", 0.0f, 1.0f, 0.0f, NUMBER(sPointerSat)},
+    {"dev_pointer_brightness", 0.1f, 1.0f, 0.0f, NUMBER(sPointerValue)},
     {"sharpening", 0.0f, 1.0f, 0.0f, FLAG(sSharpen)},
     {"sharpening_strength", 0.0f, 1.0f, 0.0f, NUMBER(sSharpness)},
     {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},
@@ -3037,13 +3060,27 @@ void compositeUiLayer(int which, GLuint texture, const xm::Mat4& viewProj, int d
     glBindVertexArray(0);
 }
 
+void hsvColor(float hue, float saturation, float value, float* rgb) {
+    float h = fmodf(fmaxf(0.0f, hue), 360.0f) / 60.0f;
+    float c = value * saturation, x = c * (1.0f - fabsf(fmodf(h, 2.0f) - 1.0f)), m = value - c;
+    int sector = (int)h;
+    float r = sector == 0 || sector == 5 ? c : sector == 1 || sector == 4 ? x : 0.0f;
+    float g = sector == 1 || sector == 2 ? c : sector == 0 || sector == 3 ? x : 0.0f;
+    float b = sector == 3 || sector == 4 ? c : sector == 2 || sector == 5 ? x : 0.0f;
+    rgb[0] = r + m;
+    rgb[1] = g + m;
+    rgb[2] = b + m;
+}
+
 void drawReticle2d(float x, float y, float rx, float ry) {
     glUseProgram(sLaserProgram);
     xm::Mat4 id = xm::Mat4::identity();
     glUniformMatrix4fv(sLaserMvp, 1, GL_FALSE, id.m);
     float corners[12] = {x - rx, y - ry, 0.0f, x + rx, y - ry, 0.0f, x - rx, y + ry, 0.0f, x + rx, y + ry, 0.0f};
     glUniform3fv(sLaserCorners, 4, corners);
-    glUniform4f(sLaserColor, 1.0f, 0.95f, 0.55f, 0.95f * overlayBrightness());
+    float c[3];
+    pointerColor(false, c);
+    glUniform4f(sLaserColor, c[0], c[1], c[2], 0.95f * overlayBrightness());
     glUniform1i(sLaserShape, 1);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);

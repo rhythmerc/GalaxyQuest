@@ -655,6 +655,7 @@ controlled with environment variables:
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |
 | `PETARI_GLSWEEP="t0,period,steps[,from,to]"` | Perf bisection: from t0 s, every `period` s the frame stops after a growing share of its draws (from `from` to `to`, 0-1); each step logged, read with the runtime counters |
 | `PETARI_NOCOPY=1` / `=f<n>` | Skip the frame's EFB copies (all, or only copy format n: 4 RGB565, 7 A8) |
+| `PETARI_BATCHSTATS=n` | Every nth frame: GX draws, GL batches, shader keys, vertices and indices, and what ended each batch (logged as `batches:`; Observatory orb view: ~37,500 GX draws in ~370 batches, ~190k vertices) |
 | `PETARI_MSAA_PROBE=1` | At start, test whether a multisampled target's depth outlives a render pass break, for each way of attaching it (logged; on the Quest 3 all keep it) |
 | `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |
 | `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |

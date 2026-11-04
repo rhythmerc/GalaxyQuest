@@ -282,6 +282,10 @@ struct Builder {
     // (>> 5) of the copy left out (~0u: none yet), sampled by fetching.
     bool inFetch = false, fetchOn = false;
     u32 fetchAddr = ~0u;
+    // PETARI_BATCHSTATS=n: why batches end (every nth frame, logged).
+    enum { kBrVerts, kBrAfterOther, kBrUid, kBrFlags, kBrTex, kBrTexMode, kBrBlend, kBrDepth, kBrCull, kBrViewport, kBrScissor, kBrVr, kBrPrim, kBrCount };
+    u32 breaks[kBrCount];
+    void noteBreak(const Item* prev, const Item& it, bool vertsOnly);
     // The shader key of the last draw, reused while nothing it depends on
     // changed (hashing a key for each of ~40,000 draws was most of the
     // preparation time).
@@ -1381,6 +1385,45 @@ u32 Builder::screenTexGens(const Frame& f, const Item& it, u32 first, const Shad
 // ---------------------------------------------------------------------------
 static bool isTevColorReg(u32 reg) { return reg >= 0xE0 && reg <= 0xE7; }
 
+void Builder::noteBreak(const Item* b, const Item& a, bool vertsOnly) {
+    if (!b) {
+        breaks[kBrAfterOther]++;
+    } else if (vertsOnly) {
+        breaks[kBrVerts]++;
+    } else if (a.uid != b->uid) {
+        breaks[kBrUid]++;
+    } else if (a.flags != b->flags) {
+        breaks[kBrFlags]++;
+    } else if (a.texMask != b->texMask || [&] {
+                   for (int t = 0; t < 8; t++)
+                       if ((a.texMask & (1u << t)) && a.tex[t] != b->tex[t]) return true;
+                   return false;
+               }()) {
+        breaks[kBrTex]++;
+    } else if ([&] {
+                   for (int t = 0; t < 8; t++)
+                       if ((a.texMask & (1u << t)) && (a.texMode0[t] != b->texMode0[t] || a.texMode1[t] != b->texMode1[t])) return true;
+                   return false;
+               }()) {
+        breaks[kBrTexMode]++;
+    } else if (a.blend != b->blend || a.colorMask != b->colorMask || a.dstAlpha != b->dstAlpha || a.srcRGB != b->srcRGB || a.dstRGB != b->dstRGB ||
+               a.eq != b->eq || a.dstAlphaValue != b->dstAlphaValue) {
+        breaks[kBrBlend]++;
+    } else if (a.depthTest != b->depthTest || a.depthWrite != b->depthWrite || a.depthFunc != b->depthFunc) {
+        breaks[kBrDepth]++;
+    } else if (a.cull != b->cull || a.cullFace != b->cullFace) {
+        breaks[kBrCull]++;
+    } else if (memcmp(a.vp, b->vp, sizeof(a.vp)) != 0) {
+        breaks[kBrViewport]++;
+    } else if (memcmp(a.sc, b->sc, sizeof(a.sc)) != 0) {
+        breaks[kBrScissor]++;
+    } else if (a.useVr != b->useVr || a.hud != b->hud || a.player != b->player) {
+        breaks[kBrVr]++;
+    } else {
+        breaks[kBrPrim]++;
+    }
+}
+
 u32 Builder::uidFor(const ShaderUid& uid) {
     auto it = uidIndex.find(uid);
     if (it != uidIndex.end()) return it->second;
@@ -1472,6 +1515,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     inSky = false;
     inPlayer = false;
     inPointer = false;
+    memset(breaks, 0, sizeof(breaks));
     inFetch = false;
     fetchOn = gHasFetch && gShadowFetch.load();
     fetchAddr = ~0u;
@@ -1625,6 +1669,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 Item* b = &items.back();
                 if (b->endWord != first) {
                     // Same state, vertices elsewhere: a new batch like the last.
+                    breaks[kBrVerts]++;
                     Item it = *b;
                     it.firstWord = first;
                     it.firstOrdinal = ordinal;
@@ -1751,6 +1796,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             // vertices follow on; otherwise start a new one.
             Item* b = (!items.empty() && items.back().type == IT_DRAW) ? &items.back() : nullptr;
             if (!b || b->endWord != first || !sameBatchState(*b, it)) {
+                noteBreak(b, it, b && sameBatchState(*b, it));
                 it.firstWord = first;
                 it.firstOrdinal = firstOrdinal;
                 it.idxOffset = (u32)indices.size();
@@ -1794,6 +1840,26 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     out.nativeW = nativeW;
     out.nativeH = nativeH;
 
+    if (const char* every = debugEnv("PETARI_BATCHSTATS")) {
+        int n = atoi(every) > 0 ? atoi(every) : 1;
+        if (out.number % (u64)n == 0) {
+            u32 gx = 0, batches = 0;
+            std::unordered_set<u32> progs;
+            for (const Item& it : out.items) {
+                if (it.type != IT_DRAW) continue;
+                gx += it.draws;
+                batches++;
+                progs.insert(it.uid);
+            }
+            const u32* k = breaks;
+            port_log("batches: frame %llu: %zu vertices, %zu indices", (unsigned long long)out.number, out.vtxRec.size(), out.indices.size());
+            port_log("batches: frame %llu: %u GX draws in %u batches (%u shader keys); new batch after: verts elsewhere %u, marker/copy %u, "
+                     "shader %u, vertex format %u, texture %u, sampler %u, blend %u, depth %u, cull %u, viewport %u, scissor %u, vr/hud/player %u, "
+                     "primitive %u",
+                     (unsigned long long)out.number, gx, batches, (u32)progs.size(), k[kBrVerts], k[kBrAfterOther], k[kBrUid], k[kBrFlags], k[kBrTex],
+                     k[kBrTexMode], k[kBrBlend], k[kBrDepth], k[kBrCull], k[kBrViewport], k[kBrScissor], k[kBrVr], k[kBrPrim]);
+        }
+    }
     // PETARI_GLITEMS=n: one line per batch / copy / marker, of every nth
     // frame (1: all).
     if (const char* every = debugEnv("PETARI_GLITEMS")) {

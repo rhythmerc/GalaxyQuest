@@ -227,9 +227,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / (params.curveFar - params.curveNear))) * params.smallPlanetView;
     rig.curveAmount += (curveGoal - rig.curveAmount) * blend(dt, 0.8f);
     // Mario's place and the world's scale for this update: on curved ground
-    // the eye comes down round him (same distance), towards his horizon, so
-    // the planet under him is ahead of the player, and the world shrinks to
-    // fit it.
+    // the eye goes round him (same distance) to curveElevation, the world
+    // shrinks to fit the planet, and the diorama tilts round the head so the
+    // planet is ahead of the player.
     // The anchor is set for the usual world size and goes with it: a bigger
     // world puts the eye as much further from Mario, so Mario keeps his
     // size in the view and only the world's size changes.
@@ -241,9 +241,17 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         float planetFit = fminf(1.0f, params.curvePlanetRadius * d0 / fmaxf(radius * params.scale, 1e-6f));
         rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * blend(dt, 0.8f);
         float e0 = atan2f(-a.y, -a.z);
-        float e = e0 + rig.curveAmount * (fminf(e0, params.curveElevation) - e0);
+        float e = e0 + rig.curveAmount * (params.curveElevation - e0);
         rig.anchor = {a.x, -d0 * sinf(e), -d0 * cosf(e)};
         rig.scale = params.scale * rig.curveScale;
+        // The planet's centre is its radius under Mario: tilt until it is
+        // curveCentreBelow under straight ahead.
+        float below = 0.0f;
+        if (radius < params.curveFar) {
+            float rs = radius * rig.scale;
+            below = fmaxf(0.0f, atan2f(-(rig.anchor.y - rs), -rig.anchor.z) - params.curveCentreBelow);
+        }
+        rig.tilt = rig.curveAmount * below;
     }
     // Shrunk through a flight: the world streams past at a calmer pace.
     float flightGoal = flying ? 1.0f : 0.0f;
@@ -474,7 +482,11 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     rot.at(0, 0) = r.x, rot.at(0, 1) = r.y, rot.at(0, 2) = r.z;
     rot.at(1, 0) = u.x, rot.at(1, 1) = u.y, rot.at(1, 2) = u.z;
     rot.at(2, 0) = b.x, rot.at(2, 1) = b.y, rot.at(2, 2) = b.z;
-    xm::Mat4 stageFromWorld = xm::translation(rig.anchor) * xm::scale(rig.scale) * rot * xm::translation(rig.pivot * -1.0f);
+    xm::Mat4 tilt = xm::Mat4::identity();
+    float tc = cosf(rig.tilt), ts = sinf(rig.tilt);
+    tilt.at(1, 1) = tc, tilt.at(1, 2) = -ts;
+    tilt.at(2, 1) = ts, tilt.at(2, 2) = tc;
+    xm::Mat4 stageFromWorld = tilt * xm::translation(rig.anchor) * xm::scale(rig.scale) * rot * xm::translation(rig.pivot * -1.0f);
 
     // World-from-view: inverse of the (rigid) view matrix.
     xm::Mat4 worldFromView = xm::Mat4::identity();
@@ -497,16 +509,27 @@ static void rigAxes(const RigState& rig, xm::Vec3* r, xm::Vec3* u, xm::Vec3* b) 
     *b = rig.forward * -1.0f;
 }
 
-xm::Vec3 stageDirToWorld(const RigState& rig, xm::Vec3 d) {
+// The stage's tilt round the head (rig.tilt), or back (sign -1).
+static xm::Vec3 tiltStage(const RigState& rig, xm::Vec3 v, float sign) {
+    float c = cosf(rig.tilt), s = sinf(rig.tilt) * sign;
+    return {v.x, c * v.y - s * v.z, s * v.y + c * v.z};
+}
+
+// Untilted stage directions to world ones.
+static xm::Vec3 untiltedDirToWorld(const RigState& rig, xm::Vec3 d) {
     xm::Vec3 r, u, b;
     rigAxes(rig, &r, &u, &b);
     return r * d.x + u * d.y + b * d.z;
 }
 
+xm::Vec3 stageDirToWorld(const RigState& rig, xm::Vec3 d) { return untiltedDirToWorld(rig, tiltStage(rig, d, -1.0f)); }
+
 xm::Vec3 stageToWorld(const RigState& rig, const RigParams& params, xm::Vec3 p) {
     (void)params;
-    return rig.pivot + stageDirToWorld(rig, (p - rig.anchor) * (1.0f / rig.scale));
+    return rig.pivot + untiltedDirToWorld(rig, (tiltStage(rig, p, -1.0f) - rig.anchor) * (1.0f / rig.scale));
 }
+
+xm::Vec3 pivotInStage(const RigState& rig) { return tiltStage(rig, rig.anchor, 1.0f); }
 
 // A cone from the eye that is 3 cm wide at the eye and 20 cm at the player,
 // ending 25 cm short of the player's centre, plus a 12 cm sphere around the

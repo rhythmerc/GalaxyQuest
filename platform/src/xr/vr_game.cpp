@@ -2764,7 +2764,7 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         // watched point (Mario) and project it with the game camera, so the
         // game's pointer ray passes through what the player aims at.
         xm::Vec3 d = xm::normalize(dir);
-        float t = xm::dot(sRig.anchor - origin, d);
+        float t = xm::dot(vr::pivotInStage(sRig) - origin, d);
         if (t < 0.05f) t = 0.05f;
         // The laser runs on to where the game found the first surface in its
         // way, or to where star bits aim in open space.

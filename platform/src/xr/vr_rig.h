@@ -42,17 +42,20 @@ struct RigParams {
     bool relevelBlink = false;
     // Small planets (curved ground): the world shrinks until the planet's
     // radius is curvePlanetRadius times Mario's distance from the eye (the
-    // same size in the view whatever the diorama's distance), and the eye
-    // comes down to curveElevation above Mario's horizon, so the planet
-    // sits ahead of the player instead of under the view.  The ground's
+    // same size in the view whatever the diorama's distance), the eye goes
+    // to curveElevation above Mario's horizon, and the whole diorama tilts
+    // round the player's head (a camera tilted down) until the planet's
+    // centre is curveCentreBelow under straight ahead: the planet sits in
+    // front of the player, seen from above, not under the view.  The ground's
     // radius is the gravity field's where he stands (GameScene measures how
     // its direction turns across him), else estimated from how fast Mario's
     // gravity turns as he walks; curveFar and nearer radii (game units)
     // bring the view in from 0 to smallPlanetView at curveNear and below
     // (Megaleg's Moon's first planet: about 2000 on its cage).
     float smallPlanetView = 1.0f;            // 0 = off
-    float curvePlanetRadius = 0.3f;          // of Mario's distance from the eye
-    float curveElevation = 0.21f;            // radians (12 deg); higher anchors come down to it
+    float curvePlanetRadius = 0.4f;          // of Mario's distance from the eye
+    float curveElevation = 0.44f;            // radians (25 deg)
+    float curveCentreBelow = 0.14f;          // radians (8 deg)
     float curveFar = 4500.0f, curveNear = 2200.0f;
     // A launch star's flight (PORT_GX_CAMERA_FLIGHT): the world's up holds,
     // the pivot follows Mario closely (flightFollow, no dead zone) and the
@@ -123,6 +126,9 @@ struct RigState {
     float curvature = 0.0f, curveAmount = 0.0f;
     float curveScale = 1.0f;  // the world's size on it, relative to the usual (eased)
     float fieldRadius = 0.0f;  // the gravity field's radius where Mario last stood (0: flat)
+    // The diorama tilted round the head (radians; positive: what is ahead
+    // rises), on small planets.  The stage is tilt * (anchor + the world).
+    float tilt = 0.0f;
     xm::Vec3 curvePos{0, 0, 0}, curveUp{0, 1, 0};
     bool curveSampled = false;
     // Where Mario is held and the world's scale this update (the params'
@@ -153,6 +159,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
 // Stage-space point / direction -> game world, for the rig's current state.
 xm::Vec3 stageToWorld(const RigState& rig, const RigParams& params, xm::Vec3 p);
 xm::Vec3 stageDirToWorld(const RigState& rig, xm::Vec3 d);
+// Where Mario (the pivot) is in the stage: the anchor, tilted.
+xm::Vec3 pivotInStage(const RigState& rig);
 
 // Row-major copy for gpu::EyeView.
 void toRowMajor(const xm::Mat4& m, float out[16]);

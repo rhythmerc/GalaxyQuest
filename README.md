@@ -75,8 +75,7 @@ Spanish on the American one): pick it on the *Game* tab of the VR settings.
 
 **Picture and smoothness.** The headset runs at 120 Hz with Meta's
 Application SpaceWarp, the resolution adapts to the load, and Meta Quest
-Super Resolution (plus optional AMD FidelityFX CAS sharpening) keeps the
-picture crisp. The HUD, menus and texts are separate layers, sharp at any
+Super Resolution keeps the picture crisp when it drops. The HUD, menus and texts are separate layers, sharp at any
 resolution.
 
 **Everything else is the original game.** Levels, physics, enemies, music,

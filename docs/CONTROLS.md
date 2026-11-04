@@ -225,10 +225,9 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   display and sharpen it; off, the app scales it itself (softer). The HUD,
   the pause menu and this panel go to the headset as layers of their own,
   so their text stays sharp either way.
-- **FidelityFX CAS** (off by default) sharpens the world with AMD's
-  contrast adaptive sharpening as the app puts it into the eye images (and
-  scales it up there when Super Resolution is off). **CAS strength** goes
-  from 0 (least) to 1 (most), 0.5 by default.
+- **Super resolution below** (1.00 by default) keeps Super Resolution's
+  filter for when the resolution drops under this value, where there is
+  most to upscale; at or above it the headset scales the world without it.
 - **Foveated rendering** (Medium by default; Off, Low, Medium, High) draws
   the edges of the view in less detail than the middle, where the lenses
   blur it anyway, so the GPU has more time for the rest. Higher saves more
@@ -365,14 +364,13 @@ space_warp = 1
 # size to the display with an edge-aware filter and sharpening. 0 scales it
 # in the app (bilinear).
 super_resolution = 1
+# Super Resolution's filter only while the resolution is below this (it
+# keeps a step of margin so it doesn't flicker as the resolution moves).
+super_resolution_below = 1.0
 # The game's depth of field blur and heat haze in the diorama (they stay on
 # the giant screen). Off by default: each copies the whole picture, which
 # costs the Quest about 4 ms a frame in the Comet Observatory.
 screen_effects = 0
-# AMD FidelityFX CAS (contrast adaptive sharpening) on the world, and its
-# strength from 0 (least) to 1 (most).
-sharpening = 0
-sharpening_strength = 0.5
 # 2x MSAA (anti-aliasing) on the diorama: smoother edges, 0 turns it off.
 # In the heaviest places it costs about 1.7 ms a frame (some resolution).
 msaa = 1

@@ -368,7 +368,7 @@ In the diorama:
   blend over the picture (`kDimFs`: dst * alpha + rgb in linear light, the
   same result as the composite's), then the controllers. The composite
   still serves the eye-by-eye paths (paired refreshes without SpaceWarp, a
-  frame whose programs aren't ready), sharpening, the room showing through,
+  frame whose programs aren't ready), the room showing through,
   and scales above the swapchain's. The headless A/B (`PETARI_MV_AB=1`,
   `PETARI_MSAA=0`) matches the composite to within 2 levels. Quest 3,
   Observatory launch pad with the orb ahead, scale fixed at 1.0, 2026-11-03:
@@ -502,8 +502,13 @@ In the diorama:
   is judged afresh when the presentation changes.
   `PETARI_FIXED_SCALE` holds whichever is in use.
 - Meta Quest Super Resolution's sharpening is asked for only while the eye
-  layer holds the diorama: around the screen that layer is dark or
-  see-through.
+  layer holds the diorama (around the screen that layer is dark or
+  see-through), and only while the eyes render below
+  `super_resolution_below` (1.0 by default; `vr::superResolution`). It
+  turns on below the value and off only a dynamic-resolution step above
+  it, so a scale stepping back and forth across the line doesn't flicker
+  it. Above it the compositor still scales the render-size picture, only
+  without the filter.
 - The dynamic resolution reads Meta's performance counters
   (`XR_META_performance_metrics`: the app's and the compositor's GPU time,
   the GPU's utilization) when the runtime has them, and judges the eyes by
@@ -515,10 +520,6 @@ In the diorama:
   (`vr: runtime counters`). `min_resolution` (0.8) is the floor; headless
   (`PETARI_FIXED_SCALE`, Good Egg start), a frame costs 17.4 ms of GPU at
   0.8, 23.2 at 1.0, 27.0 at 1.1 and 32.5 at 1.25.
-- The `sharpening` setting (the panel's FidelityFX CAS switch) composites
-  the diorama through AMD FidelityFX CAS (the algorithm of `ffx_cas.h`,
-  MIT): a 3x3 contrast-adaptive sharpen when the diorama and the eye image
-  have the same size, CAS's 12-tap scaling filter otherwise.
 - The `msaa` setting (on by default;
   `PETARI_MSAA=0|2|4` overrides it) gives the diorama's eye targets 2x
   MSAA. They render to their textures multisampled

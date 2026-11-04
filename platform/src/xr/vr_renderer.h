@@ -68,6 +68,8 @@ void init();
 //   super_resolution  1 (default) to hand the diorama to the compositor at
 //                     its render size and have Meta Quest Super Resolution
 //                     scale and sharpen it; 0 scales it in the app (bilinear)
+//   super_resolution_below  Super Resolution's filter only while the eyes
+//                     render below this scale (default 1.0)
 //   screen_effects    1 to keep the game's depth of field blur and heat
 //                     haze in the diorama (0, default: off there; each
 //                     costs a copy of the whole picture, about 4 ms a
@@ -103,9 +105,6 @@ void init();
 //   turn_with_camera  1 to have the diorama turn with the game camera as it
 //                     swings round Mario (0: the world keeps its facing; the
 //                     right stick turns it in steps)
-//   sharpening        1 to sharpen (and scale) the diorama with AMD
-//                     FidelityFX CAS as it is composited; 0 (default) off
-//   sharpening_strength  CAS strength, 0 .. 1 (default 0.5)
 //   msaa              1 (default) for 2x MSAA on the diorama's eyes
 //                     ("Anti-aliasing" on the settings panel); 0 off.
 //                     PETARI_MSAA=0|2|4 overrides it (read at start)
@@ -165,7 +164,8 @@ bool passthroughAvailable();
 void setPassthroughAvailable(bool available);
 // SpaceWarp on (the setting, or the settings panel's switch since).
 bool spaceWarp();
-// Meta Quest Super Resolution on the eye images (super_resolution setting).
+// Meta Quest Super Resolution's filter on the eye images (super_resolution,
+// while the eyes render below super_resolution_below).
 bool superResolution();
 // A snap turn of the diorama: its view goes a step (45 deg) round Mario to
 // the right (dir > 0) or the left, behind a blink.  Returns false (the

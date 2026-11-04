@@ -43,20 +43,16 @@ void main() {
 
 // The composite of the diorama into the eye image.  Its first %s is the
 // common code, the second defines sourceColor(): the diorama's colour at the
-// pixel (kBlitPlain, kBlitCas1, kBlitCasScaled).
+// pixel (kBlitPlain).
 const char* kBlitFs = R"(#version 320 es
 precision mediump float;
 #ifdef LAYERED
 uniform mediump sampler2DArray uTex;  // the multiview eyes, a layer each
 uniform int uLayer;
 vec4 srcTex(vec2 uv) { return texture(uTex, vec3(uv, float(uLayer))); }
-vec4 srcFetch(ivec2 p) { return texelFetch(uTex, ivec3(p, uLayer), 0); }
-ivec2 srcSize() { return textureSize(uTex, 0).xy; }
 #else
 uniform sampler2D uTex;
 vec4 srcTex(vec2 uv) { return texture(uTex, uv); }
-vec4 srcFetch(ivec2 p) { return texelFetch(uTex, p, 0); }
-ivec2 srcSize() { return textureSize(uTex, 0); }
 #endif
 uniform float uBrightness;
 uniform float uVignette;  // 0 = off .. 1 = strong
@@ -86,111 +82,6 @@ void main() {
 
 const char* kBlitPlain = R"(
 vec3 sourceColor() { return srcTex(vUv).rgb; }
-)";
-
-// AMD FidelityFX CAS (contrast adaptive sharpening), after CasFilter in
-// ffx_cas.h (https://github.com/GPUOpen-Effects/FidelityFX-CAS):
-//   Copyright (c) 2017-2019 Advanced Micro Devices, Inc. All rights reserved.
-//   Permission is hereby granted, free of charge, to any person obtaining a
-//   copy of this software and associated documentation files (the
-//   "Software"), to deal in the Software without restriction, including
-//   without limitation the rights to use, copy, modify, merge, publish,
-//   distribute, sublicense, and/or sell copies of the Software, and to
-//   permit persons to whom the Software is furnished to do so, subject to
-//   the following conditions: The above copyright notice and this
-//   permission notice shall be included in all copies or substantial
-//   portions of the Software.  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
-//   WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-//   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-//   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-//   LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
-//   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
-//   THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-// A cross-shaped sharpening filter whose strength follows the local
-// contrast, so flat areas and strong edges are sharpened less (no
-// ringing); the weights come from the green channel, as ffx_cas.h's fast
-// path uses them for all three.  Runs on the game's sRGB-encoded colours.
-//   uCasPeak: -1 / mix(8, 5, sharpness)
-//   uCasScale: diorama pixels per eye image pixel (the scaled variant)
-// kBlitCas1: diorama and eye image the same size (Super Resolution).
-const char* kBlitCas1 = R"(
-uniform float uCasPeak;
-vec3 casLoad(ivec2 p) { return srcFetch(clamp(p, ivec2(0), srcSize() - 1)).rgb; }
-vec3 sourceColor() {
-    ivec2 sp = ivec2(gl_FragCoord.xy);
-    vec3 a = casLoad(sp + ivec2(-1, -1));
-    vec3 b = casLoad(sp + ivec2(0, -1));
-    vec3 c = casLoad(sp + ivec2(1, -1));
-    vec3 d = casLoad(sp + ivec2(-1, 0));
-    vec3 e = casLoad(sp);
-    vec3 f = casLoad(sp + ivec2(1, 0));
-    vec3 g = casLoad(sp + ivec2(-1, 1));
-    vec3 h = casLoad(sp + ivec2(0, 1));
-    vec3 i = casLoad(sp + ivec2(1, 1));
-    // Soft minimum and maximum: the cross plus the whole 3x3 (twice the size).
-    float mn = min(min(min(d.g, e.g), min(f.g, b.g)), h.g);
-    float mx = max(max(max(d.g, e.g), max(f.g, b.g)), h.g);
-    mn += min(min(min(mn, a.g), min(c.g, g.g)), i.g);
-    mx += max(max(max(mx, a.g), max(c.g, g.g)), i.g);
-    // Distance to the signal's limits over the maximum, shaped.
-    float amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-    float w = amp * uCasPeak;
-    return clamp((b * w + d * w + f * w + h * w + e) / (1.0 + 4.0 * w), 0.0, 1.0);
-}
-)";
-
-// The scaled variant: the sharpened results at the four diorama pixels
-// around the eye pixel, blended bilinearly with less weight where the local
-// contrast is high (keeps edges thin).
-const char* kBlitCasScaled = R"(
-uniform float uCasPeak;
-uniform highp vec2 uCasScale;
-vec3 casLoad(ivec2 p) { return srcFetch(clamp(p, ivec2(0), srcSize() - 1)).rgb; }
-vec3 sourceColor() {
-    highp vec2 pp = gl_FragCoord.xy * uCasScale - 0.5;
-    highp vec2 fp = floor(pp);
-    pp -= fp;
-    ivec2 sp = ivec2(fp);
-    //    b c
-    //  e f g h
-    //  i j k l
-    //    n o
-    vec3 b = casLoad(sp + ivec2(0, -1));
-    vec3 c = casLoad(sp + ivec2(1, -1));
-    vec3 e = casLoad(sp + ivec2(-1, 0));
-    vec3 f = casLoad(sp);
-    vec3 g = casLoad(sp + ivec2(1, 0));
-    vec3 h = casLoad(sp + ivec2(2, 0));
-    vec3 i = casLoad(sp + ivec2(-1, 1));
-    vec3 j = casLoad(sp + ivec2(0, 1));
-    vec3 k = casLoad(sp + ivec2(1, 1));
-    vec3 l = casLoad(sp + ivec2(2, 1));
-    vec3 n = casLoad(sp + ivec2(0, 2));
-    vec3 o = casLoad(sp + ivec2(1, 2));
-    float mnf = min(min(min(b.g, e.g), min(f.g, g.g)), j.g);
-    float mxf = max(max(max(b.g, e.g), max(f.g, g.g)), j.g);
-    float mng = min(min(min(c.g, f.g), min(g.g, h.g)), k.g);
-    float mxg = max(max(max(c.g, f.g), max(g.g, h.g)), k.g);
-    float mnj = min(min(min(f.g, i.g), min(j.g, k.g)), n.g);
-    float mxj = max(max(max(f.g, i.g), max(j.g, k.g)), n.g);
-    float mnk = min(min(min(g.g, j.g), min(k.g, l.g)), o.g);
-    float mxk = max(max(max(g.g, j.g), max(k.g, l.g)), o.g);
-    float wf = sqrt(clamp(min(mnf, 1.0 - mxf) / max(mxf, 1e-4), 0.0, 1.0)) * uCasPeak;
-    float wg = sqrt(clamp(min(mng, 1.0 - mxg) / max(mxg, 1e-4), 0.0, 1.0)) * uCasPeak;
-    float wj = sqrt(clamp(min(mnj, 1.0 - mxj) / max(mxj, 1e-4), 0.0, 1.0)) * uCasPeak;
-    float wk = sqrt(clamp(min(mnk, 1.0 - mxk) / max(mxk, 1e-4), 0.0, 1.0)) * uCasPeak;
-    float s = (1.0 - pp.x) * (1.0 - pp.y) / (1.0 / 32.0 + mxf - mnf);
-    float t = pp.x * (1.0 - pp.y) / (1.0 / 32.0 + mxg - mng);
-    float u = (1.0 - pp.x) * pp.y / (1.0 / 32.0 + mxj - mnj);
-    float v = pp.x * pp.y / (1.0 / 32.0 + mxk - mnk);
-    float qbe = wf * s, qch = wg * t, qin = wj * u, qlo = wk * v;
-    float qf = wg * t + wj * u + s;
-    float qg = wf * s + wk * v + t;
-    float qj = wf * s + wk * v + u;
-    float qk = wg * t + wj * u + v;
-    vec3 sum = (b + e) * qbe + (c + h) * qch + (i + n) * qin + (l + o) * qlo + f * qf + g * qg + j * qj + k * qk;
-    return clamp(sum / (2.0 * (qbe + qch + qin + qlo) + qf + qg + qj + qk), 0.0, 1.0);
-}
 )";
 
 // Direct rendering's dim over the eye image (the composite's brightness,
@@ -368,14 +259,13 @@ void main() {
 
 GLuint sQuadProgram, sLaserProgram, sLayerProgram, sVao;
 GLint sLayerTex, sLayerMvp, sLayerUvScale;
-// Composite programs: plain, CAS at 1:1, CAS scaling.
+// The composite program.
 struct BlitProgram {
     GLuint program = 0;
-    GLint tex, brightness, vignette, wipe, wipeColor, casPeak, casScale, layer;
+    GLint tex, brightness, vignette, wipe, wipeColor, layer;
 };
-enum { kBlitPlainProgram, kBlitCas1Program, kBlitCasScaledProgram };
-BlitProgram sBlit[3];
-BlitProgram sBlitLayered[3];  // the same from a layer of the multiview eyes
+BlitProgram sBlit;
+BlitProgram sBlitLayered;  // the same from a layer of the multiview eyes
 
 // Multiview (GL_OVR_multiview2): both eyes of the diorama in one replay,
 // into the layers of sEyes (prepareEyes); renderEye then only composites its
@@ -398,9 +288,7 @@ void decideMultiview() {
     sMultiviewDecided = true;
     sMultiview = gpu::renderer().multiviewSupported() && !(getenv("PETARI_MULTIVIEW") && !strcmp(getenv("PETARI_MULTIVIEW"), "0"));
     if (sMultiview) {
-        sBlitLayered[kBlitPlainProgram] = linkBlit(kBlitPlain, true);
-        sBlitLayered[kBlitCas1Program] = linkBlit(kBlitCas1, true);
-        sBlitLayered[kBlitCasScaledProgram] = linkBlit(kBlitCasScaled, true);
+        sBlitLayered = linkBlit(kBlitPlain, true);
     }
     port_log("vr: multiview %s", sMultiview ? "on" : "off");
     // Direct rendering writes the game's sRGB-encoded colours into the
@@ -548,11 +436,10 @@ float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
 bool sHighClocks = true;      // ask for Meta's SustainedHigh CPU/GPU levels
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sSuperRes = true;        // Meta Quest Super Resolution (eye at render size)
+float sSuperResBelow = 1.0f;  // its filter only while the eyes render below this scale
 bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
 // Dev panel switches (see gpu::setShadowPrepass and the others).
 bool sDevShadowPrepass = true, sDevShadowFetch = true;
-bool sSharpen = false;        // AMD FidelityFX CAS in the composite
-float sSharpness = 0.5f;      // its strength, 0..1
 // 2x MSAA on the diorama's eye targets (msaa).  It was off for a while:
 // models drawn after an EFB copy vanished on the Quest 3, blamed on the
 // multisampled depth not outliving the pass break.  PETARI_MSAA_PROBE shows
@@ -749,8 +636,6 @@ BlitProgram linkBlit(const char* source, bool layered = false) {
     b.vignette = glGetUniformLocation(b.program, "uVignette");
     b.wipe = glGetUniformLocation(b.program, "uWipe");
     b.wipeColor = glGetUniformLocation(b.program, "uWipeColor");
-    b.casPeak = glGetUniformLocation(b.program, "uCasPeak");
-    b.casScale = glGetUniformLocation(b.program, "uCasScale");
     b.layer = glGetUniformLocation(b.program, "uLayer");
     return b;
 }
@@ -1292,6 +1177,7 @@ vr::Setting sSettings[] = {
     {"high_clocks", 0.0f, 1.0f, 0.0f, FLAG(sHighClocks)},
     {"space_warp", 0.0f, 1.0f, 0.0f, FLAG(sSpaceWarp)},
     {"super_resolution", 0.0f, 1.0f, 0.0f, FLAG(sSuperRes)},
+    {"super_resolution_below", 0.5f, 2.0f, 0.0f, NUMBER(sSuperResBelow)},
     {"screen_effects", 0.0f, 1.0f, 0.0f, FLAG(sScreenEffects)},
     // Dev panel: ways the eyes keep their render pass (gpu::setShadowPrepass,
     // gpu::setShadowFetch).
@@ -1310,8 +1196,6 @@ vr::Setting sSettings[] = {
     {"dev_pointer_hue", 0.0f, 360.0f, 0.0f, NUMBER(sPointerHue)},
     {"dev_pointer_saturation", 0.0f, 1.0f, 0.0f, NUMBER(sPointerSat)},
     {"dev_pointer_brightness", 0.1f, 1.0f, 0.0f, NUMBER(sPointerValue)},
-    {"sharpening", 0.0f, 1.0f, 0.0f, FLAG(sSharpen)},
-    {"sharpening_strength", 0.0f, 1.0f, 0.0f, NUMBER(sSharpness)},
     {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},
     {"foveation", 0.0f, 3.0f, 0.0f, [] { return (float)sFoveation; }, [](float x) { sFoveation = (int)lroundf(fminf(3.0f, fmaxf(0.0f, x))); }},
     {"giant_screen", 0.0f, 1.0f, 0.0f, FLAG(sGiantScreen)},
@@ -1420,7 +1304,6 @@ bool passthroughAvailable() { return sPassAvailable; }
 void setPassthroughAvailable(bool available) { sPassAvailable = available; }
 bool highClocks() { return sHighClocks; }
 bool spaceWarp() { return sSpaceWarp; }
-bool superResolution() { return sSuperRes; }
 bool snapTurn(int dir) {
     if (!sVrMode || !sRig.valid || sRigParams.turnWithCamera || dir == 0) return false;
     sRig.pendingTurn += (dir > 0 ? 1.0f : -1.0f) * 0.78539816f;
@@ -1987,6 +1870,17 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
 }
 
 float renderScale() { return sScale; }
+
+// Super Resolution's filter only while the eyes render below
+// super_resolution_below: above it there is little left to upscale.  A
+// step of margin keeps it from flickering on and off while the dynamic
+// resolution steps back and forth across the line.
+bool superResolution() {
+    static bool low = true;
+    if (sScale < sSuperResBelow - 0.001f) low = true;
+    else if (sScale > sSuperResBelow + kScaleStep - 0.001f) low = false;
+    return sSuperRes && low;
+}
 float screenPictureScale() { return sScreenScale; }
 
 void noteMissedRefreshes(int count) {
@@ -2001,9 +1895,7 @@ void noteMissedRefreshes(int count) {
 
 void init() {
     sCutawayTest = gpu::debugEnv("PETARI_CUTTEST") != nullptr;
-    sBlit[kBlitPlainProgram] = linkBlit(kBlitPlain);
-    sBlit[kBlitCas1Program] = linkBlit(kBlitCas1);
-    sBlit[kBlitCasScaledProgram] = linkBlit(kBlitCasScaled);
+    sBlit = linkBlit(kBlitPlain);
 
     sQuadProgram = link(kQuadVs, kQuadFs);
     sQuadTex = glGetUniformLocation(sQuadProgram, "uTex");
@@ -2324,10 +2216,10 @@ int foveationLevel() { return sFoveation; }
 // go through sEyes and the composite.
 bool renderDirect(const FrameInfo& frame) {
     gpu::Renderer& r = gpu::renderer();
-    // Not with sharpening (the composite does it), the room showing (the
-    // composite makes the picture opaque), or a picture larger than the
-    // image (supersampled: the composite scales it down).
-    if (!sDirectOk || !sDirectTex || sSharpen || sPassAmount > 0.0f || sEye[0].width > sDirectTexW || sEye[0].height > sDirectTexH ||
+    // Not with the room showing (the composite makes the picture opaque),
+    // or a picture larger than the image (supersampled: the composite
+    // scales it down).
+    if (!sDirectOk || !sDirectTex || sPassAmount > 0.0f || sEye[0].width > sDirectTexW || sEye[0].height > sDirectTexH ||
         sEyes.samples != sEye[0].samples) {
         return false;
     }
@@ -2410,7 +2302,7 @@ void prepareEyes(const FrameInfo& frame) {
 
 void setMultiview(bool on) {
     decideMultiview();
-    sMultiview = on && gpu::renderer().multiviewSupported() && sBlitLayered[kBlitPlainProgram].program;
+    sMultiview = on && gpu::renderer().multiviewSupported() && sBlitLayered.program;
     sStereoDone = sDirectDone = false;
 }
 
@@ -2530,10 +2422,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
                 glDisable(GL_BLEND);
             }
         } else {
-            // FidelityFX CAS sharpens the diorama as it goes in (and scales it
-            // when the sizes differ).
-            bool sameSize = used.width == src.width && used.height == src.height;
-            const BlitProgram& blit = (stereo ? sBlitLayered : sBlit)[!sSharpen ? kBlitPlainProgram : sameSize ? kBlitCas1Program : kBlitCasScaledProgram];
+            const BlitProgram& blit = stereo ? sBlitLayered : sBlit;
             glUseProgram(blit.program);
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(stereo ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, src.color);
@@ -2541,10 +2430,6 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             glUniform1i(blit.tex, 0);
             if (stereo) glUniform1i(blit.layer, eye);
             glUniform1f(blit.vignette, sVignette);
-            if (sSharpen) {
-                glUniform1f(blit.casPeak, -1.0f / (8.0f + (5.0f - 8.0f) * sSharpness));
-                glUniform2f(blit.casScale, (float)src.width / used.width, (float)src.height / used.height);
-            }
             glUniform1f(blit.brightness, brightness);
             glUniform4fv(blit.wipe, 1, wipeU);
             glUniform4fv(blit.wipeColor, 1, wipeColorU);

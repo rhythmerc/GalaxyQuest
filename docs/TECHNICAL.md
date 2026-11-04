@@ -473,7 +473,7 @@ In the diorama:
   the diorama through AMD FidelityFX CAS (the algorithm of `ffx_cas.h`,
   MIT): a 3x3 contrast-adaptive sharpen when the diorama and the eye image
   have the same size, CAS's 12-tap scaling filter otherwise.
-- The `msaa` setting (the panel's Anti-aliasing switch, on by default;
+- The `msaa` setting (on by default;
   `PETARI_MSAA=0|2|4` overrides it) gives the diorama's eye targets 2x
   MSAA. They render to their textures multisampled
   (`GL_EXT_multisampled_render_to_texture2` eye by eye,
@@ -492,7 +492,13 @@ In the diorama:
   off; without MSAA the picture is the same). Draws after a copy that lie
   on earlier geometry (decals, second passes) still lose a few whole
   pixels where per-sample depth meets the reloaded depth (about 70 an eye
-  in Good Egg, a one-pixel line on Mario's overalls).
+  in Good Egg, a one-pixel line on Mario's overalls). Cost (Quest 3,
+  Observatory orb view, foveation high, 2026-11-03): 11.0 -> 12.7 ms a
+  frame at scale 1.0, 9.4 -> 10.5 at 0.7, and 10.25 -> 12.45 with no EFB
+  copies at all: not the pass breaks but twice the samples, so about twice
+  the bins, each drawing every batch that touches it (the view has ~40k
+  draws). Each pass break costs more with MSAA (framebuffer fetch saves
+  1.7 ms there against 0.75 without).
   `PETARI_MV_AB=noaa` compares a capture against the same frame without
   MSAA (`<shot>_ref.png`). `PETARI_MV_AB=shadow` compares it against the
   same frame with multiview and the EFB copies the shadow paths leave out

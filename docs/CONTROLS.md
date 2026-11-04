@@ -356,9 +356,9 @@ screen_effects = 0
 # strength from 0 (least) to 1 (most).
 sharpening = 0
 sharpening_strength = 0.5
-# 2x MSAA (anti-aliasing) on the diorama: smoother edges. Off by default:
-# on the Quest 3 models drawn after some effects vanish and the view flickers.
-msaa = 0
+# 2x MSAA (anti-aliasing) on the diorama: smoother edges, 0 turns it off.
+# In the heaviest places it costs about 1.7 ms a frame (some resolution).
+msaa = 1
 # Foveated rendering: less detail towards the edges of the view, for
 # speed. 0 off, 1 low, 2 medium, 3 high.
 foveation = 2

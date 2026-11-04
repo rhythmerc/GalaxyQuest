@@ -531,12 +531,11 @@ bool sScreenEffects = false;  // the depth of field blur and heat haze in the di
 bool sDevShadowPrepass = true, sDevShadowFetch = true;
 bool sSharpen = false;        // AMD FidelityFX CAS in the composite
 float sSharpness = 0.5f;      // its strength, 0..1
-// 2x MSAA on the diorama's eye targets (msaa).  Off by default: on the
-// Quest 3 (Adreno 740) the multisampled depth does not survive the render
-// pass breaks at EFB copies (EXT_multisampled_render_to_texture leaves it
-// undefined there), so models drawn after a copy (Mario, the file select's
-// heads) vanished and the view flickered black.
-bool sMsaa = false;
+// 2x MSAA on the diorama's eye targets (msaa).  It was off for a while:
+// models drawn after an EFB copy vanished on the Quest 3, blamed on the
+// multisampled depth not outliving the pass break.  PETARI_MSAA_PROBE shows
+// it does, and the current renderer draws correctly with it (2026-11-03).
+bool sMsaa = true;
 int sMsaaEnv = -1;            // PETARI_MSAA=0|2|4 (read at init): the samples whatever the setting; -1 none
 int sMsaaDebug = -1;          // vr::setEyeMsaa (the headless A/B check); -1 none
 float sMinScale = 0.8f;       // lowest render scale (min_resolution)

@@ -676,6 +676,12 @@ In the diorama:
 
 ## Development tools
 
+How to write and run tests (scenarios, milestones, scripted input, the
+headset runner) is in [TESTING.md](TESTING.md). This section is the
+reference. Times in the variables below are time specs:
+`[<anchor>+]<seconds>`, seconds since boot or after a test milestone
+(`play+2`; `port/test_director.h`).
+
 `tools/run_headless.sh <seconds> [--no-push]` pushes the build and boots it
 from an adb shell, without VR. It saves PNG captures to
 `/data/local/tmp/petari/shots` and symbolises crashes. Behaviour is
@@ -683,12 +689,15 @@ controlled with environment variables:
 
 | Variable | Effect |
 |---|---|
-| `PETARI_INPUT` | Scripted controller input, e.g. `"28-28.4:A\|B,30-36:PX=-0.25\|PY=0.27,33:A"`. Items are `A B 1 2 PLUS MINUS HOME Z C UP DOWN LEFT RIGHT SPIN SX= SY= PX= PY=` |
-| `PETARI_SHOT_MS`, `PETARI_SHOT_FROM=s` | Capture interval (default 2000); first capture at s seconds (for bursts of close captures) |
+| `PETARI_INPUT` | Scripted controller input, e.g. `"play+1-6:SY=1,play+7:A"` (entries `<spec>[-<t1>]:<item>\|...`). Items are `A B 1 2 PLUS MINUS HOME Z C UP DOWN LEFT RIGHT SPIN SX= SY= PX= PY= PITCH= ROLL=` |
+| `PETARI_BOOT=1` | Drive controller 0 through the title and file 1 (`2`: file 2; `x,y`: that pointer position) into the game, by milestones; stops at `play1` |
+| `PETARI_EXIT_AT=spec` | End the run then (headless) or close the app (headset), e.g. `play+20`, after logging the milestones |
+| `PETARI_VRSET="key=v;..."` | VR settings over the settings file's (e.g. `giant_screen=0;msaa=0`), not written back |
+| `PETARI_SHOT_MS`, `PETARI_SHOT_FROM=spec` | Capture interval (default 2000); first capture at the spec, none before it (e.g. `play`) |
 | `PETARI_VRTEST`, `PETARI_VRHEAD="x,y,z,yaw,pitch"`, `PETARI_VRSIZE=WxH[,WxH...]`, `PETARI_FOVEATE=gain[,gain...]` | Also render the frame through the VR rig; time an eye at each size (and with fixed foveation at each gain, 0 = none) |
 | `PETARI_GLSTEPS=a,b,...`, `PETARI_GLITEMS=n`, `PETARI_DUMP=n`, `PETARI_COPYDUMP=dir`, `PETARI_COPYDUMP_EYE=1` | Partial renders (also of the VR test view), batch list of every nth prepared frame (1: all; markers, depth state and the player tag per batch), register dump with the first n textures (default 16), EFB copies as PNGs (of the left eye with `PETARI_COPYDUMP_EYE`) |
 | `PETARI_STAGE="Galaxy[:scenario]"` | Enter that galaxy two seconds into ordinary gameplay (e.g. `HeavensDoorGalaxy:1`; `@EggStarGalaxy` goes through its scenario select, as a dome does, which the plain form runs hidden); `tools/galaxy_tour.sh` runs a list of galaxies and collects captures and crash reports in `out/tour/` |
-| `PETARI_LOCKSTEP_FROM=s`, `PETARI_LOCKSTEP_SHOT=n` | Headless with `PETARI_XRSIM`: from s seconds on, the game advances one frame per simulated headset frame (both on a 60 Hz clock, `port_vi_lockstep`), however slowly the pictures render, so motion (the diorama's follow, flights, blinks) reads as in the headset, and `PETARI_INPUT` runs on game time from then; every n frames (6) one is saved as `shots/lock_NNNNN_xr.png` |
+| `PETARI_LOCKSTEP_FROM=spec`, `PETARI_LOCKSTEP_SHOT=n` | Headless with `PETARI_XRSIM`: from the spec on (after the first capture), the game advances one frame per simulated headset frame (both on a 60 Hz clock, `port_vi_lockstep`), however slowly the pictures render, so motion (the diorama's follow, flights, blinks) reads as in the headset, and `PETARI_INPUT` and the test clock run on game time from then; every n frames (6) one is saved as `shots/lock_NNNNN_xr.png` |
 | `PETARI_MOVIE=n` | Play movie n (0 = PrologueA .. 6 = EndingB) two seconds into gameplay in a stage with a movie player (the castle garden or the observatory) |
 | `PETARI_NERVES=N`, `PETARI_THREADS=1` | Trace N state-machine transitions; dump emulated threads at exit |
 | `PETARI_WANDER=s` | From s seconds on, play by itself (pseudo-random stick, jumps, spins, crouches) for soak tests. The runner logs its memory use every 30 s |
@@ -710,12 +719,12 @@ controlled with environment variables:
 | `PETARI_CUTTEST=1` | Keep the VR cutaway on and three times as wide, so it shows in captures |
 | `PETARI_WAV=path`, `PETARI_AUDIOLOG=1` | Record the game's audio; log audio pacing every 10 s (otherwise only late blocks and underruns are logged, in the headset too) |
 | `PETARI_SELOG=1`, `PETARI_DSPLOG=1` | Log each sound effect's start and end (and those still running long after their stop); list the DSP voices playing once a second |
-| `PETARI_SETEST="t0-t1:NAME:volume:fx;..."` | Play a level sound (e.g. `SE_SM_LV_RABBIT_RUS_HOLE:100:60`) on Mario each frame from t0 to t1 s after boot, as an actor near him would |
-| `PETARI_WARP="t:x,y,z;..."` | Put Mario at those world positions t s after boot (zone placements are rotated: `MR::makeMtxTR` order) |
-| `PETARI_SWITCH="t:id;..."` | Turn on global stage switch `id` (1000 and up, as placements number them) t s after boot, e.g. `104:1125` opens the Luma's cage on Gateway Galaxy's small planet; `t:Zone/id` turns on switch `id` of that zone, e.g. `102:HeavensDoorInsideZone/0` opens the Grand Star's cage |
+| `PETARI_SETEST="t0-t1:NAME:volume:fx;..."` | Play a level sound (e.g. `SE_SM_LV_RABBIT_RUS_HOLE:100:60`) on Mario each frame from t0 to t1 (a range spec, e.g. `play+1-4`), as an actor near him would |
+| `PETARI_WARP="spec:x,y,z;..."` | Put Mario at those world positions at each spec (zone placements are rotated: `MR::makeMtxTR` order) |
+| `PETARI_SWITCH="spec:id;..."` | Turn on global stage switch `id` (1000 and up, as placements number them) at the spec, e.g. `104:1125` opens the Luma's cage on Gateway Galaxy's small planet; `t:Zone/id` turns on switch `id` of that zone, e.g. `102:HeavensDoorInsideZone/0` opens the Grand Star's cage |
 | `PETARI_POSLOG=1` | Log the player's position (and whether on the ground) once a second |
 | `PETARI_CAMLOG=1` | Log the active game camera (kind, type, chunk), where it watches and where the VR eye is relative to the player twice a second and on camera changes; "blocked" when map geometry lies between the player and the eye |
-| `PETARI_STARBITS="t:n"` | Give Mario n star bits t s after boot (to test shooting them) |
+| `PETARI_STARBITS="spec:n"` | Give Mario n star bits at the spec (to test shooting them) |
 | `PETARI_XRSIM_BUDGET=ms` | GPU time allowed per eye in `PETARI_XRSIM`, to exercise the dynamic resolution (without it the scale stays at 1) |
 | `PETARI_XRSIM_SWAPSCALE=s` | Size of `PETARI_XRSIM`'s swapchain images relative to the recommended eye size (default the `resolution` setting, at most 1.25), e.g. larger than the render size to time the composite's scaling |
 | `PETARI_FIXED_SCALE="t:scale;..."` | Hold the VR render scale at each value from t s after boot on (instead of the dynamic resolution), to time the eyes at each scale; also read from `petari_debug.env` |

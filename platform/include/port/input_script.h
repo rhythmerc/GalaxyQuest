@@ -1,6 +1,8 @@
 // Scripted controller input for tests (PETARI_INPUT), shared by the headless
-// launcher and the VR app: comma-separated "<t>[-<t1>]:<item>|<item>..."
-// entries (seconds since boot; a single time holds for 0.15 s).  Items: A B 1
+// launcher and the VR app: comma-separated "[<anchor>+]<t>[-<t1>]:<item>|<item>..."
+// entries (seconds since boot, or after an anchor of port/test_director.h:
+// "play+2-3:A" holds A from 2 to 3 s after the play milestone, and never
+// before it; a single time holds for 0.15 s).  Items: A B 1
 // 2 PLUS MINUS HOME Z C UP DOWN LEFT RIGHT, SPIN (remote shake), SX=<f>
 // SY=<f> (stick), PX=<f> PY=<f> (pointer), PITCH=<deg> ROLL=<deg> (the right
 // controller's tilt from level: pitched up, then rolled right; negative:
@@ -17,7 +19,8 @@
 #include "port/input.h"
 
 typedef struct PortInputEvent {
-    int t0, t1;  // ms
+    char anchor[12];  // "" for boot
+    int t0, t1;       // ms after the anchor
     uint32_t buttons;
     int spin, hasStick, hasPointer, hasTilt;
     float sx, sy, px, py, pitch, roll;
@@ -44,6 +47,15 @@ static inline int portParseInputScript(const char* spec, PortInputEvent* out, in
         *colon = 0;
         PortInputEvent e;
         memset(&e, 0, sizeof(e));
+        char* plus = strchr(tok, '+');
+        if (plus) {
+            *plus = 0;
+            snprintf(e.anchor, sizeof(e.anchor), "%s", tok);
+            tok = plus + 1;
+        } else if ((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z')) {
+            snprintf(e.anchor, sizeof(e.anchor), "%s", tok);  // a bare anchor: at it
+            tok += strlen(tok);
+        }
         char* dash = strchr(tok, '-');
         e.t0 = (int)(atof(tok) * 1000.0);
         e.t1 = dash ? (int)(atof(dash + 1) * 1000.0) : e.t0 + 150;
@@ -80,12 +92,19 @@ static inline int portParseInputScript(const char* spec, PortInputEvent* out, in
 }
 
 // Applies the entries active at `ms` since boot to `pad`; returns nonzero if
-// any was.
-static inline int portApplyInputScript(const PortInputEvent* ev, int count, int ms, PortPadState* pad) {
+// any was.  `anchorMs` gives an anchor's time since boot (-1 not reached;
+// port_test_anchor_ms); NULL: entries on anchors never run.
+static inline int portApplyInputScript(const PortInputEvent* ev, int count, int ms, PortPadState* pad, double (*anchorMs)(const char*)) {
     int active = 0;
     for (int i = 0; i < count; i++) {
         const PortInputEvent* e = &ev[i];
-        if (ms < e->t0 || ms >= e->t1) continue;
+        int base = 0;
+        if (e->anchor[0]) {
+            double a = anchorMs ? anchorMs(e->anchor) : -1.0;
+            if (a < 0.0) continue;
+            base = (int)a;
+        }
+        if (ms < base + e->t0 || ms >= base + e->t1) continue;
         active = 1;
         pad->buttons |= e->buttons;
         if (e->hasStick) pad->stickX = e->sx, pad->stickY = e->sy;
@@ -100,7 +119,7 @@ static inline int portApplyInputScript(const PortInputEvent* ev, int count, int 
         }
         if (e->spin) {
             // Alternating spikes, like the XR layer's shake.
-            float s = ((ms - e->t0) / 16) & 1 ? 2.5f : -2.5f;
+            float s = ((ms - base - e->t0) / 16) & 1 ? 2.5f : -2.5f;
             pad->accX = s;
             pad->accY = s;
         }

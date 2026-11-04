@@ -1227,11 +1227,34 @@ const Setting* findSetting(const char* key) {
     return nullptr;
 }
 
+// PETARI_VRSET="key=value;key=value": settings over the file's, for tests
+// (docs/TESTING.md); not written back.
+void applySettingOverrides() {
+    const char* spec = getenv("PETARI_VRSET");
+    if (!spec || !*spec) return;
+    for (const char* p = spec; p && *p;) {
+        char key[64];
+        float value;
+        if (sscanf(p, " %63[a-z_0-9] = %f", key, &value) == 2) {
+            const Setting* setting = findSetting(key);
+            if (setting) {
+                setting->set(fminf(setting->max, fmaxf(setting->min, value)));
+                port_log("PETARI_VRSET: %s = %g", key, setting->get());
+            } else {
+                port_log("PETARI_VRSET: unknown setting %s", key);
+            }
+        }
+        p = strchr(p, ';');
+        if (p) p++;
+    }
+}
+
 void loadSettings(const char* path) {
     takeDefaults();
     sSettingsPath = path;
     FILE* f = fopen(path, "r");
     if (!f) {
+        applySettingOverrides();
         return;
     }
     char line[1280];
@@ -1267,6 +1290,7 @@ void loadSettings(const char* path) {
         }
     }
     fclose(f);
+    applySettingOverrides();
 }
 
 const std::string& gamePath() { return sGamePath; }

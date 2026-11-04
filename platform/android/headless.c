@@ -18,6 +18,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,18 +73,63 @@ static void logMemory(double seconds) {
     fprintf(stderr, "headless: %.0f s memory rss %ld MB peak %ld MB\n", seconds, rss / 1024, hwm / 1024);
 }
 
+// The test director in libgame (port/test_director.h), through dlsym.
+static double (*gAnchorMs)(const char*);
+static double (*gSpecMs)(const char*, const char**);
+static void (*gSetClock)(double);
+
 // Controller state at `ms` since boot.
 static void padAt(const PortInputEvent* ev, int count, int ms, PortPadState* pad) {
     memset(pad, 0, sizeof(*pad));
     pad->connected = 1;
     pad->pointerDist = 2.0f;
-    portApplyInputScript(ev, count, ms, pad);
+    portApplyInputScript(ev, count, ms, pad, gAnchorMs);
+}
+
+// Whether a time spec ("12", "play+3") is reached at `ms`; 0 while its
+// anchor isn't.
+static int specReached(const char* spec, double ms) {
+    if (!spec || !gSpecMs) return 0;
+    double t = gSpecMs(spec, NULL);
+    return t >= 0.0 && ms >= t;
 }
 
 static long long nowMs(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+// The input thread: feeds controller 0 every 4 ms, so presses land on time
+// however long a snapshot keeps the main thread (a simulated headset
+// snapshot of the diorama takes seconds).  In lockstep the main thread
+// feeds it per game frame instead.
+static PortInputEvent gEvents[1024];
+static int gEventCount;
+static long long gStart;
+static int gWanderFrom = -1;
+static void (*gInputSet)(int, const PortPadState*);
+static volatile int gLockstep;
+
+static void* inputThread(void* arg) {
+    (void)arg;
+    uint32_t lastButtons = 0;
+    for (;;) {
+        if (!gLockstep) {
+            int ms = (int)(nowMs() - gStart);
+            if (gSetClock) gSetClock((double)ms);
+            PortPadState pad;
+            padAt(gEvents, gEventCount, ms, &pad);
+            if (gWanderFrom >= 0 && ms >= gWanderFrom) wander(&pad, ms - gWanderFrom);
+            if (gInputSet) gInputSet(0, &pad);
+            if (pad.buttons != lastButtons) {
+                fprintf(stderr, "headless: %.2f s buttons %04x\n", ms / 1000.0, pad.buttons);
+                lastButtons = pad.buttons;
+            }
+        }
+        usleep(4000);
+    }
+    return NULL;
 }
 
 static const uintptr_t kWindowBase = 0x80000000u;
@@ -146,14 +192,20 @@ int main(int argc, char** argv) {
         *traceNerves = atoi(envSet("PETARI_NERVES"));
     }
     void (*inputSet)(int, const PortPadState*) = (void (*)(int, const PortPadState*))dlsym(lib, "port_input_set");
-    static PortInputEvent events[1024];
-    int eventCount = envSet("PETARI_INPUT") ? portParseInputScript(envSet("PETARI_INPUT"), events, 1024) : 0;
+    gInputSet = inputSet;
+    gAnchorMs = (double (*)(const char*))dlsym(lib, "port_test_anchor_ms");
+    gSpecMs = (double (*)(const char*, const char**))dlsym(lib, "port_test_spec_ms");
+    gSetClock = (void (*)(double))dlsym(lib, "port_test_set_clock_ms");
+    void (*summary)(void) = (void (*)(void))dlsym(lib, "port_test_summary");
+    PortInputEvent* events = gEvents;
+    int eventCount = gEventCount = envSet("PETARI_INPUT") ? portParseInputScript(envSet("PETARI_INPUT"), gEvents, 1024) : 0;
     PortPadState pad;
+    if (gSetClock) gSetClock(0.0);
     padAt(events, eventCount, 0, &pad);
     if (inputSet) inputSet(0, &pad);
 
     fprintf(stderr, "libgame.so loaded at %p; booting\n", (void*)kLibBase);
-    long long start = nowMs();
+    long long start = gStart = nowMs();
     // The boot time, for debug hooks timed like PETARI_INPUT (PETARI_WARP).
     char startText[32];
     snprintf(startText, sizeof(startText), "%lld", start);
@@ -167,23 +219,31 @@ int main(int argc, char** argv) {
     int shotIndex = 0;
     int intervalMs = envSet("PETARI_SHOT_MS") ? atoi(envSet("PETARI_SHOT_MS")) : 2000;
     if (intervalMs < 100) intervalMs = 100;
-    // PETARI_SHOT_FROM=<s>: the first snapshot at that time (bursts of close
-    // snapshots late in a run).
-    long long nextShot = start + (envSet("PETARI_SHOT_FROM") ? (long long)(atof(envSet("PETARI_SHOT_FROM")) * 1000.0) : intervalMs);
+    // PETARI_SHOT_FROM=<spec>: the first snapshot at that time spec
+    // ("40", "play+2"; port/test_director.h), none before it (snapshots of
+    // the simulated headset are slow: skip the menus).
+    const char* shotFrom = envSet("PETARI_SHOT_FROM");
+    long long nextShot = shotFrom ? -1 : start + intervalMs;
     long long nextMemory = start + 30000;
-    int wanderFrom = envSet("PETARI_WANDER") ? atoi(envSet("PETARI_WANDER")) * 1000 : -1;
+    int wanderFrom = gWanderFrom = envSet("PETARI_WANDER") ? atoi(envSet("PETARI_WANDER")) * 1000 : -1;
+    // PETARI_EXIT_AT=<spec>: end the run then (e.g. "play+20"), before the
+    // seconds given are up.
+    const char* exitAt = envSet("PETARI_EXIT_AT");
+    pthread_t inputTid;
+    pthread_create(&inputTid, NULL, inputThread, NULL);
     // PETARI_XRSIM_FPS=<hz>: keep rendering the simulated headset view at
     // that rate between snapshots (profiling with PETARI_PERFLOG=1).
     double xrsimFps = envSet("PETARI_XRSIM_FPS") ? atof(envSet("PETARI_XRSIM_FPS")) : 0.0;
     long long nextXrsim = start;
     void (*xrsimFn)(const char*, int, float, float) = (void (*)(const char*, int, float, float))dlsym(lib, "port_headless_xrsim");
-    uint32_t lastButtons = 0;
     // PETARI_LOCKSTEP_FROM=<s>: from then on the game advances one frame per
     // simulated headset frame (both on a 60 Hz clock), however slowly the
     // pictures render, so what moves (the diorama's follow, blinks) reads
     // as in the headset; every PETARI_LOCKSTEP_SHOT frames (6) one is saved.
     // Needs PETARI_XRSIM.
-    double lockFrom = envSet("PETARI_LOCKSTEP_FROM") ? atof(envSet("PETARI_LOCKSTEP_FROM")) : -1.0;
+    // A time spec ("30", "play+1"); lockFrom is the clock (s) it was reached at.
+    const char* lockSpec = envSet("PETARI_LOCKSTEP_FROM");
+    double lockFrom = -1.0;
     int lockShot = envSet("PETARI_LOCKSTEP_SHOT") ? atoi(envSet("PETARI_LOCKSTEP_SHOT")) : 6;
     if (lockShot < 1) lockShot = 1;
     int lockFrames = 0;
@@ -193,15 +253,27 @@ int main(int argc, char** argv) {
     for (;;) {
         long long now = nowMs();
         if (now - start >= (long long)seconds * 1000) break;
+        double clockMs = lockFrom >= 0.0 && lockFrames > 0 ? lockFrom * 1000.0 + lockFrames * 1000.0 / 60.0 : (double)(now - start);
+        if (exitAt && specReached(exitAt, clockMs)) {
+            fprintf(stderr, "headless: PETARI_EXIT_AT %s reached\n", exitAt);
+            break;
+        }
+        if (nextShot < 0 && specReached(shotFrom, clockMs)) nextShot = now;
+        if (lockFrom < 0.0 && lockSpec && specReached(lockSpec, clockMs)) lockFrom = clockMs / 1000.0;
         if (lockFrom >= 0.0 && now - start >= (long long)(lockFrom * 1000.0) && shotIndex > 0 && lockstep && retrace && recordingFrame && xrsimFn &&
             envSet("PETARI_XRSIM")) {
             if (lockFrames == 0) {
+                gLockstep = 1;
                 lockstep(1);
                 setenv("PETARI_XRSIM_HZ", "60", 1);
             }
-            // The input script runs on game time from here (a frame is
-            // 1/60 s), so presses land where they would in real time.
-            padAt(events, eventCount, (int)(lockFrom * 1000.0 + lockFrames * 1000.0 / 60.0), &pad);
+            // The input script (and the test clock) runs on game time from
+            // here (a frame is 1/60 s), so presses land where they would in
+            // real time.
+            int gameMs = (int)(lockFrom * 1000.0 + lockFrames * 1000.0 / 60.0);
+            if (gSetClock) gSetClock((double)gameMs);
+            padAt(events, eventCount, gameMs, &pad);
+            if (wanderFrom >= 0 && gameMs >= wanderFrom) wander(&pad, gameMs - wanderFrom);
             if (inputSet) inputSet(0, &pad);
             // One game frame: a retrace, then until it is recorded.
             unsigned long long before = recordingFrame();
@@ -216,16 +288,9 @@ int main(int argc, char** argv) {
             lockFrames++;
             continue;
         }
-        padAt(events, eventCount, (int)(now - start), &pad);
-        if (wanderFrom >= 0 && now - start >= wanderFrom) wander(&pad, (int)(now - start - wanderFrom));
         if (now >= nextMemory) {
             nextMemory += 30000;
             logMemory((now - start) / 1000.0);
-        }
-        if (inputSet) inputSet(0, &pad);
-        if (pad.buttons != lastButtons) {
-            fprintf(stderr, "headless: %.2f s buttons %04x\n", (now - start) / 1000.0, pad.buttons);
-            lastButtons = pad.buttons;
         }
         if (xrsimFps > 0.0 && xrsimFn && shotIndex > 0 && now >= nextXrsim && now < nextShot) {  // after the first snapshot made the GL context; a due snapshot comes first
             nextXrsim += (long long)(1000.0 / xrsimFps);
@@ -233,7 +298,7 @@ int main(int argc, char** argv) {
             xrsimFn(NULL, 1, 0.0f, -20.0f);
             continue;
         }
-        if (now < nextShot) {
+        if (nextShot < 0 || now < nextShot) {
             usleep(xrsimFps > 0.0 ? 1000 : 5000);
             continue;
         }
@@ -264,6 +329,7 @@ int main(int argc, char** argv) {
         void (*dumpThreads)(void) = (void (*)(void))dlsym(lib, "port_debug_dump_threads");
         if (dumpThreads) dumpThreads();
     }
-    fprintf(stderr, "headless: %d s elapsed, exiting\n", seconds);
+    if (summary) summary();
+    fprintf(stderr, "headless: %.1f s elapsed, exiting\n", (nowMs() - start) / 1000.0);
     _exit(0);
 }

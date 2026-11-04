@@ -4,6 +4,9 @@
 #include "Game/Util/NerveUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include <JSystem/J3DGraphAnimator/J3DAnimation.hpp>
+#ifdef TARGET_PC
+#include "port/test_director.h"
+#endif
 
 namespace {
     NEW_NERVE(FileSelectNumberNrvAppear, FileSelectNumber, Appear);
@@ -26,6 +29,9 @@ void FileSelectNumber::appear() {
     f32 animFrame;
 
     if (MR::isDead(this)) {
+#ifdef TARGET_PC
+        port_test_mark("files", nullptr);  // the grid of files is up (PETARI_BOOT)
+#endif
         LayoutActor::appear();
         MR::startAnim(this, "Appear", 0);
         setNerve(GET_NERVE_ANON(FileSelectNumberNrvAppear));

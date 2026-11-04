@@ -123,9 +123,12 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     if (!sInit) {
         sInit = true;
         // PETARI_VRINI=<path>: the settings file the VR app reads (and the
-        // settings panel writes).
+        // settings panel writes); PETARI_VRSET overrides over it (or over the
+        // defaults without a file).
         if (const char* ini = getenv("PETARI_VRINI")) {
             vr::loadSettings(ini);
+        } else if (getenv("PETARI_VRSET")) {
+            vr::loadSettings("");
         }
         // The passthrough setting works here too: the room shows as a flat
         // grey-green in the pictures saved (see below).

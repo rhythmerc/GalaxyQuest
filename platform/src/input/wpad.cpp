@@ -6,6 +6,7 @@
 
 #include "port/input.h"
 #include "port/port.h"
+#include "port/test_director.h"
 #include "revolution/kpad.h"
 #include "revolution/wpad.h"
 
@@ -24,12 +25,14 @@ extern "C" void port_input_set(int chan, const PortPadState* state) {
     if (chan < 0 || chan >= 4) {
         return;
     }
+    PortPadState pad = *state;
+    if (chan == 0) port_test_drive_pad(&pad);  // PETARI_BOOT
     std::lock_guard<std::mutex> lk(sInputMutex);
     const uint32_t kPlusMinus = 0x0010 | 0x1000;
-    if (chan == 0 && state->connected && (state->buttons & kPlusMinus & ~sPad[0].buttons)) {
+    if (chan == 0 && pad.connected && (pad.buttons & kPlusMinus & ~sPad[0].buttons)) {
         port_input_request_pause();
     }
-    sPad[chan] = *state;
+    sPad[chan] = pad;
 }
 
 extern "C" int port_input_rumble(int chan) { return (chan >= 0 && chan < 4) ? sRumble[chan] : 0; }

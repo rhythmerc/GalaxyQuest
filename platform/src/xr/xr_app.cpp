@@ -42,6 +42,7 @@
 #include "port/heap_routing.h"
 #include "port/input.h"
 #include "port/input_script.h"
+#include "port/test_director.h"
 #include "port/port.h"
 #include "../gx/gl_renderer.h"
 #include "vr_renderer.h"
@@ -1100,8 +1101,17 @@ void updateInput(App& a, XrTime time) {
             vr::pointerLost();
         }
     }
+    // PETARI_EXIT_AT=<time spec> (petari_debug.env): end the session then,
+    // e.g. "play+20", after logging the test milestones (tools/headset.sh
+    // waits for the app to go).
+    static const char* sExitAt = getenv("PETARI_EXIT_AT");
+    if (sExitAt && *sExitAt && port_test_reached(sExitAt, nullptr)) {
+        port_test_summary();
+        port_log("PETARI_EXIT_AT %s reached: exiting", sExitAt);
+        _exit(0);
+    }
     if (gScriptCount > 0) {
-        portApplyInputScript(gScript, gScriptCount, (int)((port_host_time_ns() - gBootNs) / 1000000), &pad);
+        portApplyInputScript(gScript, gScriptCount, (int)((port_host_time_ns() - gBootNs) / 1000000), &pad, port_test_anchor_ms);
     }
     // PETARI_VRAIM="t0-t1:x,y,z[:A];...": from t0 to t1 s after boot the aim
     // comes from a controller held low and to the right, towards stage

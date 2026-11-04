@@ -6,6 +6,9 @@
 #include "Game/Util/MessageUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
+#ifdef TARGET_PC
+#include "port/test_director.h"
+#endif
 
 namespace {
     NEW_NERVE(FileSelectButtonNrvSelect, FileSelectButton, Select);
@@ -30,6 +33,9 @@ void FileSelectButton::init(const JMapInfoIter& rIter) {
 }
 
 void FileSelectButton::appear() {
+#ifdef TARGET_PC
+    port_test_mark("start", nullptr);  // a file's Start button is up (PETARI_BOOT)
+#endif
     LayoutActor::appear();
 
     for (int i = 0; i < ARRAY_SIZE(mButtonCtrl); i++) {

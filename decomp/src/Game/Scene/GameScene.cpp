@@ -45,6 +45,7 @@
 #include "Game/System/StarPointerOnOffController.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #ifdef TARGET_PC
+#include "port/test_director.h"
 #include "Game/Util/GravityUtil.hpp"
 #include "Game/Demo/DemoDirector.hpp"
 #include "Game/Demo/DemoFunction.hpp"
@@ -214,6 +215,9 @@ void GameScene::update() {
     mPauseCtrl->updateNerve();
     updateNerve();
 #ifdef TARGET_PC
+    // Test milestones (port/test_director.h): gameplay starts.
+    port_test_scene_frame(this, isNerve(GET_NERVE(GameScene, GameSceneAction)) && !MR::isStageFileSelect() && !MR::isDemoActive(),
+                          MR::getCurrentStageName(), MR::getCurrentScenarioNo());
     {
         // Debug: PETARI_STAGE="Galaxy[:scenario]" enters that galaxy once
         // ordinary gameplay has run for two seconds (for testing levels);
@@ -246,21 +250,21 @@ void GameScene::update() {
     }
     {
         // Debug: PETARI_WARP="<t>:<x>,<y>,<z>;..." puts the player at each
-        // of those world positions once <t> seconds have passed since the
-        // headless launcher booted the game (it sets PETARI_T0_MS).
+        // of those world positions at time spec <t> (port/test_director.h:
+        // seconds since boot, or e.g. "play+2").
         static int sWarpsDone = 0;
         static const char* warps = getenv("PETARI_WARP");
-        static const char* t0 = getenv("PETARI_T0_MS");
-        if (warps && *warps && t0 && isNerve(GET_NERVE(GameScene, GameSceneAction))) {
-            f64 nowMs = port_host_time_ns() / 1000000.0 - atof(t0);
+        if (warps && *warps && isNerve(GET_NERVE(GameScene, GameSceneAction))) {
             s32 index = 0;
             for (const char* p = warps; p != nullptr; index++) {
-                f32 t, x, y, z;
-                if (sscanf(p, "%f:%f,%f,%f", &t, &x, &y, &z) != 4) {
+                const char* rest = p;
+                f64 t = port_test_spec_ms(p, &rest);
+                f32 x, y, z;
+                if (t == -2.0 || sscanf(rest, ":%f,%f,%f", &x, &y, &z) != 3) {
                     break;
                 }
                 if (index >= sWarpsDone) {
-                    if (nowMs < t * 1000.0) {
+                    if (t < 0.0 || port_test_now_ms() < t) {
                         break;
                     }
                     OSReport("port: warping the player to %.0f %.0f %.0f\n", x, y, z);
@@ -276,26 +280,24 @@ void GameScene::update() {
     }
     {
         // Debug: PETARI_SWITCH="<t>:<id>;..." turns on global stage switch
-        // <id> (1000 and up, as placements number them) <t> seconds after
-        // boot (PETARI_T0_MS), e.g. to open a cage without its puzzle;
+        // <id> (1000 and up, as placements number them) at time spec <t>
+        // (port/test_director.h), e.g. to open a cage without its puzzle;
         // "<t>:<zone name>/<id>" turns on switch <id> (0-127) of that zone.
         static s32 sSwitchesDone = 0;
         static const char* switches = getenv("PETARI_SWITCH");
-        static const char* t0 = getenv("PETARI_T0_MS");
-        if (switches && *switches && t0 && isNerve(GET_NERVE(GameScene, GameSceneAction)) &&
-            MR::isExistSceneObj(SceneObj_StageSwitchContainer)) {
-            f64 nowMs = port_host_time_ns() / 1000000.0 - atof(t0);
+        if (switches && *switches && isNerve(GET_NERVE(GameScene, GameSceneAction)) && MR::isExistSceneObj(SceneObj_StageSwitchContainer)) {
             s32 index = 0;
             for (const char* p = switches; p != nullptr; index++) {
-                f32 t;
+                const char* rest = p;
+                f64 t = port_test_spec_ms(p, &rest);
                 s32 id;
                 char zone[64];
-                bool inZone = sscanf(p, "%f:%63[^/;]/%d", &t, zone, &id) == 3;
-                if (!inZone && sscanf(p, "%f:%d", &t, &id) != 2) {
+                bool inZone = t != -2.0 && sscanf(rest, ":%63[^/;]/%d", zone, &id) == 2;
+                if (t == -2.0 || (!inZone && sscanf(rest, ":%d", &id) != 1)) {
                     break;
                 }
                 if (index >= sSwitchesDone) {
-                    if (nowMs < t * 1000.0) {
+                    if (t < 0.0 || port_test_now_ms() < t) {
                         break;
                     }
                     StageSwitchContainer* container = MR::getSceneObj< StageSwitchContainer >(SceneObj_StageSwitchContainer);
@@ -330,15 +332,14 @@ void GameScene::update() {
         }
     }
     {
-        // Debug: PETARI_STARBITS="<t>:<n>" gives the player n star bits <t>
-        // seconds after boot (PETARI_T0_MS), to test shooting them.
+        // Debug: PETARI_STARBITS="<t>:<n>" gives the player n star bits at
+        // time spec <t> (port/test_director.h), to test shooting them.
         static bool sGiven = false;
         static const char* starBits = getenv("PETARI_STARBITS");
-        static const char* t0 = getenv("PETARI_T0_MS");
-        f32 t;
+        const char* rest = starBits;
         s32 n;
-        if (!sGiven && starBits && t0 && sscanf(starBits, "%f:%d", &t, &n) == 2 && isNerve(GET_NERVE(GameScene, GameSceneAction)) &&
-            port_host_time_ns() / 1000000.0 - atof(t0) >= t * 1000.0) {
+        if (!sGiven && starBits && *starBits && isNerve(GET_NERVE(GameScene, GameSceneAction)) && port_test_reached(starBits, &rest) &&
+            sscanf(rest, ":%d", &n) == 1) {
             sGiven = true;
             OSReport("port: giving %d star bits\n", (int)n);
             MR::addStarPiece(n);
@@ -347,19 +348,21 @@ void GameScene::update() {
     {
         // Debug: PETARI_SETEST="<t0>-<t1>:<name>:<volume>:<fx send>;..." plays
         // that level sound on the player each frame from t0 to t1 seconds
-        // after boot (PETARI_T0_MS), like an actor near the player would.
+        // (time specs, port/test_director.h: "play+2-5" on an anchor), like
+        // an actor near the player would.
         static const char* tests = getenv("PETARI_SETEST");
-        static const char* t0 = getenv("PETARI_T0_MS");
-        if (tests && *tests && t0 && isNerve(GET_NERVE(GameScene, GameSceneAction))) {
-            f64 nowMs = port_host_time_ns() / 1000000.0 - atof(t0);
+        if (tests && *tests && isNerve(GET_NERVE(GameScene, GameSceneAction))) {
+            f64 nowMs = port_test_now_ms();
             for (const char* p = tests; p != nullptr;) {
-                f32 from, to;
+                f64 from = 0.0, to = 0.0;
+                const char* rest = p;
+                s32 range = port_test_range_ms(p, &from, &to, &rest);
                 s32 volume, fxSend;
                 char name[64];
-                if (sscanf(p, "%f-%f:%63[^:]:%d:%d", &from, &to, name, &volume, &fxSend) != 5) {
+                if (range < 0 || sscanf(rest, ":%63[^:]:%d:%d", name, &volume, &fxSend) != 3) {
                     break;
                 }
-                if (nowMs >= from * 1000.0 && nowMs < to * 1000.0) {
+                if (range > 0 && nowMs >= from && nowMs < to) {
                     MR::startLevelSound(MarioAccess::getPlayerActor(), name, volume, fxSend);
                 }
                 p = strchr(p, ';');

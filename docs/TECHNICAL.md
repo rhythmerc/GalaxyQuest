@@ -403,6 +403,22 @@ In the diorama:
   recorded (`PETARI_MV_AB=shadow`) is identical outside the HUD (whose
   edges differ in any A/B). Observatory orb view on the Quest 3 (scale
   1.0, foveation high): 13.1-13.3 ms a frame before, 11.0 after.
+- Per-pass GPU time on the Quest: `adb shell ovrgpuprofiler -e com.galaxy.quest`
+  (detailed mode, for apps started after it), start the app, then
+  `ovrgpuprofiler -t 0.2` (a render stage trace: each surface, its bins and
+  its binning / render / load / store / blit / preempt times); turn it off
+  again with `ovrgpuprofiler -d`. The runtime's app GPU time includes the
+  compositor preempting our passes, and sequential sweeps drift with the
+  clocks, so this is the trustworthy breakdown. Observatory orb view, scale
+  1.0, no MSAA, 2026-11-03, per frame: the eyes' main pass 10.8-12.2 ms of
+  which binning 1.4, rendering 6.6, stores 0.3 and compositor preemption
+  2.2-3.5; the indirect capture's copy 0.5; the pass's tail after it
+  (mostly the SpaceWarp depth snapshot blit) 0.4-1.5; the HUD target
+  (1600x900, three surfaces, with depth) and the balloon targets ~0.9; the
+  controllers and laser in each eye ~0.45 (each loads the eye's depth).
+  The ~37,500 GX draws already go out as ~370 batches (`PETARI_BATCHSTATS`),
+  so draw count is not the floor: binning, preemption, the HUD and the
+  snapshot are.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with

@@ -22,6 +22,9 @@
 #include <JSystem/J3DGraphBase/J3DSys.hpp>
 #include <JSystem/JUtility/JUTVideo.hpp>
 #include <stdlib.h>
+#ifdef TARGET_PC
+#include "port/test_director.h"
+#endif
 
 namespace NrvScenarioSelectScene {
     NEW_NERVE(ScenarioSelectSceneNrvDeactive, ScenarioSelectScene, Deactive);
@@ -125,6 +128,29 @@ void ScenarioSelectScene::calcViewAndEntry() {
     bool res = isExecForeground() && _28 == 0;
 
     if (res) {
+        OSLockMutex(&MR::MutexHolder< 0 >::sMutex);
+        setupCameraMtx();
+        j3dSys.mDrawBuffer[0] = _20;
+        j3dSys.mDrawBuffer[1] = _24;
+        mScenarioLayout->calcViewAndEntryStarModel();
+        OSUnlockMutex(&MR::MutexHolder< 0 >::sMutex);
+    }
+}
+
+void ScenarioSelectScene::draw() const {
+    bool res = isExecForeground() && _28 == 0;
+#ifdef TARGET_PC
+    static bool sLoggedRes = false;
+    if (res != sLoggedRes) {
+        sLoggedRes = res;
+        OSReport("vr event: scenario select %s\n", res ? "up (from its own camera)" : "done");
+        if (res) {
+            port_test_mark("select", "");  // test milestone: the scenario select is up
+        }
+    }
+#endif
+
+    if (res) {
 #ifdef TARGET_PC
         // In VR the scenario select is shown from its own camera, as the
         // title and file select are from theirs (PORT_GX_CAMERA_MENU): its
@@ -132,7 +158,10 @@ void ScenarioSelectScene::calcViewAndEntry() {
         // panel.  The scene beneath leaves the frame's camera to it.  The
         // watched point is where the stars stand (ScenarioSelectLayout puts
         // them at the focal length's depth), so they are kMenuDepth away.
-        // PETARI_FLAT_SCENARIO=1: on the virtual screen instead.
+        // PETARI_FLAT_SCENARIO=1: on the virtual screen instead.  Sent here,
+        // with the draws: the renderer takes a frame's camera for the draws
+        // after it (sent from calcViewAndEntry, it missed them, and the
+        // stars were drawn with the game's flat projection in both eyes).
         {
             static const bool sFlatScenario = getenv("PETARI_FLAT_SCENARIO") != nullptr;
             float cam[PORT_GX_CAMERA_WORDS] = {};
@@ -159,26 +188,6 @@ void ScenarioSelectScene::calcViewAndEntry() {
             port_gx_camera(cam);
         }
 #endif
-        OSLockMutex(&MR::MutexHolder< 0 >::sMutex);
-        setupCameraMtx();
-        j3dSys.mDrawBuffer[0] = _20;
-        j3dSys.mDrawBuffer[1] = _24;
-        mScenarioLayout->calcViewAndEntryStarModel();
-        OSUnlockMutex(&MR::MutexHolder< 0 >::sMutex);
-    }
-}
-
-void ScenarioSelectScene::draw() const {
-    bool res = isExecForeground() && _28 == 0;
-#ifdef TARGET_PC
-    static bool sLoggedRes = false;
-    if (res != sLoggedRes) {
-        sLoggedRes = res;
-        OSReport("vr event: scenario select %s\n", res ? "up (from its own camera)" : "done");
-    }
-#endif
-
-    if (res) {
         OSLockMutex(&MR::MutexHolder< 0 >::sMutex);
         setupCameraMtx();
         j3dSys.drawInit();

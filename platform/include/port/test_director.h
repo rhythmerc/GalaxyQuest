@@ -11,6 +11,7 @@
 // "test: milestone <name> ...":
 //   files   the file select's grid of files is up
 //   start   a file's buttons (Start, Copy...) are up
+//   select  a galaxy's scenario select (its stars to choose from) is up
 //   playN   the Nth start of ordinary gameplay (play1, play2...): a stage's
 //           first half second of its action state, out of demos
 //   play    play1, or with PETARI_STAGE the first gameplay start in that

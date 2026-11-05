@@ -66,6 +66,7 @@ from milestones**, which the game records as it reaches them (logged as
 |---|---|
 | `files` | The file select's grid of files is up |
 | `start` | A file's buttons (Start, Copy...) are up |
+| `select` | A galaxy's scenario select (its stars to choose from) is up |
 | `play1`, `play2`, ... | Each start of ordinary gameplay: half a second of a stage's action state, outside demos. The detail is `Stage:scenario` |
 | `play` | `play1`; with `PETARI_STAGE`, the first gameplay start in that galaxy (the stage the test is about) |
 

@@ -1003,10 +1003,13 @@ void GameScene::draw3D() const {
         memcpy(&cam[25], &flags, 4);
         cam[26] = MR::getAspect();
         // A galaxy's scenario select, drawn over this scene, hands the VR
-        // layer its own camera (ScenarioSelectScene::draw).
+        // layer its own camera (ScenarioSelectScene::draw) while its stars
+        // are being chosen.  Once one is (its layout leaving over the
+        // galaxy's opening shots), this scene's camera is the frame's again:
+        // the frame's first camera applies, and this scene draws first.
         const GameSystemSceneController* sceneController = SingletonHolder< GameSystem >::get()->mSceneController;
         bool scenarioSelect = sceneController != nullptr && sceneController->mScenarioSelectScene != nullptr &&
-                              sceneController->mScenarioSelectScene->isExecForeground();
+                              sceneController->mScenarioSelectScene->isScenarioSelecting();
         if (!scenarioSelect) {
             port_gx_camera(cam);
         }

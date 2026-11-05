@@ -284,6 +284,19 @@ rendering, saved like the rest (`dev_*` lines).
   1) and **Brightness** (0.1 to 1) set it; they start at the reticle's
   yellow. The game's own star cursor on the giant screen keeps its colours.
 
+**Planet** (the button beside *Dev*): the small-planet view's tuning
+(`dev_planet_*` lines). The hints of the radii show the ground's radius
+under Mario now and how far the view is in.
+
+- **Planet size** (0.40): the planet's radius in the view, as a share of
+  Mario's distance from you. Larger values make it bigger.
+- **Vantage** (25°): how high above Mario's horizon you look down on him.
+- **Centre below** (8°): how far below straight ahead the planet's centre
+  sits. The whole diorama tilts round your head to put it there.
+- **Far radius** (4500) and **Near radius** (2200), in game units: the
+  view begins on ground curved tighter than the far radius and is fully
+  in at the near one. Megaleg's Moon's first planet measures about 2000.
+
 The paused scene behind the menu changes as you change a setting, so you
 can judge it before you carry on. When the menu closes, the settings you
 changed are written to `petari_vr.ini` (each as its own line; the rest of

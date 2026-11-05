@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "port/port.h"
+#include "port/test_director.h"
 #include "../gx/gl_renderer.h"
 #include "vr_renderer.h"
 
@@ -210,37 +211,41 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     static const float sBudget = getenv("PETARI_XRSIM_BUDGET") ? (float)atof(getenv("PETARI_XRSIM_BUDGET")) : 0.0f;
     fi.eyeBudgetMs = sBudget;
     // Right controller held low and to the right, aiming just past the
-    // diorama's anchor.  PETARI_XRSIM_AIM="t0-t1:x,y,z[:A];..." aims it at
-    // stage point x,y,z instead from t0 to t1 s after boot (holding A with
-    // :A), e.g. at the settings panel beside the pause menu.
+    // diorama's anchor.  PETARI_XRSIM_AIM="<range>:x,y,z[:A];..." aims it at
+    // stage point x,y,z instead for a time range (docs/TESTING.md: "10-12",
+    // "play+3-4"), holding A with :A, e.g. at the settings panel beside the
+    // pause menu.
     xm::Vec3 aimFrom{0.22f, -0.35f, -0.25f};
     xm::Vec3 aimAt{0.15f, -0.8f, -1.55f};
     bool aDown = false;
     if (const char* spec = getenv("PETARI_XRSIM_AIM")) {
-        const char* t0env = getenv("PETARI_T0_MS");
-        double now = (port_host_time_ns() / 1000000 - (t0env ? atoll(t0env) : 0)) / 1000.0;
+        double now = port_test_now_ms();
         for (const char* p = spec; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr) {
-            float t0, t1, x, y, z;
+            double t0, t1;
+            const char* rest = p;
+            if (port_test_range_ms(p, &t0, &t1, &rest) != 1 || *rest != ':') continue;
+            float x, y, z;
             char a = 0;
-            int n = sscanf(p, "%f-%f:%f,%f,%f:%c", &t0, &t1, &x, &y, &z, &a);
-            if (n >= 5 && now >= t0 && now < t1) {
+            int n = sscanf(rest + 1, "%f,%f,%f:%c", &x, &y, &z, &a);
+            if (n >= 3 && now >= t0 && now < t1) {
                 aimAt = {x, y, z};
-                aDown = n == 6 && a == 'A';
+                aDown = n == 4 && a == 'A';
             }
         }
     }
-    // PETARI_XRSIM_TURN="t:dir;...": snap turns of the diorama (the right
-    // stick in the headset) t s after boot, dir 1 right, -1 left.
+    // PETARI_XRSIM_TURN="<time>:dir;...": snap turns of the diorama (the
+    // right stick in the headset) at a time ("40", "play+2"), dir 1 right,
+    // -1 left, in order.
     if (const char* turns = getenv("PETARI_XRSIM_TURN")) {
         static int sTurnsDone = 0;
-        const char* t0env = getenv("PETARI_T0_MS");
-        double now = (port_host_time_ns() / 1000000 - (t0env ? atoll(t0env) : 0)) / 1000.0;
+        double now = port_test_now_ms();
         int index = 0;
         for (const char* p = turns; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr, index++) {
-            float t;
+            const char* rest = p;
+            double t = port_test_spec_ms(p, &rest);
             int dir;
-            if (sscanf(p, "%f:%d", &t, &dir) != 2 || index < sTurnsDone) continue;
-            if (now < t) break;
+            if (t == -2.0 || sscanf(rest, ":%d", &dir) != 1 || index < sTurnsDone) continue;
+            if (t < 0.0 || now < t) break;
             vr::snapTurn(dir);
             sTurnsDone = index + 1;
         }

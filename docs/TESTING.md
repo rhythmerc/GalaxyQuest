@@ -136,6 +136,14 @@ Put these together in a scenario file. All of them are hooks in
 - **The view:** `PETARI_XRHEAD="yaw,pitch"` is the simulated head's
   direction (pitch -20 by default). `PETARI_XRSIM_TURN="play+3:1"` snap
   turns the diorama.
+- **The VR settings panel:** pause with `PETARI_INPUT=play+4:PLUS`, then
+  aim the simulated controller with
+  `PETARI_XRSIM_AIM="<range>:x,y,z[:A];..."` (stage points; with
+  `PETARI_PANELLOG=1` the log lists every control's point, once the panel
+  first opens). Hover first, then press: `play+6-6.5:P;play+6.5-7:P:A`.
+  Aims only act on rendered headset frames, so add `PETARI_XRSIM_FPS=15`
+  and a first capture before the aim (`PETARI_SHOT_FROM=play+2`).
+  `PETARI_XRSIM_LAYERS=1` draws the panel into the captures.
 
 ## Scripting input
 

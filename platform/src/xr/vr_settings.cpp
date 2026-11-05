@@ -201,7 +201,7 @@ const Item kComfortItems[] = {
      nullptr, nullptr, tiltText},
     {"relevel_blink", "Level with a blink", "Instead of turning the world smoothly", kSwitch},
     {"relevel_speed", "Levelling speed", "How fast the world turns level", kStepper, 10.0f, 120.0f, 5.0f, "%.0f deg/s"},
-    {"small_planet_view", "Small planet view", "Shrink the world to put small planets in front of you", kStepper, 0.0f, 1.0f, 0.25f, "%.2f"},
+    {"small_planet_view", "Small planet view", "Small planets shrink to sit ahead of you", kStepper, 0.0f, 1.0f, 0.25f, "%.2f"},
 };
 const Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},
@@ -253,6 +253,29 @@ const Item kDevItems[] = {
     {"dev_pointer_saturation", "Saturation", "From white (0) to full colour", kStepper, 0.0f, 1.0f, 0.05f, "%.2f", pointerTinted},
     {"dev_pointer_brightness", "Brightness", "Of the pointer's colour", kStepper, 0.1f, 1.0f, 0.05f, "%.2f", pointerTinted},
 };
+// Developer tuning of the small-planet view (vr_rig.h, dev_planet_*).
+void degreesText(float value, char* out, size_t size) { snprintf(out, size, "%.0f deg", value); }
+void unitsText(float value, char* out, size_t size) { snprintf(out, size, "%.0f", value); }
+void hintPlanetNow(char* out, size_t size, const char* what) {
+    float view = 0.0f;
+    float r = vr::groundRadius(&view);
+    if (r >= 1e8f) {
+        snprintf(out, size, "%s; flat ground now", what);
+    } else {
+        snprintf(out, size, "%s; now %.0f, in %.0f%%", what, r, view * 100.0f);
+    }
+}
+void hintPlanetFar(char* out, size_t size) { hintPlanetNow(out, size, "Begins at"); }
+void hintPlanetNear(char* out, size_t size) { hintPlanetNow(out, size, "Whole at"); }
+const Item kPlanetItems[] = {
+    {"dev_planet_size", "Planet size", "Its radius, of Mario's distance from you", kSlider, 0.1f, 1.0f, 0.02f, "%.2f"},
+    {"dev_planet_vantage", "Vantage", "Your view's height over Mario's horizon", kSlider, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
+     nullptr, degreesText},
+    {"dev_planet_below", "Centre below", "The planet's centre under straight ahead", kSlider, -10.0f, 45.0f, 1.0f, nullptr, nullptr, nullptr,
+     nullptr, degreesText},
+    {"dev_planet_far", "Far radius", nullptr, kStepper, 500.0f, 20000.0f, 250.0f, nullptr, nullptr, hintPlanetFar, nullptr, unitsText},
+    {"dev_planet_near", "Near radius", nullptr, kStepper, 0.0f, 20000.0f, 250.0f, nullptr, nullptr, hintPlanetNear, nullptr, unitsText},
+};
 
 struct Tab {
     const char* name;
@@ -263,13 +286,14 @@ const int kMaxItems = 9;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
-                     TAB("Game", kGameItems), TAB("Dev", kDevItems)};
+                     TAB("Game", kGameItems), TAB("Dev", kDevItems), TAB("Planet", kPlanetItems)};
 FITS(kScreenItems);
 FITS(kDioramaItems);
 FITS(kComfortItems);
 FITS(kPictureItems);
 FITS(kGameItems);
 FITS(kDevItems);
+FITS(kPlanetItems);
 #undef TAB
 #undef FITS
 const int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
@@ -312,10 +336,12 @@ const xm::Vec3 kCenter{0.60f, -0.12f, -0.88f};
 
 // Layout, in texture pixels (top-down rows).  Under the title, the tabs;
 // under them the tab's settings, one row each (a slider takes two).
-const float kDefaultsX0 = 448.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDefaultsY1 = 70.0f;
-// The last tab (Dev) has no room in the row: its button is in the title's.
-const int kRowTabs = kTabCount - 1;
-const float kDevX0 = 336.0f, kDevX1 = 428.0f;
+const float kDefaultsX0 = 460.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDefaultsY1 = 70.0f;
+// The developer tabs (Dev, Planet) have no room in the row: their buttons
+// are in the title's, between it and Defaults.
+const int kRowTabs = 5;
+const float kTitleTabX0[] = {268.0f, 348.0f}, kTitleTabX1[] = {340.0f, 452.0f};
+static_assert(kTabCount - kRowTabs == sizeof(kTitleTabX0) / sizeof(kTitleTabX0[0]), "a title-row button for each developer tab");
 const float kTabsY0 = 92.0f, kTabsY1 = 148.0f, kTabsX0 = 24.0f, kTabW = (kTexW - 48.0f) / kRowTabs;
 const float kRowsTop = 172.0f, kRowH = 124.0f;
 const float kControlY = 42.0f;  // a row's control, below the row's top
@@ -429,7 +455,8 @@ void drawPanel() {
     // Tabs (the last one's button beside Defaults).
     for (int t = 0; t < kTabCount; t++) {
         bool row = t < kRowTabs;
-        float x0 = row ? kTabsX0 + kTabW * t + 3.0f : kDevX0, x1 = row ? kTabsX0 + kTabW * (t + 1) - 3.0f : kDevX1;
+        float x0 = row ? kTabsX0 + kTabW * t + 3.0f : kTitleTabX0[t - kRowTabs];
+        float x1 = row ? kTabsX0 + kTabW * (t + 1) - 3.0f : kTitleTabX1[t - kRowTabs];
         float y0 = row ? kTabsY0 : kDefaultsY0, y1 = row ? kTabsY1 : kDefaultsY1;
         Hit h{kTabButton, t};
         Color back = t == sTab ? accent : sPressed == h || sHover == h ? rgb(84, 93, 116) : rgb(44, 49, 62);
@@ -687,7 +714,10 @@ void describe(const Hit& h, char* out, size_t size) {
 Hit hitAt(float x, float y) {
     auto near = [](float x, float y, float cx, float cy, float r) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r; };
     if (x >= kDefaultsX0 - 8 && x <= kDefaultsX1 + 8 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kDefaults, 0};
-    if (x >= kDevX0 - 8 && x <= kDevX1 + 8 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kTabButton, kTabCount - 1};
+    for (int t = kRowTabs; t < kTabCount; t++) {
+        float x0 = kTitleTabX0[t - kRowTabs], x1 = kTitleTabX1[t - kRowTabs];
+        if (x >= x0 - 3 && x <= x1 + 3 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kTabButton, t};
+    }
     if (y >= kTabsY0 - 6 && y <= kTabsY1 + 6 && x >= kTabsX0 && x < kTabsX0 + kTabW * kRowTabs) {
         return {kTabButton, (int)((x - kTabsX0) / kTabW)};
     }
@@ -729,7 +759,7 @@ void logControls() {
         if (t < kRowTabs) {
             log("any", kTabs[t].name, kTabsX0 + kTabW * (t + 0.5f), (kTabsY0 + kTabsY1) * 0.5f);
         } else {
-            log("any", kTabs[t].name, (kDevX0 + kDevX1) * 0.5f, (kDefaultsY0 + kDefaultsY1) * 0.5f);
+            log("any", kTabs[t].name, (kTitleTabX0[t - kRowTabs] + kTitleTabX1[t - kRowTabs]) * 0.5f, (kDefaultsY0 + kDefaultsY1) * 0.5f);
         }
         sTab = t;
         for (int i = 0; i < kTabs[t].count; i++) {

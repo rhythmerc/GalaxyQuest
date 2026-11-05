@@ -51,7 +51,8 @@ struct RigParams {
     // its direction turns across him), else estimated from how fast Mario's
     // gravity turns as he walks; curveFar and nearer radii (game units)
     // bring the view in from 0 to smallPlanetView at curveNear and below
-    // (Megaleg's Moon's first planet: about 2000 on its cage).
+    // (Megaleg's Moon's first planet: about 2000 on its cage).  All on the
+    // Dev settings' Planet tab (dev_planet_*).
     float smallPlanetView = 1.0f;            // 0 = off
     float curvePlanetRadius = 0.4f;          // of Mario's distance from the eye
     float curveElevation = 0.44f;            // radians (25 deg)
@@ -126,6 +127,7 @@ struct RigState {
     float curvature = 0.0f, curveAmount = 0.0f;
     float curveScale = 1.0f;  // the world's size on it, relative to the usual (eased)
     float fieldRadius = 0.0f;  // the gravity field's radius where Mario last stood (0: flat)
+    float groundRadius = 1e9f;  // the ground's radius in use this update (1e9: flat)
     // The diorama tilted round the head (radians; positive: what is ahead
     // rises), on small planets.  The stage is tilt * (anchor + the world).
     float tilt = 0.0f;

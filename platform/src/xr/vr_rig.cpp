@@ -224,7 +224,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // the fields between planets bend every way), else what walking measured.
     if (centre && (cam.flags & PORT_GX_CAMERA_GROUNDED)) rig.fieldRadius = cam.groundRadius;
     float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : rig.curvature > 1e-6f ? 1.0f / rig.curvature : 1e9f;
-    float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / (params.curveFar - params.curveNear))) * params.smallPlanetView;
+    rig.groundRadius = radius;
+    float ramp = fmaxf(params.curveFar - params.curveNear, 1.0f);
+    float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / ramp)) * params.smallPlanetView;
     rig.curveAmount += (curveGoal - rig.curveAmount) * blend(dt, 0.8f);
     // Mario's place and the world's scale for this update: on curved ground
     // the eye goes round him (same distance) to curveElevation, the world

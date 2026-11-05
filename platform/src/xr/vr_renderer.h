@@ -170,6 +170,9 @@ bool snapTurn(int dir);
 // GPU's load moves it down to three quarters of min_resolution.
 float renderScale();
 float screenPictureScale();
+// The ground's radius under Mario as the diorama takes it (game units;
+// 1e9: flat), and how far the small-planet view is in (0..1).
+float groundRadius(float* view);
 
 // Compositor layers for the panels that carry text (xr_app.cpp submits them
 // over the eye layer, as Meta recommends for text and UI): the compositor

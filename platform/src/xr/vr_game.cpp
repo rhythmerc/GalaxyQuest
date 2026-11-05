@@ -1192,6 +1192,14 @@ vr::Setting sSettings[] = {
     {"dev_pointer_hue", 0.0f, 360.0f, 0.0f, NUMBER(sPointerHue)},
     {"dev_pointer_saturation", 0.0f, 1.0f, 0.0f, NUMBER(sPointerSat)},
     {"dev_pointer_brightness", 0.1f, 1.0f, 0.0f, NUMBER(sPointerValue)},
+    // Dev panel, Planet tab: the small-planet view's tuning (vr_rig.h).
+    {"dev_planet_size", 0.1f, 1.0f, 0.0f, NUMBER(sRigParams.curvePlanetRadius)},
+    {"dev_planet_vantage", 0.0f, 80.0f, 0.0f, [] { return sRigParams.curveElevation * 57.29578f; },
+     [](float x) { sRigParams.curveElevation = x / 57.29578f; }},
+    {"dev_planet_below", -10.0f, 45.0f, 0.0f, [] { return sRigParams.curveCentreBelow * 57.29578f; },
+     [](float x) { sRigParams.curveCentreBelow = x / 57.29578f; }},
+    {"dev_planet_far", 500.0f, 20000.0f, 0.0f, NUMBER(sRigParams.curveFar)},
+    {"dev_planet_near", 0.0f, 20000.0f, 0.0f, NUMBER(sRigParams.curveNear)},
     {"msaa", 0.0f, 1.0f, 0.0f, FLAG(sMsaa)},
     {"foveation", 0.0f, 3.0f, 0.0f, [] { return (float)sFoveation; }, [](float x) { sFoveation = (int)lroundf(fminf(3.0f, fmaxf(0.0f, x))); }},
     {"giant_screen", 0.0f, 1.0f, 0.0f, FLAG(sGiantScreen)},
@@ -1890,6 +1898,10 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
 }
 
 float renderScale() { return sScale; }
+float groundRadius(float* view) {
+    if (view) *view = sRig.curveAmount;
+    return sRig.groundRadius;
+}
 float screenPictureScale() { return sScreenScale; }
 
 void noteMissedRefreshes(int count) {

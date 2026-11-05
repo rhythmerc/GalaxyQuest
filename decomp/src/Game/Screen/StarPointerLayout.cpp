@@ -542,7 +542,7 @@ void StarPointerLayout::draw() const {
         return;
     }
 #ifdef TARGET_PC
-    if (mPadChannel == WPAD_CHAN0 && port_vr_pointer_in_world()) {
+    if (mPadChannel == WPAD_CHAN0 && (port_vr_pointer_in_world() || port_vr_pointer_cursor_hidden())) {
         mBlur->hideAll();
         return;
     }

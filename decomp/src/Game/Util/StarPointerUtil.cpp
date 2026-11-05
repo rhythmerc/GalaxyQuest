@@ -599,7 +599,7 @@ namespace MR {
 
     void noteVrPointerTarget(const StarPointerTarget* pTarget) {
         f32 o[3], d[3];
-        if (!port_vr_pointer_ray(o, d)) {
+        if (!port_vr_pointer_target_ray(o, d)) {
             return;
         }
         TVec3f pos;
@@ -621,6 +621,7 @@ namespace MR {
         f32 nearest = aiming ? sVrTargetNearest : -1.0f;
         sVrTargetNearest = -1.0f;
         sVrTargetStop = nearest;
+        port_vr_pointer_target_at(nearest);
         return nearest;
     }
 

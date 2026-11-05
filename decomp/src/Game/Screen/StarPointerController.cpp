@@ -52,7 +52,8 @@ void StarPointerController::storeDataFromCallback(const f32* pProjectionParams, 
     f32 vrTargetAt = -1.0f;
     if (mPadChannel == WPAD_CHAN0) {
         f32 o[3], d[3];
-        vrTargetAt = MR::takeVrPointerTargetHit(port_vr_pointer_ray(o, d) != 0);
+        // The target ray: also in a dome, where the laser ends on the galaxy.
+        vrTargetAt = MR::takeVrPointerTargetHit(port_vr_pointer_target_ray(o, d) != 0);
     }
 #endif
 

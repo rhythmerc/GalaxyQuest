@@ -9,7 +9,6 @@
 #include "Game/System/GameSequenceFunction.hpp"
 #include "Game/System/GameSystemFunction.hpp"
 #include "Game/Util/CameraUtil.hpp"
-#include "Game/Util/DrawUtil.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MutexHolder.hpp"
@@ -227,9 +226,7 @@ void ScenarioSelectScene::draw() const {
 
 #ifdef TARGET_PC
 // The VR sky (in the diorama: ScenarioSelectLayout::mVrSky), first and as a
-// sky (drawn round the eyes, infinitely far), then graded towards the flat
-// picture's dark teal it stands in for: a multiply over what is drawn so far
-// (a single colour, the same in both eyes).
+// sky (drawn round the eyes, infinitely far), in its own colours.
 void ScenarioSelectScene::drawVrSky() const {
     if (!mScenarioLayout->isVrSkyShown()) {
         mVrSkyBuffer->frameInit();
@@ -242,10 +239,6 @@ void ScenarioSelectScene::drawVrSky() const {
     mVrSkyBuffer->draw();
     mVrSkyBuffer->frameInit();
     port_gx_marker(PORT_GX_MARK_SKY_END);
-    static const GXColor sGrade = {191, 158, 107, 255};
-    MR::fillScreenSetup(sGrade);
-    GXSetBlendMode(GX_BM_BLEND, GX_BL_ZERO, GX_BL_SRCCLR, GX_LO_NOOP);
-    MR::fillScreenArea(TVec2s(0, 0), TVec2s(MR::getFrameBufferWidth(), MR::getScreenHeight()));
     setupCameraMtx();
     j3dSys.drawInit();
 }

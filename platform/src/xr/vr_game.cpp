@@ -736,6 +736,7 @@ void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInf
     }
     xm::Vec3 anchor;
     float panelScale = 0.8f;
+    float worldSize = 1.0f;  // diorama_scale for a speaker's balloon (below)
     if (b.at == PORT_GX_BALLOON_AT_POINTER) {
         if (!sAimValid) {
             return;
@@ -747,6 +748,7 @@ void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInf
     } else {
         xm::Mat4 viewFromWorld = xm::fromRows3x4(r.camera().view);
         anchor = xm::transformPoint(sStageFromView * viewFromWorld, xm::Vec3{b.anchor[0], b.anchor[1], b.anchor[2]});
+        if (!(r.camera().flags & PORT_GX_CAMERA_MENU)) worldSize = fmaxf(0.05f, sRigParams.scale * 500.0f);
     }
     memcpy(p.crop, crop, sizeof(crop));
     xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
@@ -755,7 +757,10 @@ void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInf
     if (dist < 0.05f) {
         return;
     }
-    float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(sHudCenter) * panelScale;
+    // Its distance as at world size 1.0 limits it, so a larger world (its
+    // speakers further away) shows balloons as they look at 1.0, not held
+    // at 4 m and smaller.
+    float scale = fminf(fmaxf(dist / worldSize, 0.4f), 4.0f) * worldSize / xm::length(sHudCenter) * panelScale;
     p.w = (crop[2] - crop[0]) * kHudWidthAt1 * sHudDistance * scale;  // not with hud_size
     p.h = p.w * ((crop[3] - crop[1]) * p.target.height) / ((crop[2] - crop[0]) * p.target.width);
     xm::Vec3 z = toHead * (1.0f / dist);
@@ -1004,6 +1009,25 @@ float sRayWorld[6];
 }  // namespace
 
 extern "C" int port_vr_pointer_in_world(void) { return sPointerInWorld.load(); }
+
+namespace {
+// A dome's laser (domeReach): the galaxy the target ray last met (game
+// units along it) and when, and when a 2D button was last highlighted.
+std::atomic<float> sTargetAtWorld{-1.0f};
+std::atomic<int64_t> sTargetAtTime{0}, sOnButtonAt{0};
+}  // namespace
+
+extern "C" void port_vr_pointer_target_at(float distance) {
+    sTargetAtWorld.store(distance);
+    sTargetAtTime.store(port_host_time_ns());
+}
+
+extern "C" void port_vr_pointer_on_button(void) { sOnButtonAt.store(port_host_time_ns()); }
+
+extern "C" int port_vr_pointer_cursor_hidden(void) {
+    std::lock_guard<std::mutex> lock(sRayLock);
+    return sRayPicks && gamePointerActive();
+}
 
 extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
     std::lock_guard<std::mutex> lock(sWipeLock);
@@ -2830,6 +2854,20 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     return hit;
 }
 
+// How far the laser reaches in a dome (stage metres): to the galaxy the
+// target ray met last frame, else open space as in play (calcVrPointerAimEnd:
+// 3000 game units past the point the camera watches, Mario's place there).
+float domeReach(xm::Vec3 origin, xm::Vec3 dir, const gpu::CameraInfo& cam) {
+    xm::Mat4 stageFromWorld = sStageFromView * xm::fromRows3x4(cam.view);
+    xm::Mat4 worldFromStage = xm::inverse(stageFromWorld);
+    xm::Vec3 o = xm::transformPoint(worldFromStage, origin);
+    xm::Vec3 d = xm::normalize(xm::transformPoint(worldFromStage, origin + xm::normalize(dir)) - o);
+    float reach = 3000.0f + xm::length(xm::Vec3{cam.watch[0], cam.watch[1], cam.watch[2]} - o);
+    float target = sTargetAtWorld.load();
+    if (target >= 0.0f && port_host_time_ns() - sTargetAtTime.load() < 250000000) reach = target;
+    return fmaxf(0.05f, xm::length(xm::transformPoint(stageFromWorld, o + d * reach) - origin));
+}
+
 bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     const gpu::CameraInfo& cam = gpu::renderer().camera();
     sPointerInWorld = sVrMode && !(cam.flags & PORT_GX_CAMERA_POINTER_UI);
@@ -2862,7 +2900,15 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     if (sVrMode) {
         sAimLength = panelDistance(origin, dir, sHudCenter);
         bool hit = rayPanel(origin, dir, sHudCenter, sHudWidth, (float)sHud.width / sHud.height, x, y);
-        if ((cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME) && fabsf(dir.z) > 1e-4f && (origin.z - sHudCenter.z) * dir.z < 0.0f) {
+        bool dome = (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME);
+        if (dome && !(hit && port_host_time_ns() - sOnButtonAt.load() < 150000000)) {
+            // The game's cursor is hidden here (port_vr_pointer_cursor_hidden):
+            // the laser goes past the panel to the galaxy it points at, else
+            // as far as in play when it points at nothing; it ends on the
+            // panel only on a highlighted button (back, the yes/no prompt).
+            sAimLength = domeReach(origin, dir, cam);
+        }
+        if (dome && fabsf(dir.z) > 1e-4f && (origin.z - sHudCenter.z) * dir.z < 0.0f) {
             // The dome: galaxies are picked with the 3D ray (see
             // port_vr_pointer_target_ray), and the game tests them only while
             // its cursor is on screen: kept there at the panel's edge.

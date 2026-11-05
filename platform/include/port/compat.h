@@ -170,6 +170,17 @@ void port_vr_pointer_reach(float distance);
 // it, or the far plane).  Reported each frame; the stereoscopic screen draws
 // the cursor at that depth, on what it points at.
 void port_vr_pointer_depth(float depth);
+// The nearest star pointer target the target ray met last frame (game
+// units along it; < 0: none), reported each frame: in a dome the laser
+// ends on the galaxy it points at.
+void port_vr_pointer_target_at(float distance);
+// Called each frame a button of a 2D layout is highlighted under the game's
+// cursor (ButtonPaneController); in a dome the laser then ends on the HUD
+// panel instead of reaching past it to the galaxies.
+void port_vr_pointer_on_button(void);
+// Nonzero while the game's 2D cursor is hidden although it stays on the HUD
+// panel (a dome's galaxy choice: the laser shows what is pointed at).
+int port_vr_pointer_cursor_hidden(void);
 // Called each frame the game's pointer touches a target (`id` identifies it);
 // the VR layer pulses the reticle and ticks the controller on a new touch.
 void port_vr_pointer_touched(unsigned long long id);

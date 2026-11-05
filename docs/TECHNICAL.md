@@ -583,8 +583,8 @@ In the diorama:
   showed as a rectangle with edges in the diorama: there the
   Observatory dome's sky (`AstroDomeSkyA`, stationed for it) goes all
   round instead, its zenith ahead, drawn first from a draw buffer of its
-  own between sky markers, then graded towards the picture's dark teal by
-  a multiply over the frame so far (`ScenarioSelectScene::drawVrSky`).
+  own between sky markers, in its own colours
+  (`ScenarioSelectScene::drawVrSky`).
   `PETARI_FLAT_SCENARIO=1` puts it all on the virtual screen. It is
   drawn over the
   scene's fade, closed while it is up, and the VR layer draws fades over

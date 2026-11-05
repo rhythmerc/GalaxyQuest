@@ -38,6 +38,11 @@ void ButtonPaneController::update() {
     if (_24) {
         updateNerve();
     }
+#ifdef TARGET_PC
+    if (isPointing()) {
+        port_vr_pointer_on_button();
+    }
+#endif
 
     mIsPointing = false;
 }

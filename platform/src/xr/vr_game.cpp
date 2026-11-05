@@ -5,6 +5,7 @@
 // HUD (the draws between the HUD markers) is rendered once into its own
 // target and shown on a panel in front of the player.  Frames without a
 // camera (logos, menus, movies) are shown on a virtual screen.
+#include <EGL/egl.h>
 #include <GLES3/gl32.h>
 #include <math.h>
 #include <stdio.h>
@@ -438,6 +439,12 @@ bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
 // Dev panel switches (see gpu::setShadowPrepass and the others).
 bool sDevShadowPrepass = true, sDevShadowFetch = true;
+// Dev: the runtime's foveation (XR_FB_foveation) centres on the whole eye
+// image, but with dynamic resolution the eye is drawn in its lower left
+// corner, so the full-detail area sits up and to the right of the lens
+// centre.  On, each frame sets the focal point (and the fovea's size and
+// falloff, scaled to the corner) on the eye image itself.
+bool sDevFoveaCorner = false;
 // 2x MSAA on the diorama's eye targets (msaa).  It was off for a while:
 // models drawn after an EFB copy vanished on the Quest 3, blamed on the
 // multisampled depth not outliving the pass break.  PETARI_MSAA_PROBE shows
@@ -490,8 +497,16 @@ float sScreenDistance = 4.5f;
 std::string sGamePath;  // game_path
 xm::Vec3 screenCenter() { return sGiantScreen ? xm::Vec3{0.0f, 0.0f, -sScreenDistance} : xm::Vec3{0.0f, 0.0f, -2.6f}; }
 float screenWidth() { return sGiantScreen ? 5.33f : 3.2f; }
-const xm::Vec3 kHudCenter{0.0f, -0.08f, -1.0f};
-const float kHudWidth = 1.45f;
+// The HUD panel (menus, pop-ups, the game's HUD): hud_distance metres away,
+// as large in the view at any distance (sHudCenter, sHudWidth follow it).
+float sHudDistance = 1.0f;
+xm::Vec3 sHudCenter{0.0f, -0.08f, -1.0f};
+float sHudWidth = 1.45f;
+void setHudDistance(float d) {
+    sHudDistance = d;
+    sHudCenter = xm::Vec3{0.0f, -0.08f, -1.0f} * d;
+    sHudWidth = 1.45f * d;
+}
 const float kMenuDepth = 4.0f;  // metres to the point the title / file select camera watches
 
 // ---------------------------------------------------------------------------
@@ -737,8 +752,8 @@ void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInf
     if (dist < 0.05f) {
         return;
     }
-    float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(kHudCenter) * panelScale;
-    p.w = (crop[2] - crop[0]) * kHudWidth * scale;
+    float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(sHudCenter) * panelScale;
+    p.w = (crop[2] - crop[0]) * sHudWidth * scale;
     p.h = p.w * ((crop[3] - crop[1]) * p.target.height) / ((crop[2] - crop[0]) * p.target.width);
     xm::Vec3 z = toHead * (1.0f / dist);
     xm::Vec3 x = xm::cross(xm::Vec3{0.0f, 1.0f, 0.0f}, z);
@@ -1187,6 +1202,8 @@ vr::Setting sSettings[] = {
          sDevShadowFetch = x != 0.0f;
          gpu::setShadowFetch(sDevShadowFetch);
      }},
+    {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
+    {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudDistance(x); }},
     // Dev panel: the pointer's colour (pointerColor).
     {"dev_pointer_tint", 0.0f, 1.0f, 0.0f, FLAG(sPointerTint)},
     {"dev_pointer_hue", 0.0f, 360.0f, 0.0f, NUMBER(sPointerHue)},
@@ -1898,6 +1915,7 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
 }
 
 float renderScale() { return sScale; }
+float hudDistance() { return sHudDistance; }
 float groundRadius(float* view) {
     if (view) *view = sRig.curveAmount;
     return sRig.groundRadius;
@@ -2094,9 +2112,9 @@ void beginFrame(const FrameInfo& frame) {
         // so the point it watches is kMenuDepth away.
         const gpu::CameraInfo& cam = r.camera();
         float fovy = cam.fovy > 1.0f ? cam.fovy : 45.0f;
-        float halfHeight = 0.5f * kHudWidth * (float)sHud.height / (float)sHud.width;
+        float halfHeight = 0.5f * sHudWidth * (float)sHud.height / (float)sHud.width;
         float behind = halfHeight / tanf(fovy * 0.5f * 3.14159265f / 180.0f);
-        xm::Vec3 eye = kHudCenter + xm::Vec3{0.0f, 0.0f, behind};
+        xm::Vec3 eye = sHudCenter + xm::Vec3{0.0f, 0.0f, behind};
         float watched = xm::length(xm::Vec3{cam.watch[0] - cam.pos[0], cam.watch[1] - cam.pos[1], cam.watch[2] - cam.pos[2]});
         float scale = watched > 1.0f ? kMenuDepth / watched : 1.0f / 500.0f;
         sStageFromView = xm::translation(eye) * xm::scale(scale);
@@ -2233,6 +2251,38 @@ void setEyeImage(GLuint arrayTexture, int texW, int texH) {
 bool eyesDirect() { return sDirectDone; }
 int foveationLevel() { return sFoveation; }
 
+// sDevFoveaCorner: the foveation of the eye image `tex` (both layers) set
+// for its lower left w x h, where the eye is drawn: the focal point at the
+// lens centre there, the fovea and the falloff scaled with the corner, as
+// the foveation setting has them for a whole image.
+void foveateCorner(const FrameInfo& frame, GLuint tex, int w, int h, int texW, int texH) {
+    typedef void (*FoveationParams)(GLuint, GLuint, GLuint, GLfloat, GLfloat, GLfloat, GLfloat, GLfloat);
+    static FoveationParams params = (FoveationParams)eglGetProcAddress("glTextureFoveationParametersQCOM");
+    if (!params || texW <= 0 || texH <= 0) return;
+    static const float kGain[4] = {0.0f, 2.0f, 3.0f, 4.0f};
+    static const float kArea[4] = {0.0f, 0.5f, 1.0f, 1.0f};
+    float sx = (float)w / texW, sy = (float)h / texH;
+    // Density falls with the square of the distance from the focal point
+    // in the image's coordinates: in a corner s of the image, gain / s^2
+    // falls off as gain does over the whole.
+    float s = 0.5f * (sx + sy);
+    float gainX = kGain[sFoveation] / (sx * sx), gainY = kGain[sFoveation] / (sy * sy), area = kArea[sFoveation] * s;
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    for (int l = 0; l < 2; l++) {
+        const xm::Mat4& p = frame.eyes[l].proj;
+        float fx = fminf(0.5f, fmaxf(-0.5f, -p.m[8])), fy = fminf(0.5f, fmaxf(-0.5f, -p.m[9]));
+        params(tex, (GLuint)l, 0, -1.0f + (fx + 1.0f) * sx, -1.0f + (fy + 1.0f) * sy, gainX, gainY, area);
+    }
+    static bool sLogged = false;
+    GLenum err = glGetError();
+    if (!sLogged) {
+        sLogged = true;
+        port_log("vr: foveation on the eye image's corner %dx%d of %dx%d (gain %.1f,%.1f area %.2f)%s", w, h, texW, texH, gainX, gainY, area,
+                 err != GL_NO_ERROR ? ": refused by the driver" : "");
+    }
+}
+
 // The multiview pass straight into the eye image, when it can: false to
 // go through sEyes and the composite.
 bool renderDirect(const FrameInfo& frame) {
@@ -2261,6 +2311,7 @@ bool renderDirect(const FrameInfo& frame) {
     }
     sDirect.width = sEye[0].width;
     sDirect.height = sEye[0].height;
+    if (sDevFoveaCorner && sFoveation > 0) foveateCorner(frame, sDirectTex, sDirect.width, sDirect.height, sDirectTexW, sDirectTexH);
     gpu::EyeView ev[2] = {makeEyeView(0, frame), makeEyeView(1, frame)};
     beginEyeTimer(true, 2);
     glDisable(0x8DB9 /* GL_FRAMEBUFFER_SRGB_EXT */);
@@ -2458,7 +2509,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             glDrawArrays(GL_TRIANGLES, 0, 3);
         }
         if (!sUiLayers) {
-            drawPanel(sHud, viewProj * panelModel(kHudCenter, kHudWidth, (float)sHud.width / sHud.height), false);
+            drawPanel(sHud, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), false);
         }
     } else {
         if (r.hasFrame() && sStereoFrame) {
@@ -2594,7 +2645,7 @@ void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint dept
         // The HUD panel, where it covers the view, stays in the room (unless
         // it is a compositor layer of its own).
         if (!sUiLayers) {
-            motionQuad(sHud.color, viewProj * panelModel(kHudCenter, kHudWidth, (float)sHud.width / sHud.height), 0.3f, still, 0.5f);
+            motionQuad(sHud.color, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), 0.3f, still, 0.5f);
         }
     } else {
         // No scene depth: the virtual screen in the room, or (a frame the
@@ -2798,9 +2849,9 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         return true;
     }
     if (sVrMode) {
-        sAimLength = panelDistance(origin, dir, kHudCenter);
-        bool hit = rayPanel(origin, dir, kHudCenter, kHudWidth, (float)sHud.width / sHud.height, x, y);
-        if ((cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME) && fabsf(dir.z) > 1e-4f && (origin.z - kHudCenter.z) * dir.z < 0.0f) {
+        sAimLength = panelDistance(origin, dir, sHudCenter);
+        bool hit = rayPanel(origin, dir, sHudCenter, sHudWidth, (float)sHud.width / sHud.height, x, y);
+        if ((cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME) && fabsf(dir.z) > 1e-4f && (origin.z - sHudCenter.z) * dir.z < 0.0f) {
             // The dome: galaxies are picked with the 3D ray (see
             // port_vr_pointer_target_ray), and the game tests them only while
             // its cursor is on screen: kept there at the panel's edge.
@@ -2848,9 +2899,9 @@ UiLayer uiLayer(int which) {
         // area on every refresh, drawn or not.
         l.visible = sUiLayers && sVrMode && sHudDraws > 0 && overlayBrightness() > 0.001f;
         l.changed = sHudFresh;
-        l.position = kHudCenter;
-        l.width = kHudWidth;
-        l.height = kHudWidth * (float)sHud.height / (float)sHud.width;
+        l.position = sHudCenter;
+        l.width = sHudWidth;
+        l.height = sHudWidth * (float)sHud.height / (float)sHud.width;
         return l;
     }
     if (which >= kBalloonLayer && which < kBalloonLayer + kBalloonLayerCount) {

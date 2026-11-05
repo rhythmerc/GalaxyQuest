@@ -170,6 +170,8 @@ bool snapTurn(int dir);
 // GPU's load moves it down to three quarters of min_resolution.
 float renderScale();
 float screenPictureScale();
+// The HUD panel's distance, metres (hud_distance).
+float hudDistance();
 // The ground's radius under Mario as the diorama takes it (game units;
 // 1e9: flat), and how far the small-planet view is in (0..1).
 float groundRadius(float* view);

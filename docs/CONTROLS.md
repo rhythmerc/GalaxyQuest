@@ -277,6 +277,14 @@ rendering, saved like the rest (`dev_*` lines).
   the eyes' picture instead of in its corner, sparing the GPU a break.
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
+- **Foveation on the corner** (off): with dynamic resolution the eye is
+  drawn in the lower left of the headset's eye image, while the runtime
+  centres its foveation on the whole image. On, each frame centres it on
+  the part drawn (where your lens' centre is), with the fovea and falloff
+  scaled to that part.
+- **Menu distance** (1.0 m, 0.6 to 4 m): how far away the panel with the
+  menus, pop-ups (the save prompt) and the game's HUD is. It keeps its size
+  in your view; the VR settings panel moves with it.
 - **Pointer colour** (off): on, the laser and its reticle (also on the VR
   panels) take the colour set below instead of a pale blue beam and a pale
   yellow reticle. **Pointer hue** (0 to 360: red 0, green 120, blue 240; the

@@ -247,6 +247,8 @@ void hueText(float value, char* out, size_t size) { snprintf(out, size, "%.0f", 
 const Item kDevItems[] = {
     {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
     {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
+    {"dev_fovea_corner", "Foveation on the corner", "Centred on the part drawn, at low res", kSwitch},
+    {"hud_distance", "Menu distance", "Menus, pop-ups and the HUD; same size", kSlider, 0.6f, 4.0f, 0.1f, "%.1f m"},
     {"dev_pointer_tint", "Pointer colour", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintPointerTint},
     {"dev_pointer_hue", "Pointer hue", "Red 0, green 120, blue 240", kSlider, 0.0f, 360.0f, 5.0f, nullptr, pointerTinted, nullptr, nullptr,
      hueText, nullptr, nullptr, nullptr, pointerSwatch},
@@ -328,11 +330,15 @@ void itemHint(const Item& item, char* out, size_t size) {
 // The panel
 // ---------------------------------------------------------------------------
 const int kTexW = 640, kTexH = 1424;
-const float kWidthM = 0.42f;  // metres; height from the texture's aspect
+const float kWidthAt1 = 0.42f;  // metres with the HUD panel 1 m away; height from the texture's aspect
 // Beside the pause menu's buttons, in the space right of them on the HUD
 // panel (see kHudCenter in vr_game.cpp), a little in front of it and turned
 // towards the player.
-const xm::Vec3 kCenter{0.60f, -0.12f, -0.88f};
+const xm::Vec3 kCenterAt1{0.60f, -0.12f, -0.88f};
+// Both go with the HUD panel's distance (vr::hudDistance), so the panel
+// stays beside the pause menu, as large in the view.
+xm::Vec3 panelCenter() { return kCenterAt1 * vr::hudDistance(); }
+float panelWidthM() { return kWidthAt1 * vr::hudDistance(); }
 
 // Layout, in texture pixels (top-down rows).  Under the title, the tabs;
 // under them the tab's settings, one row each (a slider takes two).
@@ -384,22 +390,22 @@ float sPointerPx = 0.0f, sPointerPy = 0.0f;  // where it is, texture pixels
 std::string sShownState;                     // the values and hints on the panel's picture
 bool sChanged[kTabCount][kMaxItems];         // settings changed here since they were last saved
 
-float heightM() { return kWidthM * kTexH / kTexW; }
+float heightM() { return panelWidthM() * kTexH / kTexW; }
 
 void setupPose() {
-    sNormal = xm::normalize(kCenter * -1.0f);  // facing the player's starting head position
+    sNormal = xm::normalize(panelCenter() * -1.0f);  // facing the player's starting head position
     sRight = xm::normalize(xm::cross(xm::Vec3{0.0f, 1.0f, 0.0f}, sNormal));
     sUp = xm::cross(sNormal, sRight);
     xm::Mat4 m = xm::Mat4::identity();
-    xm::Vec3 axes[3] = {sRight * kWidthM, sUp * heightM(), sNormal};
+    xm::Vec3 axes[3] = {sRight * panelWidthM(), sUp * heightM(), sNormal};
     for (int c = 0; c < 3; c++) {
         m.at(0, c) = axes[c].x;
         m.at(1, c) = axes[c].y;
         m.at(2, c) = axes[c].z;
     }
-    m.at(0, 3) = kCenter.x;
-    m.at(1, 3) = kCenter.y;
-    m.at(2, 3) = kCenter.z;
+    m.at(0, 3) = panelCenter().x;
+    m.at(1, 3) = panelCenter().y;
+    m.at(2, 3) = panelCenter().z;
     sModel = m;
 }
 
@@ -743,7 +749,7 @@ Hit hitAt(float x, float y) {
 
 // The stage point of a point of the panel's picture.
 xm::Vec3 stagePoint(float px, float py) {
-    return kCenter + sRight * ((px / kTexW - 0.5f) * kWidthM) + sUp * ((0.5f - py / kTexH) * heightM());
+    return panelCenter() + sRight * ((px / kTexW - 0.5f) * panelWidthM()) + sUp * ((0.5f - py / kTexH) * heightM());
 }
 
 // PETARI_PANELLOG: where each control is in the room, for scripted aims
@@ -820,6 +826,7 @@ void settingsInit(const char* iniPath) {
 }
 
 float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
+    setupPose();  // (the HUD panel's distance may have changed)
     int64_t now = port_host_time_ns();
     float dt = sLastUpdateNs ? fminf(0.1f, (now - sLastUpdateNs) / 1e9f) : 0.0f;
     sLastUpdateNs = now;
@@ -841,9 +848,9 @@ float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
     if (wanted) {
         float dn = xm::dot(dir, sNormal);
         if (dn < -1e-4f) {
-            float t = xm::dot(kCenter - origin, sNormal) / dn;
-            xm::Vec3 p = origin + dir * t - kCenter;
-            float u = xm::dot(p, sRight) / kWidthM + 0.5f, v = xm::dot(p, sUp) / heightM() + 0.5f;
+            float t = xm::dot(panelCenter() - origin, sNormal) / dn;
+            xm::Vec3 p = origin + dir * t - panelCenter();
+            float u = xm::dot(p, sRight) / panelWidthM() + 0.5f, v = xm::dot(p, sUp) / heightM() + 0.5f;
             if (t > 0.0f && u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
                 hitT = t;
                 px = u * kTexW;
@@ -926,8 +933,8 @@ UiLayer settingsLayer() {
         basis.at(2, c) = axes[c].z;
     }
     l.orientation = xm::quatFromMatrix(basis);
-    l.position = kCenter;
-    l.width = kWidthM;
+    l.position = panelCenter();
+    l.width = panelWidthM();
     l.height = heightM();
     return l;
 }

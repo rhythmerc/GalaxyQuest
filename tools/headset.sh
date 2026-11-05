@@ -30,7 +30,9 @@ clean() {
 
 case "${1:-}" in
 deploy)
-  NDKBIN=$(ndk_llvm_bin 2> /dev/null || echo "$HOME/Android/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin")
+  NDKBIN=$(ndk_llvm_bin 2> /dev/null)
+  [ -x "$NDKBIN/llvm-strip" ] || NDKBIN=$(ls -d "$HOME"/Android/ndk/29.*/toolchains/llvm/prebuilt/*/bin 2> /dev/null | sort -V | tail -1)
+  [ -x "$NDKBIN/llvm-strip" ] || { echo "no NDK llvm-strip (set ANDROID_NDK_HOME)" >&2; exit 1; }
   mkdir -p out/hs
   "$NDKBIN/llvm-strip" --strip-unneeded -o out/hs/libgame.so build-android/libgame.so || exit 1
   $ADB push out/hs/libgame.so /data/local/tmp/gq_libgame.so > /dev/null || exit 1

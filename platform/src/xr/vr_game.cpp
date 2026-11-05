@@ -498,14 +498,17 @@ std::string sGamePath;  // game_path
 xm::Vec3 screenCenter() { return sGiantScreen ? xm::Vec3{0.0f, 0.0f, -sScreenDistance} : xm::Vec3{0.0f, 0.0f, -2.6f}; }
 float screenWidth() { return sGiantScreen ? 5.33f : 3.2f; }
 // The HUD panel (menus, pop-ups, the game's HUD): hud_distance metres away,
-// as large in the view at any distance (sHudCenter, sHudWidth follow it).
-float sHudDistance = 1.0f;
+// as large in the view at any distance, times hud_size (sHudCenter and
+// sHudWidth follow both).
+const float kHudWidthAt1 = 1.45f;  // metres, 1 m away at hud_size 1
+float sHudDistance = 1.0f, sHudSize = 1.0f;
 xm::Vec3 sHudCenter{0.0f, -0.08f, -1.0f};
-float sHudWidth = 1.45f;
-void setHudDistance(float d) {
-    sHudDistance = d;
-    sHudCenter = xm::Vec3{0.0f, -0.08f, -1.0f} * d;
-    sHudWidth = 1.45f * d;
+float sHudWidth = kHudWidthAt1;
+void setHudPlace(float distance, float size) {
+    sHudDistance = distance;
+    sHudSize = size;
+    sHudCenter = xm::Vec3{0.0f, -0.08f, -1.0f} * distance;
+    sHudWidth = kHudWidthAt1 * distance * size;
 }
 const float kMenuDepth = 4.0f;  // metres to the point the title / file select camera watches
 
@@ -753,7 +756,7 @@ void placeBalloon(BalloonPanel& p, const gpu::BalloonInfo& b, const vr::FrameInf
         return;
     }
     float scale = fminf(fmaxf(dist, 0.4f), 4.0f) / xm::length(sHudCenter) * panelScale;
-    p.w = (crop[2] - crop[0]) * sHudWidth * scale;
+    p.w = (crop[2] - crop[0]) * kHudWidthAt1 * sHudDistance * scale;  // not with hud_size
     p.h = p.w * ((crop[3] - crop[1]) * p.target.height) / ((crop[2] - crop[0]) * p.target.width);
     xm::Vec3 z = toHead * (1.0f / dist);
     xm::Vec3 x = xm::cross(xm::Vec3{0.0f, 1.0f, 0.0f}, z);
@@ -1203,7 +1206,8 @@ vr::Setting sSettings[] = {
          gpu::setShadowFetch(sDevShadowFetch);
      }},
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
-    {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudDistance(x); }},
+    {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
+    {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},
     // Dev panel: the pointer's colour (pointerColor).
     {"dev_pointer_tint", 0.0f, 1.0f, 0.0f, FLAG(sPointerTint)},
     {"dev_pointer_hue", 0.0f, 360.0f, 0.0f, NUMBER(sPointerHue)},
@@ -2109,15 +2113,22 @@ void beginFrame(const FrameInfo& frame) {
         // the player rather than a world round Mario.  The camera sits where
         // its view exactly fills the HUD panel (so the menus' 2D cursor and
         // buttons lie over the 3D things they belong to), the world scaled
-        // so the point it watches is kMenuDepth away.
+        // so the point it watches is kMenuDepth away.  A larger panel
+        // (hud_size) keeps the camera where it fills the panel at size 1
+        // and widens the world across the view by as much, not in depth:
+        // moving the camera back instead put the 3D things behind the
+        // player's eyes' viewpoint and drew them smaller than the 2D ones.
         const gpu::CameraInfo& cam = r.camera();
         float fovy = cam.fovy > 1.0f ? cam.fovy : 45.0f;
-        float halfHeight = 0.5f * sHudWidth * (float)sHud.height / (float)sHud.width;
+        float halfHeight = 0.5f * (sHudWidth / sHudSize) * (float)sHud.height / (float)sHud.width;
         float behind = halfHeight / tanf(fovy * 0.5f * 3.14159265f / 180.0f);
         xm::Vec3 eye = sHudCenter + xm::Vec3{0.0f, 0.0f, behind};
         float watched = xm::length(xm::Vec3{cam.watch[0] - cam.pos[0], cam.watch[1] - cam.pos[1], cam.watch[2] - cam.pos[2]});
         float scale = watched > 1.0f ? kMenuDepth / watched : 1.0f / 500.0f;
-        sStageFromView = xm::translation(eye) * xm::scale(scale);
+        xm::Mat4 widen = xm::scale(scale);
+        widen.at(0, 0) *= sHudSize;
+        widen.at(1, 1) *= sHudSize;
+        sStageFromView = xm::translation(eye) * widen;
         sRig.valid = false;  // gameplay starts afresh after it
         sRig.turnRate = 0.0f;
         sVignette = 0.0f;

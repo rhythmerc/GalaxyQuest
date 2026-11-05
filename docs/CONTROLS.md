@@ -209,6 +209,12 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   turns, from 0 (not at all) to 1 (the default).
 - **See through scenery** (on by default): scenery that hides Mario from
   you fades away between you and him.
+- **Menu distance** (1.0 m, 0.6 to 4 m): how far away the panel with the
+  menus, pop-ups (the save prompt) and the game's HUD is. It keeps its size
+  in your view; the VR settings panel moves with it.
+- **Menu size** (100%, 50% to 200%): how large that panel is in your view.
+  The title's and file select's 3D scenes grow with it, so their buttons
+  stay over them; talk balloons and the star bit counter keep their size.
 - **Turn with the camera** (off by default): the world turns with the game
   camera as it swings round Mario, as early versions did; off, the world
   keeps its facing and the right stick turns it in steps.
@@ -282,9 +288,6 @@ rendering, saved like the rest (`dev_*` lines).
   centres its foveation on the whole image. On, each frame centres it on
   the part drawn (where your lens' centre is), with the fovea and falloff
   scaled to that part.
-- **Menu distance** (1.0 m, 0.6 to 4 m): how far away the panel with the
-  menus, pop-ups (the save prompt) and the game's HUD is. It keeps its size
-  in your view; the VR settings panel moves with it.
 - **Pointer colour** (off): on, the laser and its reticle (also on the VR
   panels) take the colour set below instead of a pale blue beam and a pale
   yellow reticle. **Pointer hue** (0 to 360: red 0, green 120, blue 240; the

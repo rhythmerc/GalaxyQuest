@@ -184,12 +184,16 @@ const Item kScreenItems[] = {
     {"stereo_far", "3D far depth", "How far behind the screen the sky is", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
     {"stereo_resolution", "3D resolution", "Size of each eye's picture", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
 };
+void percentText(float value, char* out, size_t size) { snprintf(out, size, "%.0f%%", value * 100.0f); }
 const Item kDioramaItems[] = {
     {"diorama_distance", "Diorama distance", nullptr, kSlider, 0.6f, 4.0f, 0.1f, "%.1f m", nullptr, hintDiorama},
     {"diorama_height", "Height", "Mario below your eyes, at world size 1.0", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
     {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintDioramaTilt, nullptr, tiltText},
     {"diorama_scale", "World size", "Mario's distance and height go with it", kStepper, 0.5f, 3.0f, 0.1f, "%.1f"},
     {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
+    // The panel with the menus, pop-ups and the game's HUD (vr_game.cpp).
+    {"hud_distance", "Menu distance", "Menus, pop-ups and the HUD; same size", kSlider, 0.6f, 4.0f, 0.1f, "%.1f m"},
+    {"hud_size", "Menu size", "Of the menus, pop-ups and the HUD", kSlider, 0.5f, 2.0f, 0.05f, nullptr, nullptr, nullptr, nullptr, percentText},
 };
 // How the diorama moves with Mario (and what softens it).
 const Item kComfortItems[] = {
@@ -248,7 +252,6 @@ const Item kDevItems[] = {
     {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
     {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
     {"dev_fovea_corner", "Foveation on the corner", "Centred on the part drawn, at low res", kSwitch},
-    {"hud_distance", "Menu distance", "Menus, pop-ups and the HUD; same size", kSlider, 0.6f, 4.0f, 0.1f, "%.1f m"},
     {"dev_pointer_tint", "Pointer colour", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintPointerTint},
     {"dev_pointer_hue", "Pointer hue", "Red 0, green 120, blue 240", kSlider, 0.0f, 360.0f, 5.0f, nullptr, pointerTinted, nullptr, nullptr,
      hueText, nullptr, nullptr, nullptr, pointerSwatch},

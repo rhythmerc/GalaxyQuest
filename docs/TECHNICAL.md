@@ -571,10 +571,21 @@ In the diorama:
   to choose from; while `ScenarioSelectScene::isExecForeground`) is a scene
   of its own drawn over the game's, 2D and 3D with a camera of its own. It
   hands the VR layer that camera (`PORT_GX_CAMERA_SCENARIO` with `MENU`,
-  the watched point at the stars' depth, the focal length) and the scene
-  beneath sends none, so it is shown from it as the file select is: its
-  stars and backdrop in front of you, its 2D between HUD markers on the
-  HUD panel. `PETARI_FLAT_SCENARIO=1` puts it on the virtual screen. It is
+  the watched point at the stars' depth, the focal length) in its `draw`,
+  before its draws (a frame's first camera applies to the draws after it;
+  sent from `calcViewAndEntry` it came too late, and the stars were drawn
+  flat, the same in both eyes, which the headset's asymmetric eye
+  projections put apart). The scene beneath sends none while the stars
+  are being chosen (`isScenarioSelecting`); once one is, the galaxy's
+  opening shots under the leaving layout are its again. It is shown from
+  that camera as the file select is: its stars in front of you, its 2D
+  between HUD markers on the HUD panel. Its backdrop, a flat picture,
+  showed as a rectangle with edges in the diorama: there the
+  Observatory dome's sky (`AstroDomeSkyA`, stationed for it) goes all
+  round instead, its zenith ahead, drawn first from a draw buffer of its
+  own between sky markers, then graded towards the picture's dark teal by
+  a multiply over the frame so far (`ScenarioSelectScene::drawVrSky`).
+  `PETARI_FLAT_SCENARIO=1` puts it all on the virtual screen. It is
   drawn over the
   scene's fade, closed while it is up, and the VR layer draws fades over
   the whole view: the scene controller reports that fade covered

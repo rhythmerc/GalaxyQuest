@@ -55,4 +55,8 @@ public:
     /* 0x2B */ u8 _2B;
     /* 0x2C */ EffectSystem* mEffectSystem;
     /* 0x30 */ CameraContext* mCameraContext;
+#ifdef TARGET_PC
+    J3DDrawBuffer* mVrSkyBuffer;  // the VR sky's draws (ScenarioSelectLayout::mVrSky)
+    void drawVrSky() const;
+#endif
 };

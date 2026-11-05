@@ -197,6 +197,14 @@ namespace MR {
             StationedFileInfo::LOAD_TYPE_MOUNT_RESOURCE,
             "/ObjectData/ScenarioSelectSky.arc",
         },
+#ifdef TARGET_PC
+        // VR: the star select's sky in the diorama (ScenarioSelectLayout).
+        {
+            StationedFileInfo::HEAP_TYPE_GDDR,
+            StationedFileInfo::LOAD_TYPE_MOUNT_RESOURCE,
+            "/ObjectData/AstroDomeSkyA.arc",
+        },
+#endif
         {
             StationedFileInfo::HEAP_TYPE_GDDR,
             StationedFileInfo::LOAD_TYPE_MOUNT_RESOURCE_LAYOUT,

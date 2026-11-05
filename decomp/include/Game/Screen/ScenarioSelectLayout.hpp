@@ -72,4 +72,14 @@ public:
     /* 0xA0 */ const char* mMarioPaneName;
     /* 0xA4 */ s32 _A4;
     /* 0xA8 */ s32 _A8;
+#ifdef TARGET_PC
+    // VR: in the diorama, a sky all round instead of mScenarioSky's flat
+    // picture (the Observatory dome's, as its galaxy choice has it).
+    MultiSceneActor* mVrSky;
+    MultiSceneActor* getShownSky() const;
+    // Whether the VR sky is shown, and its entry into the draw buffers
+    // set (the scene draws it on its own, before the rest, as a sky).
+    bool isVrSkyShown() const;
+    void calcViewAndEntryVrSky();
+#endif
 };

@@ -9,6 +9,7 @@
 #include "Game/System/GameSequenceFunction.hpp"
 #include "Game/System/GameSystemFunction.hpp"
 #include "Game/Util/CameraUtil.hpp"
+#include "Game/Util/DrawUtil.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MutexHolder.hpp"
@@ -69,6 +70,9 @@ ScenarioSelectScene::ScenarioSelectScene()
 void ScenarioSelectScene::init() {
     _20 = ::createDrawBuffer();
     _24 = ::createDrawBuffer();
+#ifdef TARGET_PC
+    mVrSkyBuffer = ::createDrawBuffer();
+#endif
     mEffectSystem = new EffectSystem("\x83\x47\x83\x74\x83\x46\x83\x4e\x83\x67\x83\x56\x83\x58\x83\x65\x83\x80", false);
     mEffectSystem->initWithoutIter();
     mEffectSystem->entry(MR::getParticleResourceHolder(), 0x300, 0x20);
@@ -133,6 +137,13 @@ void ScenarioSelectScene::calcViewAndEntry() {
         j3dSys.mDrawBuffer[0] = _20;
         j3dSys.mDrawBuffer[1] = _24;
         mScenarioLayout->calcViewAndEntryStarModel();
+#ifdef TARGET_PC
+        j3dSys.mDrawBuffer[0] = mVrSkyBuffer;
+        j3dSys.mDrawBuffer[1] = mVrSkyBuffer;
+        mScenarioLayout->calcViewAndEntryVrSky();
+        j3dSys.mDrawBuffer[0] = _20;
+        j3dSys.mDrawBuffer[1] = _24;
+#endif
         OSUnlockMutex(&MR::MutexHolder< 0 >::sMutex);
     }
 }
@@ -191,6 +202,9 @@ void ScenarioSelectScene::draw() const {
         OSLockMutex(&MR::MutexHolder< 0 >::sMutex);
         setupCameraMtx();
         j3dSys.drawInit();
+#ifdef TARGET_PC
+        drawVrSky();
+#endif
         j3dSys.mDrawMode = 3;
         _20->draw();
         _20->frameInit();
@@ -210,6 +224,32 @@ void ScenarioSelectScene::draw() const {
 #endif
     }
 }
+
+#ifdef TARGET_PC
+// The VR sky (in the diorama: ScenarioSelectLayout::mVrSky), first and as a
+// sky (drawn round the eyes, infinitely far), then graded towards the flat
+// picture's dark teal it stands in for: a multiply over what is drawn so far
+// (a single colour, the same in both eyes).
+void ScenarioSelectScene::drawVrSky() const {
+    if (!mScenarioLayout->isVrSkyShown()) {
+        mVrSkyBuffer->frameInit();
+        return;
+    }
+    port_gx_marker(PORT_GX_MARK_SKY_BEGIN);
+    j3dSys.mDrawMode = 3;
+    mVrSkyBuffer->draw();
+    j3dSys.mDrawMode = 4;
+    mVrSkyBuffer->draw();
+    mVrSkyBuffer->frameInit();
+    port_gx_marker(PORT_GX_MARK_SKY_END);
+    static const GXColor sGrade = {191, 158, 107, 255};
+    MR::fillScreenSetup(sGrade);
+    GXSetBlendMode(GX_BM_BLEND, GX_BL_ZERO, GX_BL_SRCCLR, GX_LO_NOOP);
+    MR::fillScreenArea(TVec2s(0, 0), TVec2s(MR::getFrameBufferWidth(), MR::getScreenHeight()));
+    setupCameraMtx();
+    j3dSys.drawInit();
+}
+#endif
 
 bool ScenarioSelectScene::isActive() const {
     return _14 && !isNerve(GET_NERVE(ScenarioSelectScene, ScenarioSelectSceneNrvDeactive));

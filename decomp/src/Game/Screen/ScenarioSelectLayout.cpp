@@ -18,6 +18,11 @@
 #include "Game/Util/SoundUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 #include "Game/Util/StringUtil.hpp"
+#ifdef TARGET_PC
+#include "Game/LiveActor/ModelManager.hpp"
+#include <JSystem/J3DGraphAnimator/J3DAnimation.hpp>
+#include <stdlib.h>
+#endif
 
 namespace {
     const char* const cStarPaneName[] = {"Star1", "Star2", "Star3", "Star4", "Star5", "Star6", "Star7"};
@@ -128,6 +133,10 @@ void ScenarioSelectLayout::init(const JMapInfoIter& rIter) {
 
     mScenarioSky = new MultiSceneActor("\x83\x56\x83\x69\x83\x8a\x83\x49\x91\x49\x91\xf0\x82\xcc\x8b\xf3", "ScenarioSelectSky", false);
     mScenarioSky->initWithoutIter();
+#ifdef TARGET_PC
+    mVrSky = new MultiSceneActor("VR sky", "AstroDomeSkyA", false);
+    mVrSky->initWithoutIter();
+#endif
 
     mBackButton = new BackButton("\x96\xdf\x82\xe9\x83\x7b\x83\x5e\x83\x93", false);
     mBackButton->initWithoutIter();
@@ -213,6 +222,25 @@ void ScenarioSelectLayout::appear() {
     mScenarioSky->mScale.set(::cSkyScale);
     mScenarioSky->appear();
     MultiScene::startBtk(mScenarioSky, "ScenarioSelectSky");
+#ifdef TARGET_PC
+    {
+        // Round the camera, as the dome's is round its camera, fully shown
+        // (its appearing animation's end).
+        TPos3f invView(mCameraContext->getInvViewMtx());
+        mVrSky->mTranslation.set(invView.mMtx[0][3], invView.mMtx[1][3], invView.mMtx[2][3]);
+        // Its zenith (the dome's top, where its galaxies are) ahead of the
+        // camera, not its horizon.
+        mVrSky->mRotation.set(-90.0f, 0.0f, 0.0f);
+        mVrSky->appear();
+        MultiScene::startBtk(mVrSky, "AstroDomeSkyA");
+        mVrSky->mModelManager->startBrk("Appear");
+        J3DFrameCtrl* brk = mVrSky->mModelManager->getBrkCtrl();
+        if (brk != nullptr) {
+            brk->setFrame(brk->getEnd());
+            brk->setRate(0.0f);
+        }
+    }
+#endif
     MR::hidePaneRecursive(this, "CometAppear");
     mSelectedScenarioNo = -1;
     _24 = 0;
@@ -233,6 +261,9 @@ void ScenarioSelectLayout::kill() {
     }
 
     mScenarioSky->kill();
+#ifdef TARGET_PC
+    mVrSky->kill();
+#endif
     mBackButton->kill();
     LayoutActor::kill();
 }
@@ -245,6 +276,9 @@ void ScenarioSelectLayout::movement() {
     }
 
     mScenarioSky->movement();
+#ifdef TARGET_PC
+    mVrSky->movement();
+#endif
     mBackButton->movement();
 }
 
@@ -256,6 +290,9 @@ void ScenarioSelectLayout::calcAnim() {
     }
 
     mScenarioSky->calcAnim();
+#ifdef TARGET_PC
+    mVrSky->calcAnim();
+#endif
     mBackButton->calcAnim();
 }
 
@@ -269,8 +306,33 @@ void ScenarioSelectLayout::calcViewAndEntryStarModel() {
         mStar[i]->calcViewAndEntry();
     }
 
+#ifdef TARGET_PC
+    if (!isVrSkyShown()) {
+        mScenarioSky->calcViewAndEntry();
+    }
+#else
     mScenarioSky->calcViewAndEntry();
+#endif
 }
+
+#ifdef TARGET_PC
+// The flat picture fills a flat screen; in the diorama it shows as a
+// rectangle with edges, so the sky goes all round there.
+MultiSceneActor* ScenarioSelectLayout::getShownSky() const {
+    static const bool sFlatScenario = getenv("PETARI_FLAT_SCENARIO") != nullptr;
+    return port_vr_diorama() && !sFlatScenario ? mVrSky : mScenarioSky;
+}
+
+bool ScenarioSelectLayout::isVrSkyShown() const {
+    return getShownSky() == mVrSky;
+}
+
+void ScenarioSelectLayout::calcViewAndEntryVrSky() {
+    if (isVrSkyShown()) {
+        mVrSky->calcViewAndEntry();
+    }
+}
+#endif
 
 s32 ScenarioSelectLayout::getSelectedScenarioNo() const {
     return mSelectedScenarioNo;
@@ -740,6 +802,9 @@ void ScenarioSelectLayout::exeDisappear() {
         }
 
         mScenarioSky->kill();
+#ifdef TARGET_PC
+        mVrSky->kill();
+#endif
         MR::openSystemWipeWhiteFade(::cSelectedFadeInFrame);
     }
 

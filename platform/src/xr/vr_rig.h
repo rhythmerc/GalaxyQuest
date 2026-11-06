@@ -108,7 +108,8 @@ struct RigState {
     // to Mario, snapAmount game units), "shot" (that point jumped), "facing"
     // (a demo's camera turned snapAmount radians from the diorama's facing),
     // "home" (back to the facing from before a demo, snapAmount radians),
-    // "flight" (behind Mario as a flight gets going, snapAmount radians).
+    // "flight" (behind Mario as a flight gets going, snapAmount radians),
+    // "view" (into or out of a fixed view, snapAmount game units).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
@@ -166,6 +167,11 @@ struct RigState {
     // Snap turns taken while turning round a structure (PORT_GX_CAMERA_TOWER):
     // the facing kept is the structure's turned by this; cleared out of one.
     float towerBias = 0.0f;
+    // In a fixed view (PORT_GX_CAMERA_FIXED_VIEW): the player's eyes at the
+    // game camera's fixed eye, facing the area's centre, level; and the
+    // facing from before it, back on Mario after it.
+    bool fixedView = false;
+    xm::Vec3 fixedHome{0, 0, -1};
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

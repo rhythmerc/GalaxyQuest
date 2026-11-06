@@ -144,6 +144,11 @@ void port_gx_balloon(const float* balloon);
 // from inside, looking out (CAM_TYPE_INWARD_TOWER).
 #define PORT_GX_CAMERA_TOWER 1048576
 #define PORT_GX_CAMERA_TOWER_INWARD 2097152
+// A fixed view in a chosen camera area: words 34-36 hold the eye (the game
+// camera's own fixed eye), 37-39 the point to face (the camera area's
+// centre).  The diorama puts the player's eyes there, level, still but
+// for the head (instead of following Mario).
+#define PORT_GX_CAMERA_FIXED_VIEW 4194304
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

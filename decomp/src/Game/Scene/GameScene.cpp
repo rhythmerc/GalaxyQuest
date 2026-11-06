@@ -34,6 +34,7 @@
 #include "Game/Scene/ScenarioSelectScene.hpp"
 #include "Game/Camera/CameraDirector.hpp"
 #ifdef TARGET_PC
+#include "Game/Camera/Camera.hpp"
 #include "Game/Camera/CameraHolder.hpp"
 #include "Game/Camera/CameraManEvent.hpp"
 #include "Game/Camera/CameraManGame.hpp"
@@ -41,6 +42,9 @@
 #include "Game/Camera/CameraManSubjective.hpp"
 #include "Game/Camera/CameraParamChunk.hpp"
 #include "Game/Camera/CameraParamChunkID.hpp"
+#include "Game/AreaObj/AreaForm.hpp"
+#include "Game/AreaObj/AreaObj.hpp"
+#include "Game/Util/AreaObjUtil.hpp"
 #endif
 #include "Game/System/StarPointerOnOffController.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
@@ -908,6 +912,16 @@ void GameScene::draw3D() const {
         } kTurnRound[] = {
             {"AstroGalaxy", "c:000c"},  // the Observatory's domed tower (replay 20261106-120032, mark 1)
         };
+        // A fixed view, in the camera areas chosen below: the diorama puts
+        // the player's eyes where the game camera's fixed eye is, facing the
+        // area's centre, level (the game camera turns to Mario and tilts),
+        // and holds them there but for the head.
+        static const struct {
+            const char* stage;
+            const char* area;
+        } kFixedView[] = {
+            {"EggStarGalaxy", "c:000a"},  // Good Egg's walled room, from its back (replay 20261106-130451, mark 3)
+        };
         cam[34] = cam[35] = cam[36] = 0.0f;
         cam[37] = 0.0f;
         cam[38] = 1.0f;
@@ -922,7 +936,41 @@ void GameScene::draw3D() const {
             for (const auto& c : kTurnRound) {
                 chosen = chosen || (area != nullptr && stage != nullptr && strcmp(area, c.area) == 0 && strcmp(stage, c.stage) == 0);
             }
-            if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
+            bool fixedView = false;
+            for (const auto& c : kFixedView) {
+                fixedView = fixedView || (area != nullptr && stage != nullptr && strcmp(area, c.area) == 0 && strcmp(stage, c.stage) == 0);
+            }
+            if (fixedView && MR::isExistMario() && chunk->mGeneralParam != nullptr) {
+                // The eye: the camera's own fixed one (CAM_TYPE_EYEPOS_FIX:
+                // its parameter in the coordinates of the zone the area is
+                // placed in, as CameraFixedPoint::calc takes it), else where
+                // it is now.  Faced: the centre of the camera area Mario is
+                // in, else what the camera watches.
+                TVec3f eye = pose->mPos;
+                const Camera* camera = director->mCameraManGame->mCamera;
+                if (type != nullptr && strcmp(type, "CAM_TYPE_EYEPOS_FIX") == 0 && camera != nullptr) {
+                    camera->mZoneMatrix.mult(chunk->mGeneralParam->mWPoint, eye);
+                }
+                TVec3f facing = pose->mWatchPos;
+                const AreaObj* cube = MR::getAreaObj("CubeCamera", *MR::getPlayerPos());
+                if (cube != nullptr && (cube->mFormType == AreaForm::Type_Cube1 || cube->mFormType == AreaForm::Type_Cube2)) {
+                    TDirBox3f box;
+                    MR::calcCubeWorldBox(&box, cube);
+                    facing = box._24 + box._0 * (box._30.x * 0.5f) + box._C * (box._30.y * 0.5f) + box._18 * (box._30.z * 0.5f);
+                }
+                flags |= PORT_GX_CAMERA_FIXED_VIEW;
+                static const CameraParamChunk* sLoggedFixed = nullptr;
+                if (chunk != sLoggedFixed) {
+                    sLoggedFixed = chunk;
+                    port_log("vr event: fixed view %s, eye %.0f %.0f %.0f, facing %.0f %.0f %.0f", area, eye.x, eye.y, eye.z, facing.x, facing.y, facing.z);
+                }
+                cam[34] = eye.x;
+                cam[35] = eye.y;
+                cam[36] = eye.z;
+                cam[37] = facing.x;
+                cam[38] = facing.y;
+                cam[39] = facing.z;
+            } else if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
                 const CameraGeneralParam* general = chunk->mGeneralParam;
                 flags |= PORT_GX_CAMERA_TOWER;
                 if (strcmp(type, "CAM_TYPE_INWARD_TOWER") == 0) flags |= PORT_GX_CAMERA_TOWER_INWARD;

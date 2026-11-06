@@ -174,11 +174,22 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool returnToCamera = returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
     bool home = rig.valid && !event && rig.event && !away && !returning && rig.homeValid && angleBetween(heldForward, homeNow) > 0.17f;
 
+    // A fixed view (PORT_GX_CAMERA_FIXED_VIEW, chosen camera areas): the
+    // player's eyes at the game camera's fixed eye, facing the area's
+    // centre, level, still but for the head; in and out behind a blink.
+    bool fixedView = rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_FIXED_VIEW) != 0;
+    bool fixedEnter = fixedView && !rig.fixedView;
+    bool fixedLeave = rig.valid && !fixedView && rig.fixedView;
+    if (fixedEnter) {
+        xm::Vec3 f = flatten(rig.forward, up);
+        rig.fixedHome = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+    }
+
     // Round a structure (RigParams::towerHalfLife): the facing from Mario's side
     // towards its axis (from inside one, away from it), turned by the snap
     // turns taken in it.  Not with Mario on the axis, nor through flights
     // and demos, which have their own facing.
-    bool tower = rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_TOWER) != 0;
+    bool tower = !fixedView && rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_TOWER) != 0;
     xm::Vec3 towerFacing = heldForward;
     if (tower) {
         xm::Vec3 axis = vec(cam.towerAxis);
@@ -194,7 +205,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     if (!(cam.flags & PORT_GX_CAMERA_TOWER)) rig.towerBias = 0.0f;
 
-    float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
+    float moved = rig.valid && !rig.fixedView ? xm::length(target - rig.pivot) : 0.0f;
     // Moved elsewhere at once (a pipe's exit): there behind a blink, the
     // world keeping its facing.
     bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
@@ -206,7 +217,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.flightAligned = true;
         flightAlign = flightOff > params.flightAlignAngle;
     }
-    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign ||
+    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave ||
                moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
@@ -295,7 +306,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
-    rig.snapped = cut || flip || snapTurn;
+    rig.snapped = cut || flip || snapTurn || fixedEnter;
     if (cut) {
         rig.snapCause = !rig.valid      ? "first"
                         : teleport      ? "teleport"
@@ -305,6 +316,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         : facing        ? "facing"
                         : home          ? "home"
                         : flightAlign   ? "flight"
+                        : fixedLeave    ? "view"
                                         : "moved";
         rig.snapAmount = shotCut ? shotJump : facing ? facingOff : home ? angleBetween(heldForward, homeNow) : flightAlign ? flightOff : moved;
     } else if (flip) {
@@ -316,6 +328,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     } else if (snapTurn) {
         rig.snapCause = "turn";
         rig.snapAmount = rig.pendingTurn;
+    } else if (fixedEnter) {
+        rig.snapCause = "view";
+        rig.snapAmount = xm::length(vec(cam.towerPoint) - target);
     }
     rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
     if (rig.snapped) {
@@ -348,6 +363,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             // The facing from before, carried over to Mario's up now.
             rig.forward = homeNow;
             rig.homeValid = false;
+        } else if (fixedLeave) {
+            xm::Vec3 f = flatten(rig.fixedHome, up);
+            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
         } else if (teleport && !returning) {
             // The facing carried over to the new up, as for a gravity flip.
             xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
@@ -507,6 +525,35 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     } else {
         rig.turnRate = 0.0f;
     }
+
+    // A fixed view: the game camera's view of the area, held still and
+    // framed as a diorama, as the opening shots are.  The area's centre is
+    // where Mario usually is (the anchor's distance and height), seen from
+    // the camera's side and from its height: the world is scaled so the
+    // camera's distance to the centre is the anchor's, and tilted round the
+    // head (as on small planets) by how much more steeply the camera looks
+    // down than the anchor does, so the area sits ahead, not under the view.
+    // (The eye itself at the player's eyes put them 8 m over Good Egg's
+    // walled room, looking level at the sky.)  Nothing follows Mario.
+    if (fixedView) {
+        xm::Vec3 eye = vec(cam.towerPoint), centre = vec(cam.towerAxis);
+        xm::Vec3 d = eye - centre;
+        xm::Vec3 flat = flatten(d, up);
+        float across = xm::length(flat), dist = xm::length(d);
+        xm::Vec3 a = params.anchor * (params.scale * 500.0f);
+        float d0 = sqrtf(a.y * a.y + a.z * a.z);
+        float e0 = atan2f(-a.y, -a.z);                         // the anchor's angle below level
+        float ev = fmaxf(e0, atan2f(xm::dot(d, up), across));  // the camera's, no shallower
+        rig.pivot = centre;
+        rig.up = up;
+        if (across > 1e-3f) rig.forward = flat * (-1.0f / across);
+        rig.anchor = {a.x, -d0 * sinf(ev), -d0 * cosf(ev)};
+        rig.tilt = ev - e0;
+        rig.scale = d0 / fmaxf(dist, 1.0f);
+        rig.lift = 0.0f;
+        rig.turnRate = 0.0f;
+    }
+    rig.fixedView = fixedView;
 
     // Stage-from-world: world axes (right, up, back) -> stage X, Y, Z, scaled,
     // with the pivot at the anchor.

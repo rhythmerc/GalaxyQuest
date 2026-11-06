@@ -57,6 +57,13 @@
 #include "Game/Util/GravityUtil.hpp"
 #include "Game/Gravity/GravityInfo.hpp"
 #include "Game/Gravity/PointGravity.hpp"
+#include "Game/Gravity/ConeGravity.hpp"
+#include "Game/Gravity/CubeGravity.hpp"
+#include "Game/Gravity/DiskGravity.hpp"
+#include "Game/Gravity/DiskTorusGravity.hpp"
+#include "Game/Gravity/ParallelGravity.hpp"
+#include "Game/Gravity/SegmentGravity.hpp"
+#include "Game/Gravity/WireGravity.hpp"
 #include "Game/Demo/DemoDirector.hpp"
 #include "Game/Demo/DemoFunction.hpp"
 #endif
@@ -769,6 +776,29 @@ bool GameScene::isPlayMovie() const {
 
 #ifdef TARGET_PC
 namespace {
+    // Which kind of gravity a PlanetGravity is (no RTTI: told apart by the
+    // vtable, against an unregistered instance of each kind).
+    const char* gravityKind(const PlanetGravity* g) {
+        static const PointGravity sPoint;
+        static const ParallelGravity sParallel;
+        static const CubeGravity sCube;
+        static const DiskGravity sDisk;
+        static const DiskTorusGravity sDiskTorus;
+        static const ConeGravity sCone;
+        static const SegmentGravity sSegment;
+        static const WireGravity sWire;
+        static const struct {
+            const PlanetGravity* probe;
+            const char* name;
+        } kKinds[] = {{&sPoint, "point"}, {&sParallel, "parallel"}, {&sCube, "cube"},       {&sDisk, "disk"},
+                      {&sDiskTorus, "disk torus"}, {&sCone, "cone"},   {&sSegment, "segment"}, {&sWire, "wire"}};
+        if (g == nullptr) return "none";
+        for (const auto& k : kKinds) {
+            if (*(void* const*)g == *(void* const*)k.probe) return k.name;
+        }
+        return "other";
+    }
+
     // The fixed view of a room (draw3D's kFixedView): camera area `view`'s
     // fixed eye (CAM_TYPE_EYEPOS_FIX, in its zone's coordinates) and the
     // zone's up, as the game camera there takes them (CameraFixedPoint,
@@ -1027,6 +1057,9 @@ void GameScene::draw3D() const {
             // 20261106-150902, marks 4-6).
             {"EggStarGalaxy", "DiskGardenZone"},
         };
+        // In a level zone (kLevelZones), and the zone's up.
+        static bool sLevelZone = false;
+        static TVec3f sLevelUp(0.0f, 1.0f, 0.0f);
         cam[34] = cam[35] = cam[36] = 0.0f;
         cam[37] = 0.0f;
         cam[38] = 1.0f;
@@ -1107,16 +1140,14 @@ void GameScene::draw3D() const {
             for (const auto& z : kLevelZones) {
                 level = level || (stage != nullptr && zone != nullptr && strcmp(stage, z.stage) == 0 && strcmp(zone, z.zone) == 0);
             }
-            if (level && room < 0) {
-                TVec3f up(0.0f, 1.0f, 0.0f);
+            // (Which up it holds depends on Mario's gravity: below.)
+            sLevelZone = level && room < 0;
+            if (sLevelZone) {
+                sLevelUp.set(0.0f, 1.0f, 0.0f);
                 if (at->mZoneID > 0) {
-                    MR::getZonePlacementMtx(at->mZoneID)->mult33(up, up);
-                    up.normalize();
+                    MR::getZonePlacementMtx(at->mZoneID)->mult33(sLevelUp, sLevelUp);
+                    sLevelUp.normalize();
                 }
-                flags |= PORT_GX_CAMERA_LEVEL;
-                cam[40] = up.x;
-                cam[41] = up.y;
-                cam[42] = up.z;
             }
             if (room >= 0) {
                 flags |= PORT_GX_CAMERA_FIXED_VIEW;
@@ -1158,8 +1189,9 @@ void GameScene::draw3D() const {
             static const bool sUpMario = getenv("PETARI_UP_MARIO") != nullptr;
             const TVec3f* marioGravity = MR::getPlayerGravity();
             TVec3f field(0.0f, 0.0f, 0.0f);
+            GravityInfo fieldInfo;
             if (!sUpMario) {
-                MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), *player, &field, nullptr, 0);
+                MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), *player, &field, &fieldInfo, 0);
             }
             const TVec3f* gravity = field.dot(field) < 1e-6f ? marioGravity : &field;
             if (gravity == &field) {
@@ -1168,6 +1200,32 @@ void GameScene::draw3D() const {
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
+            // A level zone (kLevelZones) has a horizon for each face of its
+            // disc: the zone's up on top, its down underneath.  On the disc's
+            // own gravity (which wraps round its rim) the diorama follows
+            // Mario's up, so it is level on either face and turns with him as
+            // he walks round the rim from one to the other.  On any other
+            // gravity there (the pillar's, a block's) it holds the horizon of
+            // the face he was last on (PORT_GX_CAMERA_LEVEL, words 40-42), so
+            // climbing doesn't tilt the world.  The flag alone (no up): in
+            // the zone, following him.
+            if (sLevelZone) {
+                static f32 sLevelSide = 1.0f;
+                TVec3f his(-gravity->x, -gravity->y, -gravity->z);
+                f32 d = his.dot(sLevelUp);
+                if (d > 0.7f) sLevelSide = 1.0f;
+                if (d < -0.7f) sLevelSide = -1.0f;
+                const char* kind = gravity == &field ? gravityKind(fieldInfo.mGravityInstance) : "none";
+                bool disc = strcmp(kind, "disk") == 0 || strcmp(kind, "disk torus") == 0;
+                flags |= PORT_GX_CAMERA_LEVEL;
+                if (!disc) {
+                    cam[40] = sLevelUp.x * sLevelSide;
+                    cam[41] = sLevelUp.y * sLevelSide;
+                    cam[42] = sLevelUp.z * sLevelSide;
+                } else {
+                    cam[40] = cam[41] = cam[42] = 0.0f;
+                }
+            }
             // The planet's radius, for the diorama's small planet view: only
             // a sphere's gravity (PointGravity) makes one, its radius
             // Mario's distance from its centre, taken as he stands on it.
@@ -1179,7 +1237,6 @@ void GameScene::draw3D() const {
             // rim and of the corners between flat faces, toggling the view on
             // and off on Good Egg's first planet.  0: none (flat).
             {
-                static const PointGravity sSphereProbe;  // its vtable tells a sphere's gravity
                 static const PlanetGravity* sSphere = nullptr;
                 static TVec3f sSphereCentre(0.0f, 0.0f, 0.0f);
                 static f32 sSphereRadius = 0.0f;
@@ -1194,7 +1251,13 @@ void GameScene::draw3D() const {
                     TVec3f g(0.0f, 0.0f, 0.0f);
                     MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), *player, &g, &info, 0);
                     const PlanetGravity* body = info.mGravityInstance;
-                    if (body != nullptr && *(void* const*)body == *(void* const*)&sSphereProbe) {
+                    static const bool sGravityKindLog = getenv("PETARI_CAMLOG") != nullptr || getenv("PETARI_CUBEDUMP") != nullptr;
+                    static const PlanetGravity* sLoggedBody = nullptr;
+                    if (sGravityKindLog && body != sLoggedBody) {
+                        sLoggedBody = body;
+                        port_log("gravlog: standing in %s gravity at %.0f %.0f %.0f", gravityKind(body), player->x, player->y, player->z);
+                    }
+                    if (body != nullptr && strcmp(gravityKind(body), "point") == 0) {
                         if (body != sSphere) {
                             port_log("vr event: small planet: on a sphere's gravity, radius %.0f",
                                      static_cast< const PointGravity* >(body)->mTranslation.distance(*player));

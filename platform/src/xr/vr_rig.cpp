@@ -65,24 +65,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (xm::length(up) < 0.5f) {
         up = xm::normalize(camUp);
     }
-    // Level (PORT_GX_CAMERA_LEVEL, chosen zones): the zone's up instead of
-    // his, as the game camera keeps there; Mario walks up walls and under
-    // things in a world that does not tilt.
-    bool level = player && (cam.flags & PORT_GX_CAMERA_LEVEL) && xm::length(vec(cam.heldUp)) > 0.5f;
-    bool wasUnder = rig.levelUnder;
-    if (level) {
-        // Upside down under something there (his up more than ~70 deg below
-        // level; back past ~70 deg above): the eye goes under him, looking
-        // up at him, not inside what he hangs from; in and out behind a blink.
-        xm::Vec3 his = up;
+    // Level (PORT_GX_CAMERA_LEVEL, chosen zones): with an up given, that
+    // instead of his (the horizon of the face of a disc he was last on,
+    // while he climbs something else); without, his own, as anywhere (on the
+    // disc itself, turning with him round its rim).
+    bool levelZone = player && (cam.flags & PORT_GX_CAMERA_LEVEL);
+    if (levelZone && xm::length(vec(cam.heldUp)) > 0.5f) {
         up = xm::normalize(vec(cam.heldUp));
-        float d = xm::dot(his, up);
-        if (d < -0.3f) rig.levelUnder = true;
-        if (d > 0.3f) rig.levelUnder = false;
-    } else {
-        rig.levelUnder = false;
     }
-    bool underFlip = rig.valid && rig.levelUnder != wasUnder;
     // The game camera showing something far from Mario (a demo's camera on
     // a star appearing elsewhere, a door opening; PORT_GX_CAMERA_CENTRE_PLAYER
     // off while he is there): the diorama goes to the point it watches behind
@@ -272,7 +262,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * blend(dt, 0.8f);
         float e0 = atan2f(-a.y, -a.z);
         float e = e0 + rig.curveAmount * (params.curveElevation - e0);
-        if (rig.levelUnder) e = -e;  // under Mario, as far below his level
         rig.anchor = {a.x, -d0 * sinf(e), -d0 * cosf(e)};
         rig.scale = params.scale * rig.curveScale;
         // The planet's centre is its radius under Mario: tilt until it is
@@ -295,9 +284,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // it steadily, and the world turns with it smoothly.
     // (Not in a flight, whose up holds, nor landing after one: that turns
     // smoothly to the planet arrived at.)
-    bool flip = rig.valid && !flight && !rig.landing && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > params.gravitySnapAngle;
-    // So does an up trailing Mario's very far (thrown round a small planet).
-    flip = flip || (rig.valid && !flight && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > (rig.landing ? params.landingMaxLag : params.maxUpLag));
+    // In a level zone only a near half turn: stepping over a disc's edge
+    // swings his gravity 50-70 degrees at once, and the world is to turn
+    // with him there (the up's smoothing can't turn through opposite ups).
+    float snapAngle = levelZone ? 2.1f : params.gravitySnapAngle;
+    bool flip = rig.valid && !flight && !rig.landing && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > snapAngle;
+    // So does an up trailing Mario's very far (thrown round a small planet);
+    // not in a level zone, where walking round a disc's rim turns it fast
+    // and it is to turn with him, not blink (it catches up).
+    flip = flip || (rig.valid && !flight && !levelZone && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > (rig.landing ? params.landingMaxLag : params.maxUpLag));
     // The horizon lock's re-levelling, with a blink.
     float lockAngle = params.horizonLock + rig.curveAmount * 0.35f;  // wider on small planets
     bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink && !flight && !rig.landing &&
@@ -311,7 +306,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         snapTurn = false;
         rig.pendingTurn = 0.0f;
     }
-    rig.snapped = cut || flip || snapTurn || fixedEnter || underFlip;
+    rig.snapped = cut || flip || snapTurn || fixedEnter;
     if (cut) {
         rig.snapCause = !rig.valid      ? "first"
                         : teleport      ? "teleport"
@@ -327,12 +322,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     } else if (flip) {
         float jump = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up))));
         float lag = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up))));
-        bool sudden = jump > params.gravitySnapAngle;
+        bool sudden = jump > snapAngle;
         rig.snapCause = sudden ? "gravity" : lag > params.maxUpLag ? "lag" : "relevel";
         rig.snapAmount = sudden ? jump : lag;
-    } else if (underFlip) {
-        rig.snapCause = rig.levelUnder ? "under" : "over";
-        rig.snapAmount = 0.0f;
     } else if (snapTurn) {
         rig.snapCause = "turn";
         rig.snapAmount = rig.pendingTurn;

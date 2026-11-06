@@ -95,16 +95,22 @@ Technical notes for people working on the port. For playing, see the
   framed from its corner kept changing as the camera areas did, and came on
   only after the pipe's exit.)
 - Level, in chosen zones (`GameScene`'s `kLevelZones`: `EggStarGalaxy`
-  `DiskGardenZone`, Good Egg's first planet, a disc with a pillar walked on
-  both faces, the pillar's sides and round the rim): the diorama keeps the
-  zone's up instead of Mario's gravity (`PORT_GX_CAMERA_LEVEL`, words 40-42),
-  as the game camera does there, so the world doesn't tilt as he climbs.
-  Its yaw and pitch stay the diorama's own. With Mario upside down under
-  something (his up over about 70 degrees below level, back past 70
-  above) the eye goes under him, looking up at him, behind a blink
-  (`under`, `over`), instead of inside what he hangs from.
+  `DiskGardenZone`, Good Egg's first planet, a disc with a pillar under it,
+  walked on both faces, round the rim and up the pillar's sides): a
+  horizon for each face of the disc, the zone's up on top and its down
+  underneath. On the disc's own gravity (`DiskGravity`, which wraps round
+  its rim) the diorama follows Mario's up as anywhere, so it is level on
+  either face and turns with him as he walks round the rim from one to the
+  other. On any other gravity there (the pillar's `SegmentGravity`, the
+  parallel field under the disc) it holds the horizon of the face he was
+  last on (`PORT_GX_CAMERA_LEVEL` with words 40-42; the flag alone:
+  following him), so climbing doesn't tilt the world. The gravity kinds
+  are told apart by vtable (`gravityKind`; `PETARI_CAMLOG` logs the kind
+  he stands in). In the zone a gravity change blinks only past 120
+  degrees, not 45 (stepping over the disc's edge swings it 50-70 degrees
+  at once), and the up trailing his far never blinks: the world turns.
 - The small planet view comes only on a sphere's gravity (a
-  `PointGravity`; told apart by its vtable): the planet's radius is
+  `PointGravity`): the planet's radius is
   Mario's distance from its centre, taken as he stands on it. It holds
   while he is on other gravity near it (a pillar or platform on it) and
   ends once he stands under other gravity away from it, so it never

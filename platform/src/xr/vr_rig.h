@@ -109,8 +109,7 @@ struct RigState {
     // (a demo's camera turned snapAmount radians from the diorama's facing),
     // "home" (back to the facing from before a demo, snapAmount radians),
     // "flight" (behind Mario as a flight gets going, snapAmount radians),
-    // "view" (into or out of a fixed view, snapAmount game units), "under" /
-    // "over" (level, the eye going under Mario upside down and back).
+    // "view" (into or out of a fixed view, snapAmount game units).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
@@ -170,9 +169,6 @@ struct RigState {
     // back on Mario after it.
     bool fixedView = false;
     xm::Vec3 fixedHome{0, 0, -1};
-    // Level (PORT_GX_CAMERA_LEVEL), with Mario upside down under something:
-    // the eye under him.
-    bool levelUnder = false;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

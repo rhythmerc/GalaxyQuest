@@ -6,6 +6,9 @@
 #   tools/headset.sh seed [<saves dir>]     copy saves (default out/seed-astro/testnand) to the test save folder
 #   tools/headset.sh run <scenario> [K=V..] run a scenario (tools/scenario.sh's files), pull the log and shots
 #   tools/headset.sh clean                  remove petari_debug.env (run does this itself, even on Ctrl-C)
+#   tools/headset.sh replays                list the recorded replays (newest last) with their marks
+#   tools/headset.sh pull-replay [<name>]   copy a replay (default the newest) to out/replays/<name>/
+#                                           (play it back with tools/replay.sh)
 #
 # A run never touches the player's saves or settings: it always uses the
 # test save folder (PETARI_SAVE_DIR) and, unless the scenario names one, the
@@ -29,6 +32,23 @@ clean() {
 }
 
 case "${1:-}" in
+replays)
+  # Each session the player plays is recorded (port/replay.h).
+  for r in $($ADB shell "run-as $PKG ls files/replays" 2> /dev/null | tr -d '\r'); do
+    size=$($ADB shell "run-as $PKG stat -c %s files/replays/$r/tape.bin" 2> /dev/null | tr -d '\r')
+    echo "$r  $(( ${size:-0} / 1024 )) KB of tape"
+  done
+  ;;
+pull-replay)
+  NAME=${2:-$($ADB shell "run-as $PKG ls files/replays" 2> /dev/null | tr -d '\r' | sort | tail -1)}
+  [ -n "$NAME" ] || { echo "no replays on the headset" >&2; exit 1; }
+  mkdir -p out/replays
+  rm -rf "out/replays/$NAME"
+  $ADB exec-out "run-as $PKG tar -C files/replays -cf - $NAME" | tar -C out/replays -xf - || exit 1
+  echo "out/replays/$NAME"
+  python3 tools/tape.py "out/replays/$NAME"
+  python3 tools/tape.py "out/replays/$NAME" marks
+  ;;
 deploy)
   NDKBIN=$(ndk_llvm_bin 2> /dev/null)
   [ -x "$NDKBIN/llvm-strip" ] || NDKBIN=$(ls -d "$HOME"/Android/ndk/29.*/toolchains/llvm/prebuilt/*/bin 2> /dev/null | sort -V | tail -1)

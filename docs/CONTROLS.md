@@ -275,6 +275,10 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   immediately to both controllers; B and Y still spin as usual.
 - **Hold A to skip**: how long to hold A to skip a cutscene or a dialogue,
   1 s by default; at 0 ("Off") nothing is skipped.
+- **Record replays** (on): each session is recorded for bug reports (the
+  last 10 kept, in the app's internal files; from the next start). Press
+  **both thumbsticks in together** to mark a moment worth looking at; both
+  controllers buzz. See TESTING.md, Replays.
 
 **Dev** (the button beside *Defaults*): switches for comparing ways of
 rendering, saved like the rest (`dev_*` lines).

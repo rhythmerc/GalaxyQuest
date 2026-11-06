@@ -1,0 +1,44 @@
+#!/bin/bash
+# Plays a replay back on the desktop, headless, in the simulated headset
+# (port/replay.h; docs/TESTING.md, Replays).
+#
+#   tools/replay.sh <replay folder> [KEY=VALUE ...]
+#
+# The folder is one recorded on the headset (tools/headset.sh pull-replay)
+# or with PETARI_RECORD.  The game starts from the saves and settings the
+# recording began with and is fed its tape; the simulated headset takes the
+# recorded head and controller poses.  KEY=VALUE as for tools/scenario.sh
+# (NAME, SECONDS, PETARI_*...).  The defaults depend on the marks (both
+# thumbsticks pressed in while recording):
+#   marks:    from 5 s before the first (milestone lead1) to 3 s after it
+#             (mark1), in lockstep (game time, as in the headset), a
+#             capture every 6 frames (0.1 s)
+#   no marks: a capture every 5 s to the end
+# Milestones: lead1.. and mark1.. (marks), drift (Mario left the tape),
+# end (the tape ran out).  Output in out/scn/<NAME>/ (NAME: replay-<folder>).
+set -u
+cd "$(dirname "$0")/.."
+[ $# -ge 1 ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+DIR=${1%/}
+shift
+[ -f "$DIR/tape.bin" ] || { echo "no tape at $DIR/tape.bin" >&2; exit 1; }
+NAME=replay-$(basename "$DIR")
+for a in "$@"; do case $a in NAME=*) NAME=${a#NAME=} ;; esac; done
+
+# The settings file: a copy, so nothing the run does writes to the replay.
+mkdir -p out/replay-ini
+INI=out/replay-ini/$NAME.ini
+rm -f "$INI"
+[ -f "$DIR/petari_vr.ini" ] && cp "$DIR/petari_vr.ini" "$INI"
+
+MARKS=$(python3 tools/tape.py "$DIR" marks | wc -l)
+ARGS=(NAME="$NAME" SEED="$DIR/nand" PETARI_BOOT=0 PETARI_REPLAY="$DIR" PETARI_VRINI="$INI" PETARI_XRSIM=1 PETARI_XRSIM_LAYERS=1 EXPECT=end
+      SECONDS=$(( $(python3 tools/tape.py "$DIR" | sed -n 's/^\([0-9]*\) frames.*/\1/p') / 60 * 3 + 120 )))
+if [ "$MARKS" -gt 0 ]; then
+  ARGS+=(PETARI_SHOT_FROM=lead1 PETARI_SHOT_MS=600000 PETARI_LOCKSTEP_FROM=lead1 PETARI_LOCKSTEP_SHOT=6 PETARI_EXIT_AT=mark1+3 EXPECT=mark1)
+else
+  ARGS+=(PETARI_SHOT_FROM=1 PETARI_SHOT_MS=5000 PETARI_EXIT_AT=end+1)
+fi
+[ -d "$DIR/nand" ] || ARGS+=(SEED=none)
+python3 tools/tape.py "$DIR"
+exec tools/scenario.sh tools/scenarios/replay.env "${ARGS[@]}" "$@"

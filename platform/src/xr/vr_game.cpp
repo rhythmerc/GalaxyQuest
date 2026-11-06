@@ -21,6 +21,7 @@
 #include "../gx/gl_renderer.h"
 #include "../gx/gpu.h"
 #include "port/port.h"
+#include "port/replay.h"
 #include "vr_renderer.h"
 #include "vr_rig.h"
 
@@ -421,6 +422,9 @@ bool gamePointerActive() { return !sPointerInPlay.load() || sGripHeld.load(); }
 // reticle pale yellow; on, both take the hue (degrees), saturation and
 // brightness chosen, the reticle's default.
 bool sPointerTint = false;
+// Replays: each session on the headset is recorded (record_replays; see
+// port/replay.h and xr_app.cpp's bootGame).
+bool sRecordReplays = true;
 float sPointerHue = 53.0f, sPointerSat = 0.45f, sPointerValue = 1.0f;
 // Writes the beam's colour (beam) or the reticle's to rgb, linear 0..1.
 void pointerColor(bool beam, float* rgb) {
@@ -1026,7 +1030,9 @@ float sRayWorld[6];
 
 }  // namespace
 
-extern "C" int port_vr_pointer_in_world(void) { return sPointerInWorld.load(); }
+extern "C" int port_vr_pointer_in_world(void) {
+    return portReplayValue<int>(PORT_REPLAY_POINTER_IN_WORLD, [] { return (int)sPointerInWorld.load(); });
+}
 
 namespace {
 // A dome's laser (domeReach): the galaxy the target ray last met (game
@@ -1043,14 +1049,18 @@ extern "C" void port_vr_pointer_target_at(float distance) {
 extern "C" void port_vr_pointer_on_button(void) { sOnButtonAt.store(port_host_time_ns()); }
 
 extern "C" int port_vr_dome_grab(void) {
-    std::lock_guard<std::mutex> lock(sRayLock);
-    if (!sRayPicks) return -1;
-    return sGripHeld.load() ? 1 : 0;
+    return portReplayValue<int>(PORT_REPLAY_DOME_GRAB, [] {
+        std::lock_guard<std::mutex> lock(sRayLock);
+        if (!sRayPicks) return -1;
+        return sGripHeld.load() ? 1 : 0;
+    });
 }
 
 extern "C" int port_vr_pointer_cursor_hidden(void) {
-    std::lock_guard<std::mutex> lock(sRayLock);
-    return sRayPicks && gamePointerActive();
+    return portReplayValue<int>(PORT_REPLAY_CURSOR_HIDDEN, [] {
+        std::lock_guard<std::mutex> lock(sRayLock);
+        return (int)(sRayPicks && gamePointerActive());
+    });
 }
 
 extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
@@ -1084,8 +1094,11 @@ std::atomic<int> sFrameDiorama{0};
 
 extern "C" void port_vr_set_frame_diorama(int diorama) { sFrameDiorama.store(diorama); }
 
-extern "C" int port_vr_diorama(void) { return sDioramaShown.load() || sFrameDiorama.load(); }
-extern "C" int port_vr_screen_effects(void) { return sScreenEffects || !port_vr_diorama(); }
+static int dioramaLive() { return sDioramaShown.load() || sFrameDiorama.load(); }
+extern "C" int port_vr_diorama(void) { return portReplayValue<int>(PORT_REPLAY_DIORAMA, [] { return dioramaLive(); }); }
+extern "C" int port_vr_screen_effects(void) {
+    return portReplayValue<int>(PORT_REPLAY_SCREEN_EFFECTS, [] { return (int)(sScreenEffects || !dioramaLive()); });
+}
 
 namespace {
 // Nothing to show on the virtual screen: booting (no frame with a camera
@@ -1163,42 +1176,89 @@ extern "C" void port_vr_pointer_reach(float distance) {
     sReachAt.store(port_host_time_ns());
 }
 
+// The queries below are taped for replays (port/replay.h): `N` floats out
+// and the return value, from the tape while one plays, else worked out by
+// `live` and recorded.
+template <int N, class F>
+int tapedQuery(int id, float* out, F live) {
+    float v[N];
+    int ret = 0;
+    if (!port_replay_get(id, v, (int)sizeof(v), &ret)) {
+        memset(v, 0, sizeof(v));
+        ret = live(v);
+        port_replay_put(id, v, (int)sizeof(v), ret);
+    }
+    memcpy(out, v, sizeof(v));
+    return ret;
+}
+
 extern "C" int port_vr_pointer_target_ray(float* origin, float* dir) {
-    std::lock_guard<std::mutex> lock(sRayLock);
-    if (!sRayValid || !(sPointerInWorld.load() || sRayPicks) || !gamePointerActive()) return 0;
-    memcpy(origin, sRayWorld, 3 * sizeof(float));
-    memcpy(dir, sRayWorld + 3, 3 * sizeof(float));
-    return 1;
+    float v[6];
+    int r = tapedQuery<6>(PORT_REPLAY_TARGET_RAY, v, [](float* o) {
+        std::lock_guard<std::mutex> lock(sRayLock);
+        if (!sRayValid || !(sPointerInWorld.load() || sRayPicks) || !gamePointerActive()) return 0;
+        memcpy(o, sRayWorld, 6 * sizeof(float));
+        return 1;
+    });
+    if (r) {
+        memcpy(origin, v, 3 * sizeof(float));
+        memcpy(dir, v + 3, 3 * sizeof(float));
+    }
+    return r;
 }
 
 extern "C" int port_vr_pointer_ray(float* origin, float* dir) {
-    std::lock_guard<std::mutex> lock(sRayLock);
-    if (!sRayValid || !sPointerInWorld.load() || !gamePointerActive()) return 0;
-    memcpy(origin, sRayWorld, 3 * sizeof(float));
-    memcpy(dir, sRayWorld + 3, 3 * sizeof(float));
-    return 1;
+    float v[6];
+    int r = tapedQuery<6>(PORT_REPLAY_POINTER_RAY, v, [](float* o) {
+        std::lock_guard<std::mutex> lock(sRayLock);
+        if (!sRayValid || !sPointerInWorld.load() || !gamePointerActive()) return 0;
+        memcpy(o, sRayWorld, 6 * sizeof(float));
+        return 1;
+    });
+    if (r) {
+        memcpy(origin, v, 3 * sizeof(float));
+        memcpy(dir, v + 3, 3 * sizeof(float));
+    }
+    return r;
 }
 
 extern "C" int port_vr_cull_view(float* cameraMtx, float* tanHalfX, float* tanHalfY) {
-    std::lock_guard<std::mutex> lock(sCullLock);
-    if (!sCullValid) return 0;
-    memcpy(cameraMtx, sCullMtx, sizeof(sCullMtx));
-    *tanHalfX = sCullTanX;
-    *tanHalfY = sCullTanY;
-    return 1;
+    float v[14];
+    int r = tapedQuery<14>(PORT_REPLAY_CULL_VIEW, v, [](float* o) {
+        std::lock_guard<std::mutex> lock(sCullLock);
+        if (!sCullValid) return 0;
+        memcpy(o, sCullMtx, sizeof(sCullMtx));
+        o[12] = sCullTanX;
+        o[13] = sCullTanY;
+        return 1;
+    });
+    if (r) {
+        memcpy(cameraMtx, v, 12 * sizeof(float));
+        *tanHalfX = v[12];
+        *tanHalfY = v[13];
+    }
+    return r;
 }
 
 extern "C" int port_vr_move_axes(float* right, float* up, float* forward) {
-    std::lock_guard<std::mutex> lock(sCullLock);
-    if (!sCullValid || !sMoveValid) return 0;
-    const xm::Vec3* v[3] = {&sMoveRight, &sMoveUp, &sMoveForward};
-    float* out[3] = {right, up, forward};
-    for (int i = 0; i < 3; i++) {
-        out[i][0] = v[i]->x;
-        out[i][1] = v[i]->y;
-        out[i][2] = v[i]->z;
+    float v[9];
+    int r = tapedQuery<9>(PORT_REPLAY_MOVE_AXES, v, [](float* o) {
+        std::lock_guard<std::mutex> lock(sCullLock);
+        if (!sCullValid || !sMoveValid) return 0;
+        const xm::Vec3* a[3] = {&sMoveRight, &sMoveUp, &sMoveForward};
+        for (int i = 0; i < 3; i++) {
+            o[i * 3] = a[i]->x;
+            o[i * 3 + 1] = a[i]->y;
+            o[i * 3 + 2] = a[i]->z;
+        }
+        return 1;
+    });
+    if (r) {
+        memcpy(right, v, 3 * sizeof(float));
+        memcpy(up, v + 3, 3 * sizeof(float));
+        memcpy(forward, v + 6, 3 * sizeof(float));
     }
-    return 1;
+    return r;
 }
 
 
@@ -1259,6 +1319,7 @@ vr::Setting sSettings[] = {
     {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},
     // Dev panel: the pointer's colour (pointerColor).
     {"dev_pointer_tint", 0.0f, 1.0f, 0.0f, FLAG(sPointerTint)},
+    {"record_replays", 0.0f, 1.0f, 1.0f, FLAG(sRecordReplays)},
     {"dev_pointer_hue", 0.0f, 360.0f, 0.0f, NUMBER(sPointerHue)},
     {"dev_pointer_saturation", 0.0f, 1.0f, 0.0f, NUMBER(sPointerSat)},
     {"dev_pointer_brightness", 0.1f, 1.0f, 0.0f, NUMBER(sPointerValue)},
@@ -1969,6 +2030,8 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
 
 float renderScale() { return sScale; }
 float hudDistance() { return sHudDistance; }
+bool recordReplays() { return sRecordReplays; }
+const std::string& settingsPath() { return sSettingsPath; }
 float groundRadius(float* view) {
     if (view) *view = sRig.curveAmount;
     return sRig.groundRadius;
@@ -1987,6 +2050,11 @@ void noteMissedRefreshes(int count) {
 
 void init() {
     sCutawayTest = gpu::debugEnv("PETARI_CUTTEST") != nullptr;
+    // A replay playing back applies the settings changed while it was
+    // recorded, as its tape reaches them.
+    port_replay_on_setting([](const char* key, float value) {
+        if (const Setting* s = findSetting(key)) s->set(fminf(s->max, fmaxf(s->min, value)));
+    });
     sBlit = linkBlit(kBlitPlain);
 
     sQuadProgram = link(kQuadVs, kQuadFs);

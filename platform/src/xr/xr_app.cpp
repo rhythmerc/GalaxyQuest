@@ -19,12 +19,15 @@
 #include <signal.h>
 #include <atomic>
 #endif
+#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <thread>
@@ -42,6 +45,7 @@
 #include "port/heap_routing.h"
 #include "port/input.h"
 #include "port/input_script.h"
+#include "port/replay.h"
 #include "port/test_director.h"
 #include "port/port.h"
 #include "../gx/gl_renderer.h"
@@ -184,6 +188,7 @@ struct App {
 
     // Input
     XrActionSet actionSet = XR_NULL_HANDLE;
+    XrAction stickClickAction;  // either thumbstick pressed in (both at once: a replay's mark)
     XrAction moveAction, lookAction, aAction, bAction, xAction, yAction, triggerAction, gripAction, menuAction,
         aimPoseAction, gripPoseAction, hapticAction;
     XrPath handPath[2];
@@ -255,6 +260,7 @@ void loadDebugEnv(const std::string& path) {
 
 // The app's external files folder (the log, debug files).
 std::string gExtDir;
+std::string gInternalDir;  // the app's internal files folder
 
 // ---------------------------------------------------------------------------
 // EGL
@@ -609,6 +615,8 @@ void suggest(App& a, const char* profile, bool touchPlus) {
         {a.gripPoseAction, path(a, "/user/hand/right/input/grip/pose")},
         {a.hapticAction, path(a, "/user/hand/left/output/haptic")},
         {a.hapticAction, path(a, "/user/hand/right/output/haptic")},
+        {a.stickClickAction, path(a, "/user/hand/left/input/thumbstick/click")},
+        {a.stickClickAction, path(a, "/user/hand/right/input/thumbstick/click")},
     };
     (void)touchPlus;
     XrInteractionProfileSuggestedBinding s{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
@@ -638,6 +646,7 @@ void initActions(App& a) {
     a.aimPoseAction = makeAction(a, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, true);
     a.gripPoseAction = makeAction(a, "grip_pose", XR_ACTION_TYPE_POSE_INPUT, true);
     a.hapticAction = makeAction(a, "haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, true);
+    a.stickClickAction = makeAction(a, "stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true);
 
     if (a.hasTouchPlus) {
         suggest(a, "/interaction_profiles/meta/touch_controller_plus", true);
@@ -1150,6 +1159,52 @@ void updateInput(App& a, XrTime time) {
         pad.buttons &= ~(W_A | W_B);
     }
     port_input_set(0, &pad);
+
+    // Replays (port/replay.h): the headset's and the controllers' poses go on
+    // the tape, and both thumbsticks pressed in together mark the moment
+    // (something to look at), with a buzz in both hands.
+    if (port_replay_recording()) {
+        PortReplayPose pose{};
+        XrSpaceLocation head{XR_TYPE_SPACE_LOCATION};
+        if (XR_SUCCEEDED(xrLocateSpace(a.viewSpace, a.appSpace, time, &head))) {
+            pose.head[0] = head.pose.position.x;
+            pose.head[1] = head.pose.position.y;
+            pose.head[2] = head.pose.position.z;
+            pose.headRot[0] = head.pose.orientation.x;
+            pose.headRot[1] = head.pose.orientation.y;
+            pose.headRot[2] = head.pose.orientation.z;
+            pose.headRot[3] = head.pose.orientation.w;
+        }
+        memcpy(pose.aimFrom, &aimFrom, sizeof(pose.aimFrom));
+        memcpy(pose.aimDir, &aimDir, sizeof(pose.aimDir));
+        pose.grip = getFloat(a, a.gripAction, a.handPath[1]);
+        XrSpaceLocation left{XR_TYPE_SPACE_LOCATION};
+        if (XR_SUCCEEDED(xrLocateSpace(a.aimSpace[0], a.appSpace, time, &left))) {
+            xm::Quat q{left.pose.orientation.x, left.pose.orientation.y, left.pose.orientation.z, left.pose.orientation.w};
+            xm::Vec3 d = xm::rotate(q, {0, 0, -1});
+            pose.leftFrom[0] = left.pose.position.x;
+            pose.leftFrom[1] = left.pose.position.y;
+            pose.leftFrom[2] = left.pose.position.z;
+            memcpy(pose.leftDir, &d, sizeof(pose.leftDir));
+        }
+        port_replay_note_pose(&pose);
+        static bool sMarkHeld = false;
+        bool both = getBool(a, a.stickClickAction, a.handPath[0]) && getBool(a, a.stickClickAction, a.handPath[1]);
+        if (both && !sMarkHeld) {
+            port_replay_mark();
+            for (int h = 0; h < 2; h++) {
+                XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO};
+                hi.action = a.hapticAction;
+                hi.subactionPath = a.handPath[h];
+                XrHapticVibration v{XR_TYPE_HAPTIC_VIBRATION};
+                v.amplitude = 0.6f;
+                v.duration = 120000000;  // 120 ms
+                v.frequency = XR_FREQUENCY_UNSPECIFIED;
+                xrApplyHapticFeedback(a.session, &hi, (XrHapticBaseHeader*)&v);
+            }
+        }
+        sMarkHeld = both;
+    }
 
     // Rumble -> Touch Plus haptics.
     int rumble = port_input_rumble(0);
@@ -2164,9 +2219,44 @@ bool hasAllFilesAccess(App&) { return true; }
 void requestAllFilesAccess(App&) {}
 #endif
 
+// Replays (port/replay.h): each session is recorded from the game's start
+// into files/replays/<date-time>/ (the last 10 kept), unless record_replays
+// is off or a test runs (PETARI_SAVE_DIR); PETARI_RECORD names the folder.
+void startRecording() {
+    std::string folder;
+    if (const char* forced = getenv("PETARI_RECORD"); forced && *forced) {
+        folder = forced;
+    } else if (vr::recordReplays() && !getenv("PETARI_SAVE_DIR") && !gInternalDir.empty()) {
+        std::string dir = gInternalDir + "/replays";
+        mkdir(dir.c_str(), 0770);
+        std::vector<std::string> old;
+        if (DIR* d = opendir(dir.c_str())) {
+            while (dirent* e = readdir(d)) {
+                if (e->d_name[0] != '.') old.push_back(e->d_name);
+            }
+            closedir(d);
+        }
+        std::sort(old.begin(), old.end());
+        const size_t kKeep = 10;
+        for (size_t i = 0; i + kKeep <= old.size(); i++) {
+            std::string victim = dir + "/" + old[i];
+            std::string cmd = "rm -rf '" + victim + "'";
+            if (system(cmd.c_str()) != 0) port_log("replay: could not remove %s", victim.c_str());
+        }
+        char stamp[32];
+        time_t now = time(nullptr);
+        struct tm lt;
+        localtime_r(&now, &lt);
+        strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &lt);
+        folder = dir + "/" + stamp;
+    }
+    if (!folder.empty()) port_replay_record(folder.c_str(), gSaveRoot.c_str(), vr::settingsPath().c_str());
+}
+
 void bootGame(const std::string& dataRoot) {
     port_log("game files: %s", dataRoot.c_str());
     gBooted = true;
+    startRecording();
     port_boot(dataRoot.c_str(), gSaveRoot.c_str());
 }
 
@@ -2229,6 +2319,7 @@ bool pollPlatform(App&, int timeoutMs) {
 
     port_log_file((ext + "/petari_log.txt").c_str());
     gExtDir = ext;
+    gInternalDir = internal;
     loadDebugEnv(ext + "/petari_debug.env");
     if (const char* script = getenv("PETARI_INPUT")) {
         gScriptCount = portParseInputScript(script, gScript, 1024);

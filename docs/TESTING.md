@@ -270,6 +270,53 @@ Rules for the headset:
 - **GPU profiling** (`ovrgpuprofiler`) is in TECHNICAL.md. Always turn its
   detailed mode off (`-d`) afterwards.
 
+## Replays
+
+Every session played on the headset is recorded, so a problem seen there
+can be played back here exactly as it happened. The tape holds what the
+game read each frame: the controller, and every value the VR layer handed it
+(pointer rays, the culling view, movement axes, the skip and pause
+requests...). The game is deterministic given those, so it plays out the
+same. It also holds the head and controller poses (the simulated headset
+takes them), settings changed on the VR panel, Mario's position (for the
+drift check) and the player's marks. Code: `port/replay.h`,
+`platform/src/port/replay.cpp`.
+
+- **On the headset:** the Game tab's *Record replays* (on) keeps the last
+  10 sessions in the app's `files/replays/<date-time>/`: `tape.bin`, the
+  saves when the session began (`nand/`) and `petari_vr.ini`. Tests
+  (`PETARI_SAVE_DIR`) aren't recorded unless `PETARI_RECORD` names a
+  folder. Pressing both thumbsticks in together **marks** the moment (a
+  buzz in both hands confirms).
+- **Getting them:** `tools/headset.sh replays` lists them;
+  `tools/headset.sh pull-replay [<name>]` copies one (default the newest)
+  to `out/replays/<name>/` and prints its length and marks.
+- **Playing back:** `tools/replay.sh out/replays/<name> [KEY=VALUE...]`.
+  With marks it runs to 5 s before the first (`lead1`), then in lockstep
+  with a capture every 0.1 s to 3 s after it (`mark1+3`). Without, a
+  capture every 5 s to the end. Override with the usual keys
+  (`PETARI_SHOT_FROM=lead2`, `PETARI_EXIT_AT=mark2+3`,
+  `PETARI_REPLAY_LEAD=10`). It plays in real time up to there.
+- **Milestones:** `leadN` (`PETARI_REPLAY_LEAD` seconds before mark N, 5),
+  `markN`, `drift` (Mario left the recorded path) and `end` (the tape ran
+  out; the game then goes on live).
+- **Reading the result:** the log's `replay:` lines end with a summary:
+  values missed (the game asked for something the tape didn't have there),
+  frames held for loading, and whether Mario stayed on the tape. The first
+  drift is logged with the frame and both positions.
+- **Desktop recordings:** `PETARI_RECORD=<folder>` with any scenario, and
+  `PETARI_REPLAY_MARK_AT=<time spec>` to place a mark. Replay with the same
+  debug variables the recording had (`PETARI_STAGE`, `PETARI_WARP`...); the
+  headset's own sessions have none.
+- `tools/tape.py <folder> [frames <a> [<b>] | marks]` reads a tape.
+
+Loading takes a different number of frames on each machine: each scene's
+start is a sync point, where the tape waits for the game or skips ahead.
+Anything else the game waits on with a variable number of frames (a
+save's write, for one) would shift the tape; `drift` and the missed values
+show where. The desktop build fuses multiply-adds (`-mfma`) as the
+headset's ARM does, so the two compute the same.
+
 ## Traps
 
 - **Wall-clock runs are slower than real time** whenever a capture blocks.
@@ -290,6 +337,15 @@ Rules for the headset:
 - **Audio is silent** in desktop test runs (dummy driver). Don't enable
   `PETARI_AUDIO` unless the test is about sound; the user doesn't want
   test runs making noise.
+- **Don't run two headless runs at once:** they share the shader cache
+  (`~/.cache/GalaxyQuest/headless_shaders.bin`), and two writing it
+  corrupt it; every run after then crashes in the driver when it loads
+  (move the file aside). Give parallel runs their own
+  `PETARI_SHADER_CACHE`.
+- **Platform code on a game thread allocates from the game's heap**
+  unless it holds a `PortHostAllocScope` (`port/heap_routing.h`). Hooks
+  that grow containers there starve the game, which then crashes far
+  away (a layout without its materials).
 - **`grep` in this environment** may be a shell function wrapping
   another tool. Use `/usr/bin/grep` in one-liners if output looks wrong.
 

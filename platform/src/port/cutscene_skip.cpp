@@ -25,6 +25,7 @@
 #include <atomic>
 
 #include "port/port.h"
+#include "port/replay.h"
 
 namespace {
 
@@ -174,24 +175,38 @@ void port_skip_context(int kind) {
     sSkips.fetch_add(1);
 }
 
+// The game's questions below are taped for replays (port/replay.h): the
+// skip follows how long A is held, on the wall clock.
 int port_skip_take(int kind) {
-    if (sPending != kind) {
-        return 0;
+    int r;
+    if (port_replay_get(PORT_REPLAY_SKIP_TAKE, &r, sizeof(r), nullptr)) return r;
+    r = 0;
+    if (sPending == kind) {
+        sPending = PORT_SKIP_NONE;
+        r = 1;
     }
-    sPending = PORT_SKIP_NONE;
-    return 1;
+    port_replay_put(PORT_REPLAY_SKIP_TAKE, &r, sizeof(r), 0);
+    return r;
 }
 
 int port_skip_interrupt(void) {
+    int r;
+    if (port_replay_get(PORT_REPLAY_SKIP_INTERRUPT, &r, sizeof(r), nullptr)) return r;
     sBlockedAt = port_host_time_ns();
-    if (!sForward.load()) {
-        return 0;
+    r = 0;
+    if (sForward.load()) {
+        endForward("a choice for the player");
+        r = 1;
     }
-    endForward("a choice for the player");
-    return 1;
+    port_replay_put(PORT_REPLAY_SKIP_INTERRUPT, &r, sizeof(r), 0);
+    return r;
 }
 
-int port_skip_fast_forwarding(void) { return sForward.load() && !contextStale(port_host_time_ns()); }
+static int fastForwardingLive() { return sForward.load() && !contextStale(port_host_time_ns()); }
+
+int port_skip_fast_forwarding(void) {
+    return portReplayValue<int>(PORT_REPLAY_SKIP_FAST_FORWARD, [] { return fastForwardingLive(); });
+}
 
 void port_skip_scene_change(void) {
     if (sForward.load()) {
@@ -201,7 +216,7 @@ void port_skip_scene_change(void) {
 
 // Input thread: A as the game should read it (-1: as pressed).
 int port_skip_inject_a(void) {
-    if (port_skip_fast_forwarding()) {
+    if (fastForwardingLive()) {
         return sInjectA.load() ? 1 : 0;
     }
     if (sMaskA.load()) {

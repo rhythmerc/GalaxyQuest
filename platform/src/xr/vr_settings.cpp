@@ -34,6 +34,7 @@
 #include "../gx/gl_renderer.h"
 #include "port/heap_routing.h"
 #include "port/port.h"
+#include "port/replay.h"
 #include "ui_canvas.h"
 #include "vr_renderer.h"
 
@@ -224,6 +225,7 @@ const Item kGameItems[] = {
     {"spin_shake_strength", "Spin shake strength", "Lower needs a gentler shake", kSlider, 0.2f, 1.6f, 0.1f, nullptr, nullptr, nullptr, nullptr,
      spinStrengthText},
     {"skip_hold", "Hold A to skip", "Cutscenes and dialogues", kStepper, 0.0f, 3.0f, 0.25f, nullptr, nullptr, nullptr, nullptr, skipText},
+    {"record_replays", "Record replays", "Your last 10 sessions; from the next start", kSwitch},
 };
 // Developer switches: ways the eyes' render pass is kept whole, to compare.
 bool fetchUsable() { return gpu::shadowFetchSupported(); }
@@ -656,6 +658,7 @@ void setItem(int index, float value) {
         item.set(value);
     } else if (const vr::Setting* s = vr::findSetting(item.key)) {
         s->set(fminf(s->max, fmaxf(s->min, value)));
+        port_replay_note_setting(item.key, s->get());  // a replay applies it here too
     }
     char text[64];
     itemText(item, itemValue(item), text, sizeof(text));

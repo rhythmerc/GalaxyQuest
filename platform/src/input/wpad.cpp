@@ -6,6 +6,7 @@
 
 #include "port/input.h"
 #include "port/port.h"
+#include "port/replay.h"
 #include "port/test_director.h"
 #include "revolution/kpad.h"
 #include "revolution/wpad.h"
@@ -49,9 +50,11 @@ static std::atomic<int64_t> sPauseRequestAt{0};
 extern "C" void port_input_request_pause(void) { sPauseRequestAt.store(port_host_time_ns()); }
 
 extern "C" int port_input_take_pause_request(void) {
-    int64_t at = sPauseRequestAt.load();
-    if (at == 0 || port_host_time_ns() - at > 1500000000ll) return 0;
-    return sPauseRequestAt.compare_exchange_strong(at, 0) ? 1 : 0;
+    return portReplayValue<int>(PORT_REPLAY_PAUSE_REQUEST, [] {
+        int64_t at = sPauseRequestAt.load();
+        if (at == 0 || port_host_time_ns() - at > 1500000000ll) return 0;
+        return sPauseRequestAt.compare_exchange_strong(at, 0) ? 1 : 0;
+    });
 }
 
 extern "C" void port_input_discard_pause_request(void) { sPauseRequestAt.store(0); }
@@ -61,7 +64,9 @@ static std::atomic<int> sCameraInverted{0};
 
 extern "C" void port_input_set_camera_inverted(int inverted) { sCameraInverted.store(inverted); }
 
-extern "C" int port_input_camera_inverted(void) { return sCameraInverted.load(); }
+extern "C" int port_input_camera_inverted(void) {
+    return portReplayValue<int>(PORT_REPLAY_CAMERA_INVERTED, [] { return sCameraInverted.load(); });
+}
 
 static std::atomic<int64_t> sTiltUsedAt{0};
 static std::atomic<float> sTiltNeutralPitch{0.0f};
@@ -93,9 +98,36 @@ static Vec remoteGravity(const PortPadState& s) {
     return g;
 }
 
-static PortPadState snapshot(int chan) {
+// The controller as it is now.  The speaker's questions (asked as often as
+// the remote's sound plays, which follows the audio clock) take this one.
+static PortPadState liveSnapshot(int chan) {
     std::lock_guard<std::mutex> lk(sInputMutex);
     return sPad[chan];
+}
+
+// The controller as the game logic reads it: from a replay's tape while one plays
+// (port/replay.h; a frame without it on the tape, a loading frame, keeps the
+// last one played, nothing pressed), else live, and recorded.
+static PortPadState sPlayedPad[4];
+static bool sPlayedPadValid[4];
+static PortPadState snapshot(int chan) {
+    PortPadState s;
+    int ret = 0;
+    if (port_replay_get(PORT_REPLAY_PAD0 + chan, &s, (int)sizeof(s), &ret)) {
+        sPlayedPad[chan] = s;
+        sPlayedPadValid[chan] = true;
+        return s;
+    }
+    if (port_replay_playing() && sPlayedPadValid[chan]) {
+        s = sPlayedPad[chan];
+        s.buttons = 0;
+        s.stickX = s.stickY = 0.0f;
+        s.accX = s.accY = s.accZ = s.nunAccX = s.nunAccY = s.nunAccZ = 0.0f;
+        return s;
+    }
+    s = liveSnapshot(chan);
+    port_replay_put(PORT_REPLAY_PAD0 + chan, &s, (int)sizeof(s), 0);
+    return s;
 }
 
 // Reports connection and Nunchuk changes through the registered callbacks,
@@ -143,9 +175,9 @@ s32 WPADControlSpeaker(s32 chan, u32, WPADCallback cb) {
 }
 // The remote speaker is emulated: the game's speaker PCM is captured at the
 // encoder (WENCGetEncodeData) and mixed into the main audio output.
-BOOL WPADCanSendStreamData(s32 chan) { return chan == 0 && snapshot(0).connected; }
+BOOL WPADCanSendStreamData(s32 chan) { return chan == 0 && liveSnapshot(0).connected; }
 s32 WPADSendStreamData(s32, void*, u16) { return WPAD_ERR_NONE; }
-BOOL WPADIsSpeakerEnabled(s32 chan) { return chan == 0 && snapshot(0).connected; }
+BOOL WPADIsSpeakerEnabled(s32 chan) { return chan == 0 && liveSnapshot(0).connected; }
 u8 WPADGetSpeakerVolume(void) { return 0x60; }
 void WPADDisconnect(s32) {}
 
@@ -156,7 +188,7 @@ s32 WPADGetInfoAsync(s32 chan, WPADInfo* info, WPADCallback cb) {
         info->led = 1u << chan;
         info->nearempty = 0;
     }
-    if (cb) cb(chan, snapshot(chan).connected ? WPAD_ERR_NONE : WPAD_ERR_NO_CONTROLLER);
+    if (cb) cb(chan, liveSnapshot(chan).connected ? WPAD_ERR_NONE : WPAD_ERR_NO_CONTROLLER);
     return WPAD_ERR_NONE;
 }
 
@@ -208,7 +240,7 @@ s32 KPADRead(s32 chan, KPADStatus samples[], u32 length) {
         // While a cutscene is skipped the port presses A for the game, and
         // after a skip A reads as released until the player lets go
         // (cutscene_skip.cpp).
-        int injected = port_skip_inject_a();
+        int injected = portReplayValue<int>(PORT_REPLAY_SKIP_A, [] { return port_skip_inject_a(); });
         if (injected >= 0) {
             hold = (hold & ~0x0800u) | (injected ? 0x0800u : 0u);
         }

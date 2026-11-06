@@ -210,6 +210,17 @@ int main(int argc, char** argv) {
     char startText[32];
     snprintf(startText, sizeof(startText), "%lld", start);
     setenv("PETARI_T0_MS", startText, 1);
+    // Replays (port/replay.h): PETARI_RECORD=<folder> records one (the saves
+    // in argv[2] and PETARI_VRINI copied in), PETARI_REPLAY=<folder> plays
+    // one back (tools/replay.sh).
+    int (*replayRecord)(const char*, const char*, const char*) = (int (*)(const char*, const char*, const char*))dlsym(lib, "port_replay_record");
+    int (*replayPlay)(const char*) = (int (*)(const char*))dlsym(lib, "port_replay_play");
+    void (*replayStop)(void) = (void (*)(void))dlsym(lib, "port_replay_stop");
+    if (envSet("PETARI_REPLAY") && replayPlay) {
+        if (!replayPlay(envSet("PETARI_REPLAY"))) return 1;
+    } else if (envSet("PETARI_RECORD") && replayRecord) {
+        replayRecord(envSet("PETARI_RECORD"), argv[2], envSet("PETARI_VRINI"));
+    }
     boot(argv[1], argv[2]);
 
     // Feed the scripted input every 5 ms and render a snapshot of the latest
@@ -330,6 +341,7 @@ int main(int argc, char** argv) {
         if (dumpThreads) dumpThreads();
     }
     if (summary) summary();
+    if (replayStop) replayStop();
     fprintf(stderr, "headless: %.1f s elapsed, exiting\n", (nowMs() - start) / 1000.0);
     _exit(0);
 }

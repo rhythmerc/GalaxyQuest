@@ -1,4 +1,7 @@
 #include "Game/System/WPadHolder.hpp"
+#ifdef TARGET_PC
+#include "port/replay.h"
+#endif
 #include "Game/System/GameSystem.hpp"
 #include "Game/System/GameSystemObjHolder.hpp"
 #include "Game/System/WPad.hpp"
@@ -44,6 +47,9 @@ WPadHolder::WPadHolder() : mReadDataInfoArray(), mMode(WPAD_SENSOR_BAR_POS_TOP) 
 
 void WPadHolder::updateReadDataOnly() {
     WPadReadDataInfo* pReadData;
+#ifdef TARGET_PC
+    port_replay_frame();  // a replay's frame begins here (port/replay.h)
+#endif
 
     for (s32 chan = WPAD_CHAN0; chan < WPAD_MAX_CONTROLLERS; chan++) {
         pReadData = &mReadDataInfoArray[chan];

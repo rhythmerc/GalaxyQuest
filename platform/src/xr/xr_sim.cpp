@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "port/port.h"
+#include "port/replay.h"
 #include "port/test_director.h"
 #include "../gx/gl_renderer.h"
 #include "vr_renderer.h"
@@ -192,10 +193,19 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     }
     vr::FrameInfo fi{};
     xm::Quat q = mul(axisAngle({0, 1, 0}, yawDeg), axisAngle({1, 0, 0}, pitchDeg));
+    // A replay playing back (port/replay.h): the head and the controllers
+    // where the recording had them.
+    PortReplayPose replayPose;
+    bool replayed = port_replay_pose(&replayPose) != 0;
+    xm::Vec3 headAt{0, 0, 0};
+    if (replayed && replayPose.headRot[3] * replayPose.headRot[3] + replayPose.headRot[0] * replayPose.headRot[0] > 0.0f) {
+        q = xm::Quat{replayPose.headRot[0], replayPose.headRot[1], replayPose.headRot[2], replayPose.headRot[3]};
+        headAt = {replayPose.head[0], replayPose.head[1], replayPose.head[2]};
+    }
     const float halfIpd = 0.032f;
     for (int e = 0; e < 2; e++) {
         vr::EyeInfo& eye = fi.eyes[e];
-        xm::Vec3 offset = xm::rotate(q, {e == 0 ? -halfIpd : halfIpd, 0, 0});
+        xm::Vec3 offset = headAt + xm::rotate(q, {e == 0 ? -halfIpd : halfIpd, 0, 0});
         eye.position = offset;
         eye.orientation = q;
         eye.view = xm::inversePose(q, offset);
@@ -262,6 +272,11 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         for (const char* p = spec; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr) {
             if (sscanf(p, "%f-%f:%f", &t0, &t1, &v) == 3 && now >= t0 && now < t1) grip = v;
         }
+    }
+    if (replayed && xm::length(xm::Vec3{replayPose.aimDir[0], replayPose.aimDir[1], replayPose.aimDir[2]}) > 0.5f) {
+        aimFrom = {replayPose.aimFrom[0], replayPose.aimFrom[1], replayPose.aimFrom[2]};
+        aimAt = aimFrom + xm::Vec3{replayPose.aimDir[0], replayPose.aimDir[1], replayPose.aimDir[2]};
+        grip = replayPose.grip;
     }
     vr::setPointerGrip(grip);
     simControllers(aimFrom, xm::normalize(aimAt - aimFrom));

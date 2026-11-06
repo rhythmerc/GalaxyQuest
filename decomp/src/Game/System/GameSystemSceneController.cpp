@@ -1,4 +1,7 @@
 #include "Game/System/GameSystemSceneController.hpp"
+#ifdef TARGET_PC
+#include "port/replay.h"
+#endif
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/NameObj/NameObjHolder.hpp"
 #include "Game/Scene/IntermissionScene.hpp"
@@ -202,6 +205,9 @@ bool GameSystemSceneController::isFirstUpdateSceneNerveNormal() const {
 }
 
 void GameSystemSceneController::startScene() {
+#ifdef TARGET_PC
+    port_replay_sync("scene");  // loading done: a replay lines up here
+#endif
     mScene->start();
     GameSystemFunction::restartControllerLeaveWatcher();
     requestChangeNerve(GET_NERVE(GameSystemSceneController, GameSystemSceneControllerNormal));
@@ -283,6 +289,9 @@ bool GameSystemSceneController::isSceneInitializeState(SceneInitializeState stat
 }
 
 void GameSystemSceneController::startScenarioSelectScene() {
+#ifdef TARGET_PC
+    port_replay_sync("scenario select");
+#endif
     mScenarioSelectScene->start();
 }
 

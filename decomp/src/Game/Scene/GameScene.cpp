@@ -45,6 +45,7 @@
 #include "Game/System/StarPointerOnOffController.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #ifdef TARGET_PC
+#include "port/replay.h"
 #include "port/test_director.h"
 #include "Game/Util/GravityUtil.hpp"
 #include "Game/Demo/DemoDirector.hpp"
@@ -323,12 +324,20 @@ void GameScene::update() {
         }
     }
     {
-        // Debug: PETARI_POSLOG=1 logs the player's position once a second.
-        static const bool posLog = getenv("PETARI_POSLOG") != nullptr;
-        static s32 sPosFrames = 0;
-        if (posLog && MR::isExistMario() && isNerve(GET_NERVE(GameScene, GameSceneAction)) && ++sPosFrames % 60 == 0) {
+        // Debug: PETARI_POSLOG=1 logs the player's position once a second;
+        // PETARI_POSLOG=<n> (2 and up) every n frames, with the frame count.
+        // A replay checks Mario's position against its tape each frame.
+        if (MR::isExistMario()) {
             const TVec3f* p = MR::getPlayerPos();
-            OSReport("port: player at %.1f %.1f %.1f%s\n", p->x, p->y, p->z, MR::isOnGroundPlayer() ? " (on the ground)" : "");
+            port_replay_player(p->x, p->y, p->z);
+        }
+        static const char* posLogEnv = getenv("PETARI_POSLOG");
+        static const s32 posEvery = posLogEnv == nullptr ? 0 : atoi(posLogEnv) > 1 ? atoi(posLogEnv) : 60;
+        static s32 sPosFrames = 0;
+        if (posEvery > 0 && MR::isExistMario() && isNerve(GET_NERVE(GameScene, GameSceneAction)) && ++sPosFrames % posEvery == 0) {
+            const TVec3f* p = MR::getPlayerPos();
+            OSReport("port: player at %.1f %.1f %.1f%s (frame %d)\n", p->x, p->y, p->z, MR::isOnGroundPlayer() ? " (on the ground)" : "",
+                     (int)sPosFrames);
         }
     }
     {

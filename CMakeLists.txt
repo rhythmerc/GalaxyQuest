@@ -96,6 +96,13 @@ set(PORT_COMMON_FLAGS
   -ferror-limit=0
   -include ${CMAKE_SOURCE_DIR}/platform/include/port/compat.h
 )
+# x86-64: multiply-adds fused as on the headset's ARM (-ffp-contract=on only
+# lowers to FMA where the CPU has it), so the game computes the same on the
+# desktop as on the headset and a replay recorded there plays back here
+# (port/replay.h).  Every x86-64 CPU since 2013 has FMA.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  list(APPEND PORT_COMMON_FLAGS -mfma)
+endif()
 set(PORT_CXX_FLAGS -fno-exceptions -fno-rtti)
 set(PORT_C_FLAGS)
 

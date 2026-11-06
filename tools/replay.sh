@@ -10,15 +10,16 @@
 # recorded head and controller poses.  KEY=VALUE as for tools/scenario.sh
 # (NAME, SECONDS, PETARI_*...).  The defaults depend on the marks (both
 # thumbsticks pressed in while recording):
-#   marks:    from 5 s before the first (milestone lead1) to 3 s after it
-#             (mark1), in lockstep (game time, as in the headset), a
-#             capture every 6 frames (0.1 s)
-#   no marks: a capture every 5 s to the end
-# Milestones: lead1.. and mark1.. (marks), drift (Mario left the tape),
-# end (the tape ran out).  Output in out/scn/<NAME>/ (NAME: replay-<folder>).
+#   marks:    unbound (as fast as the game goes, nothing drawn) to 5 s
+#             before the first (milestone lead1), then to 3 s after it
+#             (mark1) in lockstep (game time, as in the headset), a capture
+#             every 6 frames (0.1 s)
+#   no marks: unbound to 10 s before the end (tail), then a capture a second
+# Milestones: lead1.. and mark1.. (marks), tail, drift (Mario left the
+# tape), end (the tape ran out).  Output in out/scn/<NAME>/ (NAME: replay-<folder>).
 set -u
 cd "$(dirname "$0")/.."
-[ $# -ge 1 ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+[ $# -ge 1 ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 DIR=${1%/}
 shift
 [ -f "$DIR/tape.bin" ] || { echo "no tape at $DIR/tape.bin" >&2; exit 1; }
@@ -35,9 +36,10 @@ MARKS=$(python3 tools/tape.py "$DIR" marks | wc -l)
 ARGS=(NAME="$NAME" SEED="$DIR/nand" PETARI_BOOT=0 PETARI_REPLAY="$DIR" PETARI_VRINI="$INI" PETARI_XRSIM=1 PETARI_XRSIM_LAYERS=1 EXPECT=end
       SECONDS=$(( $(python3 tools/tape.py "$DIR" | sed -n 's/^\([0-9]*\) frames.*/\1/p') / 60 * 3 + 120 )))
 if [ "$MARKS" -gt 0 ]; then
-  ARGS+=(PETARI_SHOT_FROM=lead1 PETARI_SHOT_MS=600000 PETARI_LOCKSTEP_FROM=lead1 PETARI_LOCKSTEP_SHOT=6 PETARI_EXIT_AT=mark1+3 EXPECT=mark1)
+  ARGS+=(PETARI_FAST_UNTIL=lead1 PETARI_SHOT_FROM=lead1 PETARI_SHOT_MS=600000 PETARI_LOCKSTEP_FROM=lead1 PETARI_LOCKSTEP_SHOT=6
+         PETARI_EXIT_AT=mark1+3 EXPECT=mark1)
 else
-  ARGS+=(PETARI_SHOT_FROM=1 PETARI_SHOT_MS=5000 PETARI_EXIT_AT=end+1)
+  ARGS+=(PETARI_FAST_UNTIL=tail PETARI_SHOT_FROM=tail PETARI_SHOT_MS=1000 PETARI_EXIT_AT=end+1)
 fi
 [ -d "$DIR/nand" ] || ARGS+=(SEED=none)
 python3 tools/tape.py "$DIR"

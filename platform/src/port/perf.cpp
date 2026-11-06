@@ -60,7 +60,10 @@ void port_perf_frame_begin(void) {
     sRecordThisFrame = 0;
 }
 
+extern "C" void port_vi_frame_done(void);
+
 void port_perf_frame_work_done(void) {
+    port_vi_frame_done();  // unbound runs: the next retrace at once (vi.cpp)
     std::lock_guard<std::mutex> lock(sLock);
     int64_t now = port_host_time_ns();
     if (sFrameStart) {

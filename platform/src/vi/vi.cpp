@@ -32,10 +32,20 @@ static std::atomic<int64_t> sRaisedAt{0};    // host time of the last retrace ra
 // on the console, retraces are a field apart.  When the display takes the
 // retraces back from the fallback clock, the two could otherwise land a
 // millisecond apart, and the game drew two frames within one retrace.
+static std::atomic<int> sLockstep{0};
+// Unbound (port_vi_fast, PETARI_FAST_UNTIL): the clock thread raises a
+// retrace as soon as the game waits for one (sWaiting) and the last was
+// taken, so the game runs as fast as it can.
+static std::atomic<int> sFast{0};
+static std::atomic<int> sWaiting{0};
+static std::atomic<u32> sFramesDone{0};  // port_vi_frame_done: the game is about to wait
+
 static void raiseRetrace() {
     int64_t now = port_host_time_ns();
     int64_t last = sRaisedAt.load();
-    if (now - last < 8000000 || !sRaisedAt.compare_exchange_strong(last, now)) {
+    // (In lockstep the headless loop raises one per game frame, after the
+    // last is done, as fast as the game goes: no gap needed.)
+    if ((now - last < 8000000 && !sLockstep.load() && !sFast.load()) || !sRaisedAt.compare_exchange_strong(last, now)) {
         return;
     }
     port_irq_raise(PORT_IRQ_VI);
@@ -61,15 +71,27 @@ static void viIrq() {
     OSWakeupThread(&sRetraceQueue);
 }
 
-// Headless lockstep (PETARI_LOCKSTEP_FROM): the retraces come only from
-// port_vi_retrace, one game frame per simulated headset frame.
-static std::atomic<int> sLockstep{0};
+// Headless lockstep (PETARI_LOCKSTEP_FROM, PETARI_FAST_UNTIL): the retraces
+// come only from port_vi_retrace, one game frame at a time (sLockstep,
+// above).
 
 static void viClock() {
     // NTSC / EURGB60 field rate.
     const int64_t period = 16683350;  // ns (1001/60000 s)
     int64_t next = port_host_time_ns() + period;
+    u32 fastRaisedAt = ~0u, fastDone = 0;
     for (;;) {
+        if (sFast.load()) {
+            u32 done = sFramesDone.load();
+            if ((sWaiting.load() > 0 || done != fastDone) && sRetraceCount != fastRaisedAt) {
+                fastDone = done;
+                fastRaisedAt = sRetraceCount;
+                raiseRetrace();
+            }
+            port_host_sleep_ns(50000);
+            next = port_host_time_ns() + period;
+            continue;
+        }
         int64_t now = port_host_time_ns();
         if (next > now) {
             port_host_sleep_ns(next - now);
@@ -79,7 +101,7 @@ static void viClock() {
         if (now > next + period * 4) {
             next = now + period;  // resync after a long stall instead of bursting
         }
-        if (sPaused.load() || sLockstep.load()) {
+        if (sPaused.load() || sLockstep.load() || sFast.load()) {
             continue;  // no retrace: the game stays in VIWaitForRetrace
         }
         if (now - sExternalAt.load() < period * 4) {
@@ -105,6 +127,18 @@ void port_set_paused(int paused) {
 }
 
 int port_is_paused(void) { return sPaused.load(); }
+
+// The game's frame is done and it waits for the next retrace (from
+// port_perf_frame_work_done): when unbound, that retrace comes at once.
+void port_vi_frame_done(void) { sFramesDone.fetch_add(1); }
+
+void port_vi_fast(int on) {
+    if (sFast.exchange(on ? 1 : 0) != (on ? 1 : 0)) {
+        port_log("vi: %s", on ? "unbound (a retrace whenever the game waits for one)" : "back on the clock");
+    }
+}
+
+unsigned int port_vi_retrace_count(void) { return sRetraceCount; }
 
 void port_vi_lockstep(int on) {
     if (sLockstep.exchange(on ? 1 : 0) != (on ? 1 : 0)) {
@@ -144,9 +178,11 @@ void* VIGetCurrentFrameBuffer(void) { return sCurrentFb; }
 void VIWaitForRetrace(void) {
     BOOL en = OSDisableInterrupts();
     u32 count = sRetraceCount;
+    sWaiting.fetch_add(1);
     do {
         OSSleepThread(&sRetraceQueue);
     } while (count == sRetraceCount);
+    sWaiting.fetch_sub(1);
     OSRestoreInterrupts(en);
 }
 

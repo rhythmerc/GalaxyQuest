@@ -129,6 +129,7 @@ size_t sEntered = 0;  // frames up to here had their settings and marks applied
 std::vector<size_t> sMarkFrames;
 size_t sLeadsDone = 0;
 size_t sLeadFrames = 300;
+bool sTailDone = false;  // the milestone tail: 10 s before the tape's end
 size_t sLiveSyncs = 0;
 uint64_t sLiveFrames = 0;
 bool sEnded = false;
@@ -157,6 +158,10 @@ void enterLocked(size_t frame) {
             snprintf(name, sizeof(name), "lead%zu", ++sLeadsDone);
             port_log("replay: %s at tape frame %zu (mark %zu at %zu)", name, sEntered, sLeadsDone, sMarkFrames[sLeadsDone - 1]);
             port_test_mark(name, "");
+        }
+        if (!sTailDone && sEntered + 600 >= sTape.size() - 1) {
+            sTailDone = true;
+            port_test_mark("tail", "");
         }
         TapeFrame& f = sTape[sEntered];
         for (auto& s : f.settings) {

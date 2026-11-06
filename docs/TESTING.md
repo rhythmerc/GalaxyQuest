@@ -296,9 +296,12 @@ drift check) and the player's marks. Code: `port/replay.h`,
   with a capture every 0.1 s to 3 s after it (`mark1+3`). Without, a
   capture every 5 s to the end. Override with the usual keys
   (`PETARI_SHOT_FROM=lead2`, `PETARI_EXIT_AT=mark2+3`,
-  `PETARI_REPLAY_LEAD=10`). It plays in real time up to there.
+  `PETARI_REPLAY_LEAD=10`). Up to there it runs unbound
+  (`PETARI_FAST_UNTIL`): each frame straight after the last, nothing drawn,
+  about 30 game seconds a wall second. Without marks it runs unbound to
+  10 s before the end (`tail`), then captures a second apart.
 - **Milestones:** `leadN` (`PETARI_REPLAY_LEAD` seconds before mark N, 5),
-  `markN`, `drift` (Mario left the recorded path) and `end` (the tape ran
+  `markN`, `tail` (10 s before the tape's end), `drift` (Mario left the recorded path) and `end` (the tape ran
   out; the game then goes on live).
 - **Reading the result:** the log's `replay:` lines end with a summary:
   values missed (the game asked for something the tape didn't have there),

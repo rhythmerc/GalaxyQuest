@@ -111,12 +111,16 @@ static int gWanderFrom = -1;
 static void (*gInputSet)(int, const PortPadState*);
 static volatile int gLockstep;
 
+// Game time gained by running unbound (PETARI_FAST_UNTIL): the clock is
+// wall time since the start plus this.
+static double gClockOffset = 0.0;
+
 static void* inputThread(void* arg) {
     (void)arg;
     uint32_t lastButtons = 0;
     for (;;) {
         if (!gLockstep) {
-            int ms = (int)(nowMs() - gStart);
+            int ms = (int)(nowMs() - gStart + gClockOffset);
             if (gSetClock) gSetClock((double)ms);
             PortPadState pad;
             padAt(gEvents, gEventCount, ms, &pad);
@@ -261,17 +265,48 @@ int main(int argc, char** argv) {
     void (*lockstep)(int) = (void (*)(int))dlsym(lib, "port_vi_lockstep");
     void (*retrace)(void) = (void (*)(void))dlsym(lib, "port_vi_retrace");
     unsigned long long (*recordingFrame)(void) = (unsigned long long (*)(void))dlsym(lib, "port_gx_recording_frame");
+    // PETARI_FAST_UNTIL=<spec>: until then the game runs unbound, each frame
+    // straight after the last (the retraces from here, as in lockstep),
+    // nothing drawn, the clock on game time (1/60 s a frame); then on as
+    // usual from that game time.  Replays reach their marks this way
+    // (tools/replay.sh).
+    const char* fastSpec = envSet("PETARI_FAST_UNTIL");
+    void (*viFast)(int) = (void (*)(int))dlsym(lib, "port_vi_fast");
+    unsigned int (*retraces)(void) = (unsigned int (*)(void))dlsym(lib, "port_vi_retrace_count");
+    int fast = fastSpec && *fastSpec && viFast && retraces;
+    if (fast) {
+        gLockstep = 1;  // the clock below, not the input thread's
+        viFast(1);
+    }
     for (;;) {
         long long now = nowMs();
         if (now - start >= (long long)seconds * 1000) break;
-        double clockMs = lockFrom >= 0.0 && lockFrames > 0 ? lockFrom * 1000.0 + lockFrames * 1000.0 / 60.0 : (double)(now - start);
+        if (fast) {
+            unsigned int frames = retraces();
+            double gameMs = frames * 1000.0 / 60.0;
+            if (gSetClock) gSetClock(gameMs);
+            if (specReached(fastSpec, gameMs) || (exitAt && specReached(exitAt, gameMs))) {
+                fast = 0;
+                viFast(0);
+                gClockOffset = gameMs - (double)(now - start);
+                gLockstep = 0;
+                fprintf(stderr, "headless: unbound until %s: %u frames (%.1f s of game) in %.1f s\n", fastSpec, frames, gameMs / 1000.0,
+                        (now - start) / 1000.0);
+            } else {
+                padAt(events, eventCount, (int)gameMs, &pad);
+                if (inputSet) inputSet(0, &pad);
+                usleep(1000);
+                continue;
+            }
+        }
+        double clockMs = lockFrom >= 0.0 && lockFrames > 0 ? lockFrom * 1000.0 + lockFrames * 1000.0 / 60.0 : (double)(now - start) + gClockOffset;
         if (exitAt && specReached(exitAt, clockMs)) {
             fprintf(stderr, "headless: PETARI_EXIT_AT %s reached\n", exitAt);
             break;
         }
         if (nextShot < 0 && specReached(shotFrom, clockMs)) nextShot = now;
         if (lockFrom < 0.0 && lockSpec && specReached(lockSpec, clockMs)) lockFrom = clockMs / 1000.0;
-        if (lockFrom >= 0.0 && now - start >= (long long)(lockFrom * 1000.0) && shotIndex > 0 && lockstep && retrace && recordingFrame && xrsimFn &&
+        if (lockFrom >= 0.0 && (double)(now - start) + gClockOffset >= lockFrom * 1000.0 && shotIndex > 0 && lockstep && retrace && recordingFrame && xrsimFn &&
             envSet("PETARI_XRSIM")) {
             if (lockFrames == 0) {
                 gLockstep = 1;

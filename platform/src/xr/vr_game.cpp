@@ -1089,7 +1089,12 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
     }
     sWipeKind = kind;
     sWipeClosed = closed;
-    sWipeRgb = rgb;
+    // Always black in the headset: a wipe covers the whole view there, and
+    // the game's white fade (Mario launching from a dome into a galaxy's
+    // star select) was a flash of white filling it.  (On the virtual screen
+    // the game draws its own wipes, in their colours.)
+    (void)rgb;
+    sWipeRgb = 0x000000;
     sWipeFrame = frame;
     // Closed: what is drawn after it this frame (a save prompt over a fade
     // to black) is over it, and stays visible (Renderer::drawsOverWipe).
@@ -2174,7 +2179,7 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
         if (wasValid) {
             const gpu::CameraInfo& cam = gpu::renderer().camera();
             if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport") || !strcmp(sRig.snapCause, "away") ||
-                !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot")) {
+                !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot") || !strcmp(sRig.snapCause, "view")) {
                 port_log("vr event: diorama reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
                          (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
             } else {

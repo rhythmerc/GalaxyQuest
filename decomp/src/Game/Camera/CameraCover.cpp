@@ -45,6 +45,15 @@ void CameraCover::movement() {
 }
 
 void CameraCover::draw() const {
+#ifdef TARGET_PC
+    // A camera cut is covered with a picture of the frame before it for a
+    // few frames: in the diorama that flat picture showed on the HUD panel,
+    // a flash of the virtual screen (the cut into a galaxy's star flying
+    // in).  The diorama has its own blink for cuts.
+    if (_3C && port_vr_diorama()) {
+        return;
+    }
+#endif
     if (_3C) {
         JUTTexture texture(MR::getScreenResTIMG(), 0);
 

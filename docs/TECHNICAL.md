@@ -68,20 +68,50 @@ Technical notes for people working on the port. For playing, see the
   taken there are kept as an offset from that facing. Turning in 45
   degree steps behind blinks was tried and found awkward, and so was a
   blink on the way in.
-- A fixed view, in chosen camera areas (`GameScene`'s `kFixedView`:
-  `EggStarGalaxy` `c:000a`, Good Egg's walled room): the game camera's
-  view of the area held still and framed as a diorama, as the opening
-  shots are, instead of following Mario (`PORT_GX_CAMERA_FIXED_VIEW`,
-  words 34-36 the camera's eye, 37-39 the area's centre). The eye is the
-  camera's own fixed one (`CAM_TYPE_EYEPOS_FIX`: its parameter in the
-  coordinates of the zone the area is placed in, `mZoneMatrix`), the
-  centre that of the `CubeCamera` area box Mario is in. The rig puts the
-  centre where Mario usually is (the anchor's distance and height), seen
-  from the camera's side and height: the world scaled so the camera's
-  distance to it is the anchor's, and tilted round the head by how much
-  more steeply the camera looks down than the anchor. In and out behind
-  a blink (`view`), back to the facing from before. (The camera's eye at
-  the player's eyes put them 8 m over the room, looking level at the sky.)
+- A fixed view, in chosen rooms (`GameScene`'s `kFixedView`: stage, zone
+  and camera areas; Good Egg's walled room is `EggStarGalaxy`
+  `MysteryGravityRoomZone` `c:000a`, with its side walls `c:000b` and
+  `c:000c`): the room held still, as a diorama you stand in, instead of
+  following Mario (`PORT_GX_CAMERA_FIXED_VIEW`; words 34-36 the eye, 37-39
+  the room's centre, 40-42 its up). The room is the one whose camera area
+  Mario is in (the `CubeCamera` area at his position, not the camera's
+  own: that also covers a pipe's exit camera on the way in, and the side
+  walls, whose own fixed cameras look from elsewhere). It is set once as
+  he comes in (`fixedRoomView`):
+  - the up is the zone's, as the game camera's there (`CameraFixedPoint`,
+    ZoneUp), not Mario's gravity: he comes into Good Egg's room on the
+    ceiling, upside down, as in the game;
+  - the centre is the room's own, found with collision rays from the
+    view area's centre to the walls, floor and ceiling;
+  - the eye is on the room's axis through that centre, as deep as the
+    game camera's fixed eye (`CAM_TYPE_EYEPOS_FIX`: its parameter in the
+    zone's coordinates).
+  The rig puts the centre level ahead, at the anchor's distance (the room
+  vertically centred), scaled so the eye is where the game camera's is.
+  Gravity flips inside (walking onto a wall) and snap turns change nothing,
+  so no blinks. In and out behind a blink (`view`), back to the facing from
+  before. (Two earlier tries: the camera's own eye at the player's eyes put
+  them 8 m over the room, looking level at the sky; the camera's view
+  framed from its corner kept changing as the camera areas did, and came on
+  only after the pipe's exit.)
+- Level, in chosen zones (`GameScene`'s `kLevelZones`: `EggStarGalaxy`
+  `DiskGardenZone`, Good Egg's first planet, a disc with a pillar walked on
+  both faces, the pillar's sides and round the rim): the diorama keeps the
+  zone's up instead of Mario's gravity (`PORT_GX_CAMERA_LEVEL`, words 40-42),
+  as the game camera does there, so the world doesn't tilt as he climbs.
+  Its yaw and pitch stay the diorama's own. With Mario upside down under
+  something (his up over about 70 degrees below level, back past 70
+  above) the eye goes under him, looking up at him, behind a blink
+  (`under`, `over`), instead of inside what he hangs from.
+- The small planet view comes only on a sphere's gravity (a
+  `PointGravity`; told apart by its vtable): the planet's radius is
+  Mario's distance from its centre, taken as he stands on it. It holds
+  while he is on other gravity near it (a pillar or platform on it) and
+  ends once he stands under other gravity away from it, so it never
+  changes mid-planetoid (`vr event: small planet` logs both). It used to
+  be measured from how fast gravity turned across Mario, which made small
+  planets of a disc's rim and the corners between flat faces: on Good
+  Egg's first planet it switched on and off as he walked.
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
   camera never sends the diorama away: it stays on Mario through the
@@ -788,7 +818,8 @@ controlled with environment variables:
 | `PETARI_WARP="spec:x,y,z;..."` | Put Mario at those world positions at each spec (zone placements are rotated: `MR::makeMtxTR` order) |
 | `PETARI_SWITCH="spec:id;..."` | Turn on global stage switch `id` (1000 and up, as placements number them) at the spec, e.g. `104:1125` opens the Luma's cage on Gateway Galaxy's small planet; `t:Zone/id` turns on switch `id` of that zone, e.g. `102:HeavensDoorInsideZone/0` opens the Grand Star's cage |
 | `PETARI_POSLOG=1` | Log the player's position (and whether on the ground) once a second |
-| `PETARI_CAMLOG=1` | Log the active game camera (kind, type, chunk), where it watches and where the VR eye is relative to the player twice a second and on camera changes; "blocked" when map geometry lies between the player and the eye |
+| `PETARI_CAMLOG=1` | Log the active game camera (kind, type, chunk), where it watches, its up and how far that is from Mario's, and where the VR eye is relative to the player twice a second and on camera changes; "blocked" when map geometry lies between the player and the eye |
+| `PETARI_CUBEDUMP=1` | Log the stage's camera areas within 30000 units of Mario once he is in one (id, zone and its name, camera type, centre, size), then each camera area he goes into: for choosing areas and zones for `GameScene`'s tables (towers, fixed views, level zones) |
 | `PETARI_STARBITS="spec:n"` | Give Mario n star bits at the spec (to test shooting them) |
 | `PETARI_XRSIM_BUDGET=ms` | GPU time allowed per eye in `PETARI_XRSIM`, to exercise the dynamic resolution (without it the scale stays at 1) |
 | `PETARI_XRSIM_SWAPSCALE=s` | Size of `PETARI_XRSIM`'s swapchain images relative to the recommended eye size (default the `resolution` setting, at most 1.25), e.g. larger than the render size to time the composite's scaling |

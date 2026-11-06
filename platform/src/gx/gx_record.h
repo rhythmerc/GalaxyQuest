@@ -87,11 +87,11 @@ enum Cmd : uint32_t {
     CMD_TEX_EFB,       // unit, EFB copy id, width, height, destination address
     CMD_EFB_COPY,      // copy id, BP 0x49, 0x4A, 0x4B, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52
     CMD_MARKER,        // kind
-    CMD_CAMERA,        // 40 words: view[12] (world->view, 3x4 rows), pos[3], watch[3], up[3], watchUp[3], fovy, flags, aspect, player[3], playerUp[3], groundRadius, towerPoint[3], towerAxis[3]
+    CMD_CAMERA,        // 43 words: view[12] (world->view, 3x4 rows), pos[3], watch[3], up[3], watchUp[3], fovy, flags, aspect, player[3], playerUp[3], groundRadius, towerPoint[3], towerAxis[3], heldUp[3]
     CMD_BALLOON,       // 7 words: anchor[3] (world), rect[4] (screen fractions: left, top, right, bottom)
 };
 
-enum : uint32_t { kCameraWords = 40, kBalloonWords = 8 };
+enum : uint32_t { kCameraWords = 43, kBalloonWords = 8 };
 
 enum Marker : uint32_t {
     MARK_HUD_BEGIN = 1,

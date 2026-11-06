@@ -330,8 +330,10 @@ show the ground's radius under Mario now and how far the view is in.
 - **Centre below** (8°): how far below straight ahead the planet's centre
   sits. The whole diorama tilts round your head to put it there.
 - **Far radius** (4500) and **Near radius** (2200), in game units: the
-  view begins on ground curved tighter than the far radius and is fully
-  in at the near one. Megaleg's Moon's first planet measures about 2000.
+  view begins on planets smaller than the far radius and is fully in at
+  the near one. Megaleg's Moon's first planet measures about 2000. Only
+  round planets (a sphere's gravity) count; discs, boxes and the like keep
+  the usual view.
 
 The paused scene behind the menu changes as you change a setting, so you
 can judge it before you carry on. When the menu closes, the settings you

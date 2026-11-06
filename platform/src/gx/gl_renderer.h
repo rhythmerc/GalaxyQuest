@@ -61,6 +61,7 @@ struct CameraInfo {
     float groundRadius = 0.0f;  // the gravity field's radius of curvature at the player (game units); 0: flat or none
     float towerPoint[3] = {0, 0, 0};  // with PORT_GX_CAMERA_TOWER: a point on the structure's axis (world); with _FIXED_VIEW: the eye
     float towerAxis[3] = {0, 1, 0};   // and the axis; with PORT_GX_CAMERA_FIXED_VIEW: the point to face
+    float heldUp[3] = {0, 1, 0};      // with PORT_GX_CAMERA_FIXED_VIEW or _LEVEL: the up to hold (the room's or zone's, not Mario's)
 };
 
 // A talk balloon of the frame (CMD_BALLOON): the point it speaks from

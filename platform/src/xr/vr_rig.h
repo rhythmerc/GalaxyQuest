@@ -47,9 +47,9 @@ struct RigParams {
     // round the player's head (a camera tilted down) until the planet's
     // centre is curveCentreBelow under straight ahead: the planet sits in
     // front of the player, seen from above, not under the view.  The ground's
-    // radius is the gravity field's where he stands (GameScene measures how
-    // its direction turns across him), else estimated from how fast Mario's
-    // gravity turns as he walks; curveFar and nearer radii (game units)
+    // radius is a sphere's (its gravity's centre to Mario, held over the
+    // whole planetoid: GameScene; other gravity is never a small planet);
+    // curveFar and nearer radii (game units)
     // bring the view in from 0 to smallPlanetView at curveNear and below
     // (Megaleg's Moon's first planet: about 2000 on its cage).  All on the
     // Dev settings' Camera tab (dev_planet_*).
@@ -109,7 +109,8 @@ struct RigState {
     // (a demo's camera turned snapAmount radians from the diorama's facing),
     // "home" (back to the facing from before a demo, snapAmount radians),
     // "flight" (behind Mario as a flight gets going, snapAmount radians),
-    // "view" (into or out of a fixed view, snapAmount game units).
+    // "view" (into or out of a fixed view, snapAmount game units), "under" /
+    // "over" (level, the eye going under Mario upside down and back).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
@@ -134,17 +135,14 @@ struct RigState {
     // Horizon lock: re-levelling now, and how fast it turns (eased in).
     bool relevelling = false;
     float relevelSpeed = 0.0f;
-    // The ground's curvature (radians of gravity per game unit walked) and
-    // the sample it is measured from; curveAmount 0..1 eases the view.
-    float curvature = 0.0f, curveAmount = 0.0f;
+    // How far into the small planet view (0..1, eased).
+    float curveAmount = 0.0f;
     float curveScale = 1.0f;  // the world's size on it, relative to the usual (eased)
-    float fieldRadius = 0.0f;  // the gravity field's radius where Mario last stood (0: flat)
+    float fieldRadius = 0.0f;  // the planet's radius (a sphere's gravity, GameScene; 0: none)
     float groundRadius = 1e9f;  // the ground's radius in use this update (1e9: flat)
     // The diorama tilted round the head (radians; positive: what is ahead
     // rises), on small planets.  The stage is tilt * (anchor + the world).
     float tilt = 0.0f;
-    xm::Vec3 curvePos{0, 0, 0}, curveUp{0, 1, 0};
-    bool curveSampled = false;
     // Where Mario is held and the world's scale this update (the params'
     // anchor and scale moved by the small-planet view).
     xm::Vec3 anchor{0.0f, -0.8f, -1.5f};
@@ -167,11 +165,14 @@ struct RigState {
     // Snap turns taken while turning round a structure (PORT_GX_CAMERA_TOWER):
     // the facing kept is the structure's turned by this; cleared out of one.
     float towerBias = 0.0f;
-    // In a fixed view (PORT_GX_CAMERA_FIXED_VIEW): the player's eyes at the
-    // game camera's fixed eye, facing the area's centre, level; and the
-    // facing from before it, back on Mario after it.
+    // In a fixed view (PORT_GX_CAMERA_FIXED_VIEW): a room held still, its
+    // centre level ahead, with the room's up; and the facing from before it,
+    // back on Mario after it.
     bool fixedView = false;
     xm::Vec3 fixedHome{0, 0, -1};
+    // Level (PORT_GX_CAMERA_LEVEL), with Mario upside down under something:
+    // the eye under him.
+    bool levelUnder = false;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

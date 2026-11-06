@@ -44,6 +44,9 @@
 #include "Game/Camera/CameraParamChunkID.hpp"
 #include "Game/AreaObj/AreaForm.hpp"
 #include "Game/AreaObj/AreaObj.hpp"
+#include "Game/AreaObj/CubeCamera.hpp"
+#include "Game/Camera/CameraParamChunkHolder.hpp"
+#include "Game/Camera/CameraParamChunkID.hpp"
 #include "Game/Util/AreaObjUtil.hpp"
 #endif
 #include "Game/System/StarPointerOnOffController.hpp"
@@ -52,6 +55,8 @@
 #include "port/replay.h"
 #include "port/test_director.h"
 #include "Game/Util/GravityUtil.hpp"
+#include "Game/Gravity/GravityInfo.hpp"
+#include "Game/Gravity/PointGravity.hpp"
 #include "Game/Demo/DemoDirector.hpp"
 #include "Game/Demo/DemoFunction.hpp"
 #endif
@@ -743,8 +748,14 @@ namespace {
             }
         }
         TVec3f cam = MR::getCamPos();
-        OSReport("camlog: %s %s %s, watch %.0f up %.0f out, camera %.0f %.0f %.0f, player %.0f %.0f %.0f up %.2f %.2f %.2f%s, diorama on %s, %s\n", kind,
-                 type, id, wUp, wSide.length(), cam.x, cam.y, cam.z, player.x, player.y, player.z, up.x, up.y, up.z,
+        // The game camera's own up (the top of the picture), and how far it
+        // is from Mario's.
+        const TPos3f& view = MR::getCameraViewMtx();
+        TVec3f camUp(view.mMtx[1][0], view.mMtx[1][1], view.mMtx[1][2]);
+        f32 upDot = camUp.dot(up);
+        f32 upOff = acosf(upDot > 1.0f ? 1.0f : (upDot < -1.0f ? -1.0f : upDot)) * 57.29578f;
+        OSReport("camlog: %s %s %s, watch %.0f up %.0f out, camera %.0f %.0f %.0f up %.2f %.2f %.2f (%.0f deg off his), player %.0f %.0f %.0f up %.2f %.2f %.2f%s, diorama on %s, %s\n", kind,
+                 type, id, wUp, wSide.length(), cam.x, cam.y, cam.z, camUp.x, camUp.y, camUp.z, upOff, player.x, player.y, player.z, up.x, up.y, up.z,
                  (flags & PORT_GX_CAMERA_GROUNDED) ? " on the ground" : "", (flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "the player" : "the watched point",
                  eyeText);
     }
@@ -755,6 +766,78 @@ namespace {
 bool GameScene::isPlayMovie() const {
     return MR::isActiveMoviePlayer() || MR::isMoviePlayingOnSequence() || isNerve(GET_NERVE(GameScene, GameScenePlayMovie));
 }
+
+#ifdef TARGET_PC
+namespace {
+    // The fixed view of a room (draw3D's kFixedView): camera area `view`'s
+    // fixed eye (CAM_TYPE_EYEPOS_FIX, in its zone's coordinates) and the
+    // zone's up, as the game camera there takes them (CameraFixedPoint,
+    // ZoneUp).  The room's walls, floor and ceiling (collision, from the
+    // area's centre along the view's axes) give its centre; the eye goes
+    // onto the room's axis through that centre, as deep as the fixed eye,
+    // so the room is seen level and centred, not from the fixed eye's
+    // corner.
+    bool fixedRoomView(u16 view, s32 zone, TVec3f* eye, TVec3f* centre, TVec3f* up) {
+        CameraDirector* director = MR::getCameraDirector();
+        CameraParamChunkID_Tmp id;
+        id.createCubeID(zone, view);
+        const CameraParamChunk* chunk = director->mChunkHolder->getChunk(id);
+        AreaObjMgr* mgr = MR::getAreaObjManager("CubeCamera");
+        if (chunk == nullptr || chunk->mGeneralParam == nullptr || mgr == nullptr) {
+            return false;
+        }
+        TPos3f zoneMtx;
+        zoneMtx.identity();
+        if (zone > 0) {
+            zoneMtx.set(*MR::getZonePlacementMtx(zone));
+        }
+        TVec3f e;
+        zoneMtx.mult(chunk->mGeneralParam->mWPoint, e);
+        TVec3f u(0.0f, 1.0f, 0.0f);
+        zoneMtx.mult33(u, u);
+        u.normalize();
+        bool found = false;
+        TVec3f c(0.0f, 0.0f, 0.0f);
+        for (s32 i = 0; i < mgr->getNumAreaObj() && !found; i++) {
+            const CubeCameraArea* a = static_cast< const CubeCameraArea* >(mgr->getAreaObj(i));
+            if (a->getCameraID() != view || (s32)a->mZoneID != zone || (a->mFormType != AreaForm::Type_Cube1 && a->mFormType != AreaForm::Type_Cube2)) {
+                continue;
+            }
+            TDirBox3f box;
+            MR::calcCubeWorldBox(&box, a);
+            c = box._24 + box._0 * (box._30.x * 0.5f) + box._C * (box._30.y * 0.5f) + box._18 * (box._30.z * 0.5f);
+            found = true;
+        }
+        if (!found) {
+            return false;
+        }
+        TVec3f back = e - c;
+        back = back - u * u.dot(back);
+        if (back.length() < 1.0f) {
+            return false;
+        }
+        back.normalize();
+        TVec3f side = u.cross(back);
+        side.normalize();
+        // How far the room reaches from c each way (at most 6000).
+        f32 reach[6];
+        const TVec3f dirs[6] = {u, -u, side, -side, back, -back};
+        for (s32 i = 0; i < 6; i++) {
+            TVec3f hit;
+            reach[i] = 6000.0f;
+            if (MR::getFirstPolyOnLineToMap(&hit, nullptr, c, dirs[i] * 6000.0f)) {
+                reach[i] = (hit - c).dot(dirs[i]);
+            }
+        }
+        port_log("vr event: fixed view room from %.0f %.0f %.0f: up %.0f down %.0f side %.0f %.0f back %.0f front %.0f", c.x, c.y, c.z, reach[0], reach[1],
+                 reach[2], reach[3], reach[4], reach[5]);
+        *centre = c + u * ((reach[0] - reach[1]) * 0.5f) + side * ((reach[2] - reach[3]) * 0.5f) + back * ((reach[4] - reach[5]) * 0.5f);
+        *eye = *centre + back * (e - *centre).dot(back);
+        *up = u;
+        return true;
+    }
+}  // namespace
+#endif
 
 void GameScene::draw3D() const {
     if (!mDraw3D) {
@@ -912,20 +995,45 @@ void GameScene::draw3D() const {
         } kTurnRound[] = {
             {"AstroGalaxy", "c:000c"},  // the Observatory's domed tower (replay 20261106-120032, mark 1)
         };
-        // A fixed view, in the camera areas chosen below: the diorama puts
-        // the player's eyes where the game camera's fixed eye is, facing the
-        // area's centre, level (the game camera turns to Mario and tilts),
-        // and holds them there but for the head.
+        // A fixed view, in the rooms chosen below: the diorama shows the room
+        // as the game camera's fixed eye there sees it, held still but for
+        // the head, from as soon as Mario is in any of the room's camera
+        // areas (also through a pipe's exit camera, and on its side walls,
+        // whose own fixed cameras look from elsewhere).  Set once as he
+        // comes in (fixedRoomView).
+        // (Camera area numbers repeat from zone to zone: each is the zone's.)
         static const struct {
             const char* stage;
-            const char* area;
+            const char* zone;
+            u16 view;      // the camera area whose fixed eye the view is taken from
+            u16 areas[4];  // the room's camera areas (0xffff: no more)
         } kFixedView[] = {
-            {"EggStarGalaxy", "c:000a"},  // Good Egg's walled room, from its back (replay 20261106-130451, mark 3)
+            // Good Egg's walled room: c:000a the room, c:000b and c:000c its
+            // side walls (replays 20261106-130451 mark 3, 20261106-150902
+            // marks 1-3).
+            {"EggStarGalaxy", "MysteryGravityRoomZone", 0x000a, {0x000a, 0x000b, 0x000c, 0xffff}},
+        };
+        // Level, in the zones chosen below: the diorama keeps the zone's up
+        // (as the game camera there does, ZoneUp) instead of Mario's
+        // gravity, so the world does not tilt as he walks up walls and round
+        // under things; its yaw and pitch stay the diorama's own.
+        // (PETARI_CUBEDUMP=1 logs the zones' names.)
+        static const struct {
+            const char* stage;
+            const char* zone;
+        } kLevelZones[] = {
+            // Good Egg's first planet: a disc with a pillar, walked on both
+            // faces, the pillar's sides and round the rim (replay
+            // 20261106-150902, marks 4-6).
+            {"EggStarGalaxy", "DiskGardenZone"},
         };
         cam[34] = cam[35] = cam[36] = 0.0f;
         cam[37] = 0.0f;
         cam[38] = 1.0f;
         cam[39] = 0.0f;
+        cam[40] = 0.0f;
+        cam[41] = 1.0f;
+        cam[42] = 0.0f;
         {
             CameraDirector* director = MR::getCameraDirector();
             const CameraParamChunk* chunk = director->getCurrentCameraMan() == director->mCameraManGame ? director->mCameraManGame->mChunk : nullptr;
@@ -936,40 +1044,91 @@ void GameScene::draw3D() const {
             for (const auto& c : kTurnRound) {
                 chosen = chosen || (area != nullptr && stage != nullptr && strcmp(area, c.area) == 0 && strcmp(stage, c.stage) == 0);
             }
-            bool fixedView = false;
-            for (const auto& c : kFixedView) {
-                fixedView = fixedView || (area != nullptr && stage != nullptr && strcmp(area, c.area) == 0 && strcmp(stage, c.stage) == 0);
+            // Debug: PETARI_CUBEDUMP=1 logs the camera areas within 20000
+            // units once Mario is in a stage (id, camera type, centre, size),
+            // and each camera area he goes into, to choose them for the
+            // tables above.
+            static const bool sCubeDump = getenv("PETARI_CUBEDUMP") != nullptr;
+            AreaObjMgr* cubeMgr = sCubeDump && MR::isExistMario() ? MR::getAreaObjManager("CubeCamera") : nullptr;
+            if (cubeMgr != nullptr && stage != nullptr) {
+                static char sDumpedStage[64] = "";
+                if (strcmp(sDumpedStage, stage) != 0 && MR::getAreaObj("CubeCamera", *MR::getPlayerPos()) != nullptr) {
+                    snprintf(sDumpedStage, sizeof(sDumpedStage), "%s", stage);
+                    for (s32 i = 0; i < cubeMgr->getNumAreaObj(); i++) {
+                        const CubeCameraArea* a = static_cast< const CubeCameraArea* >(cubeMgr->getAreaObj(i));
+                        if (a->mFormType != AreaForm::Type_Cube1 && a->mFormType != AreaForm::Type_Cube2) continue;
+                        TDirBox3f b;
+                        MR::calcCubeWorldBox(&b, a);
+                        TVec3f ctr = b._24 + b._0 * (b._30.x * 0.5f) + b._C * (b._30.y * 0.5f) + b._18 * (b._30.z * 0.5f);
+                        if (ctr.distance(*MR::getPlayerPos()) > 30000.0f) continue;
+                        CameraParamChunkID_Tmp cid;
+                        cid.createCubeID(a->mZoneID, a->getCameraID());
+                        const CameraParamChunk* c = director->mChunkHolder->getChunk(cid);
+                        port_log("cubedump: %s c:%04x zone %d %s %s, centre %.0f %.0f %.0f, size %.0f %.0f %.0f", stage, a->getCameraID(), (int)a->mZoneID,
+                                 MR::getZoneNameFromZoneId(a->mZoneID),
+                                 c != nullptr ? director->mHolder->getNameStrOf(c->mCameraTypeIndex) : "-", ctr.x, ctr.y, ctr.z, b._30.x, b._30.y, b._30.z);
+                    }
+                }
+                static s32 sLastCube = -2;
+                const CubeCameraArea* here = static_cast< const CubeCameraArea* >(MR::getAreaObj("CubeCamera", *MR::getPlayerPos()));
+                s32 id = here != nullptr ? here->getCameraID() : -1;
+                if (id != sLastCube) {
+                    sLastCube = id;
+                    const TVec3f* p = MR::getPlayerPos();
+                    port_log("cubedump: Mario in c:%04x (%s) at %.0f %.0f %.0f", id, here != nullptr ? MR::getZoneNameFromZoneId(here->mZoneID) : "-", p->x, p->y,
+                             p->z);
+                }
             }
-            if (fixedView && MR::isExistMario() && chunk->mGeneralParam != nullptr) {
-                // The eye: the camera's own fixed one (CAM_TYPE_EYEPOS_FIX:
-                // its parameter in the coordinates of the zone the area is
-                // placed in, as CameraFixedPoint::calc takes it), else where
-                // it is now.  Faced: the centre of the camera area Mario is
-                // in, else what the camera watches.
-                TVec3f eye = pose->mPos;
-                const Camera* camera = director->mCameraManGame->mCamera;
-                if (type != nullptr && strcmp(type, "CAM_TYPE_EYEPOS_FIX") == 0 && camera != nullptr) {
-                    camera->mZoneMatrix.mult(chunk->mGeneralParam->mWPoint, eye);
+            // The room Mario is in: by the camera area where he is (the
+            // camera's own area may still be another's, or an event's).
+            static s32 sFixedRoom = -1;
+            static TVec3f sFixedEye(0.0f, 0.0f, 0.0f), sFixedCentre(0.0f, 0.0f, 0.0f), sFixedUp(0.0f, 1.0f, 0.0f);
+            s32 room = -1;
+            const CubeCameraArea* at = MR::isExistMario() ? static_cast< const CubeCameraArea* >(MR::getAreaObj("CubeCamera", *MR::getPlayerPos())) : nullptr;
+            const char* zone = at != nullptr ? MR::getZoneNameFromZoneId(at->mZoneID) : nullptr;
+            if (at != nullptr && at->isValidCameraID() && stage != nullptr && zone != nullptr) {
+                for (s32 i = 0; i < (s32)(sizeof(kFixedView) / sizeof(kFixedView[0])) && room < 0; i++) {
+                    if (strcmp(stage, kFixedView[i].stage) != 0 || strcmp(zone, kFixedView[i].zone) != 0) continue;
+                    for (s32 k = 0; k < 4 && kFixedView[i].areas[k] != 0xffff; k++) {
+                        if (kFixedView[i].areas[k] == at->getCameraID()) room = i;
+                    }
                 }
-                TVec3f facing = pose->mWatchPos;
-                const AreaObj* cube = MR::getAreaObj("CubeCamera", *MR::getPlayerPos());
-                if (cube != nullptr && (cube->mFormType == AreaForm::Type_Cube1 || cube->mFormType == AreaForm::Type_Cube2)) {
-                    TDirBox3f box;
-                    MR::calcCubeWorldBox(&box, cube);
-                    facing = box._24 + box._0 * (box._30.x * 0.5f) + box._C * (box._30.y * 0.5f) + box._18 * (box._30.z * 0.5f);
+            }
+            if (room >= 0 && room != sFixedRoom) {
+                if (fixedRoomView(kFixedView[room].view, at->mZoneID, &sFixedEye, &sFixedCentre, &sFixedUp)) {
+                    port_log("vr event: fixed view c:%04x, eye %.0f %.0f %.0f, centre %.0f %.0f %.0f, up %.2f %.2f %.2f", kFixedView[room].view, sFixedEye.x,
+                             sFixedEye.y, sFixedEye.z, sFixedCentre.x, sFixedCentre.y, sFixedCentre.z, sFixedUp.x, sFixedUp.y, sFixedUp.z);
+                } else {
+                    room = -1;
                 }
+            }
+            sFixedRoom = room;
+            bool level = false;
+            for (const auto& z : kLevelZones) {
+                level = level || (stage != nullptr && zone != nullptr && strcmp(stage, z.stage) == 0 && strcmp(zone, z.zone) == 0);
+            }
+            if (level && room < 0) {
+                TVec3f up(0.0f, 1.0f, 0.0f);
+                if (at->mZoneID > 0) {
+                    MR::getZonePlacementMtx(at->mZoneID)->mult33(up, up);
+                    up.normalize();
+                }
+                flags |= PORT_GX_CAMERA_LEVEL;
+                cam[40] = up.x;
+                cam[41] = up.y;
+                cam[42] = up.z;
+            }
+            if (room >= 0) {
                 flags |= PORT_GX_CAMERA_FIXED_VIEW;
-                static const CameraParamChunk* sLoggedFixed = nullptr;
-                if (chunk != sLoggedFixed) {
-                    sLoggedFixed = chunk;
-                    port_log("vr event: fixed view %s, eye %.0f %.0f %.0f, facing %.0f %.0f %.0f", area, eye.x, eye.y, eye.z, facing.x, facing.y, facing.z);
-                }
-                cam[34] = eye.x;
-                cam[35] = eye.y;
-                cam[36] = eye.z;
-                cam[37] = facing.x;
-                cam[38] = facing.y;
-                cam[39] = facing.z;
+                cam[34] = sFixedEye.x;
+                cam[35] = sFixedEye.y;
+                cam[36] = sFixedEye.z;
+                cam[37] = sFixedCentre.x;
+                cam[38] = sFixedCentre.y;
+                cam[39] = sFixedCentre.z;
+                cam[40] = sFixedUp.x;
+                cam[41] = sFixedUp.y;
+                cam[42] = sFixedUp.z;
             } else if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
                 const CameraGeneralParam* general = chunk->mGeneralParam;
                 flags |= PORT_GX_CAMERA_TOWER;
@@ -1009,32 +1168,46 @@ void GameScene::draw3D() const {
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
-            // The field's radius of curvature at Mario, for the diorama's
-            // small planet view: how far its direction turns between two
-            // points 300 units either side of him, both ways across (a
-            // sphere's turns both ways, a cylinder's one: the larger
-            // counts).  0 where it doesn't turn (flat ground).
-            if (gravity == &field) {
-                TVec3f axis = fabsf(field.y) < 0.9f ? TVec3f(0.0f, 1.0f, 0.0f) : TVec3f(1.0f, 0.0f, 0.0f);
-                TVec3f across[2];
-                across[0] = field.cross(axis);
-                across[0].normalize();
-                across[1] = field.cross(across[0]);
-                across[1].normalize();
-                f32 turn = 0.0f;
-                for (s32 i = 0; i < 2; i++) {
-                    TVec3f a = *player + across[i] * 300.0f, b = *player - across[i] * 300.0f;
-                    TVec3f ga(0.0f, 0.0f, 0.0f), gb(0.0f, 0.0f, 0.0f);
-                    MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), a, &ga, nullptr, 0);
-                    MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), b, &gb, nullptr, 0);
-                    if (ga.dot(ga) > 1e-6f && gb.dot(gb) > 1e-6f) {
-                        ga.normalize();
-                        gb.normalize();
-                        f32 d = ga.dot(gb);
-                        turn = fmaxf(turn, acosf(d > 1.0f ? 1.0f : (d < -1.0f ? -1.0f : d)));
+            // The planet's radius, for the diorama's small planet view: only
+            // a sphere's gravity (PointGravity) makes one, its radius
+            // Mario's distance from its centre, taken as he stands on it.
+            // It holds while he is on other gravity near it (a pillar or a
+            // platform on it, whose own gravity points elsewhere) and ends
+            // once he stands under other gravity away from it, so the view
+            // never changes mid-planetoid.  The field turning across him (the
+            // way it was measured before) made a small planet of a disc's
+            // rim and of the corners between flat faces, toggling the view on
+            // and off on Good Egg's first planet.  0: none (flat).
+            {
+                static const PointGravity sSphereProbe;  // its vtable tells a sphere's gravity
+                static const PlanetGravity* sSphere = nullptr;
+                static TVec3f sSphereCentre(0.0f, 0.0f, 0.0f);
+                static f32 sSphereRadius = 0.0f;
+                static char sSphereStage[64] = "";
+                const char* stageNow = MR::getCurrentStageName();
+                if (stageNow != nullptr && strcmp(stageNow, sSphereStage) != 0) {
+                    snprintf(sSphereStage, sizeof(sSphereStage), "%s", stageNow);
+                    sSphere = nullptr;
+                }
+                if (!sUpMario && MR::isOnGroundPlayer()) {
+                    GravityInfo info;
+                    TVec3f g(0.0f, 0.0f, 0.0f);
+                    MR::calcGravityVectorOrZero(MarioAccess::getPlayerActor(), *player, &g, &info, 0);
+                    const PlanetGravity* body = info.mGravityInstance;
+                    if (body != nullptr && *(void* const*)body == *(void* const*)&sSphereProbe) {
+                        if (body != sSphere) {
+                            port_log("vr event: small planet: on a sphere's gravity, radius %.0f",
+                                     static_cast< const PointGravity* >(body)->mTranslation.distance(*player));
+                        }
+                        sSphere = body;
+                        sSphereCentre = static_cast< const PointGravity* >(body)->mTranslation;
+                        sSphereRadius = sSphereCentre.distance(*player);
+                    } else if (sSphere != nullptr && player->distance(sSphereCentre) > sSphereRadius * 1.5f + 500.0f) {
+                        port_log("vr event: small planet: off it");
+                        sSphere = nullptr;
                     }
                 }
-                cam[33] = turn > 1e-3f ? 600.0f / turn : 0.0f;
+                cam[33] = sSphere != nullptr ? sSphereRadius : 0.0f;
                 static const bool sRadiusLog = getenv("PETARI_CAMLOG") != nullptr;
                 static s32 sRadiusLogFrame = 0;
                 if (sRadiusLog && ++sRadiusLogFrame % 30 == 0) {

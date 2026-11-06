@@ -114,7 +114,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 40
+#define PORT_GX_CAMERA_WORDS 43
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
@@ -144,11 +144,15 @@ void port_gx_balloon(const float* balloon);
 // from inside, looking out (CAM_TYPE_INWARD_TOWER).
 #define PORT_GX_CAMERA_TOWER 1048576
 #define PORT_GX_CAMERA_TOWER_INWARD 2097152
-// A fixed view in a chosen camera area: words 34-36 hold the eye (the game
-// camera's own fixed eye), 37-39 the point to face (the camera area's
-// centre).  The diorama puts the player's eyes there, level, still but
-// for the head (instead of following Mario).
+// A fixed view in a chosen room (camera areas round Mario): words 34-36
+// hold the eye (at the game camera's fixed eye's depth, on the room's
+// axis), 37-39 the room's centre, 40-42 the up to hold (the room's, as the
+// game camera's: not Mario's gravity).  The diorama puts the player's
+// eyes there, level, still but for the head (instead of following Mario).
 #define PORT_GX_CAMERA_FIXED_VIEW 4194304
+// Level, in a chosen zone: words 40-42 hold the zone's up, which the
+// diorama keeps instead of Mario's gravity (as the game camera does there).
+#define PORT_GX_CAMERA_LEVEL 8388608
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

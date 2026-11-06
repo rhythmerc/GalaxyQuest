@@ -65,6 +65,24 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (xm::length(up) < 0.5f) {
         up = xm::normalize(camUp);
     }
+    // Level (PORT_GX_CAMERA_LEVEL, chosen zones): the zone's up instead of
+    // his, as the game camera keeps there; Mario walks up walls and under
+    // things in a world that does not tilt.
+    bool level = player && (cam.flags & PORT_GX_CAMERA_LEVEL) && xm::length(vec(cam.heldUp)) > 0.5f;
+    bool wasUnder = rig.levelUnder;
+    if (level) {
+        // Upside down under something there (his up more than ~70 deg below
+        // level; back past ~70 deg above): the eye goes under him, looking
+        // up at him, not inside what he hangs from; in and out behind a blink.
+        xm::Vec3 his = up;
+        up = xm::normalize(vec(cam.heldUp));
+        float d = xm::dot(his, up);
+        if (d < -0.3f) rig.levelUnder = true;
+        if (d > 0.3f) rig.levelUnder = false;
+    } else {
+        rig.levelUnder = false;
+    }
+    bool underFlip = rig.valid && rig.levelUnder != wasUnder;
     // The game camera showing something far from Mario (a demo's camera on
     // a star appearing elsewhere, a door opening; PORT_GX_CAMERA_CENTRE_PLAYER
     // off while he is there): the diorama goes to the point it watches behind
@@ -174,10 +192,12 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool returnToCamera = returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
     bool home = rig.valid && !event && rig.event && !away && !returning && rig.homeValid && angleBetween(heldForward, homeNow) > 0.17f;
 
-    // A fixed view (PORT_GX_CAMERA_FIXED_VIEW, chosen camera areas): the
-    // player's eyes at the game camera's fixed eye, facing the area's
-    // centre, level, still but for the head; in and out behind a blink.
-    bool fixedView = rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_FIXED_VIEW) != 0;
+    // A fixed view (PORT_GX_CAMERA_FIXED_VIEW, chosen rooms): the player's
+    // eyes at the room's fixed eye, facing its centre, level, with the
+    // room's up (not Mario's), still but for the head; in and out behind a
+    // blink.  Also through an event camera near Mario (a pipe's exit into
+    // the room), so it is there from the moment he arrives.
+    bool fixedView = rig.valid && centre && !flight && !rig.landing && (cam.flags & PORT_GX_CAMERA_FIXED_VIEW) != 0;
     bool fixedEnter = fixedView && !rig.fixedView;
     bool fixedLeave = rig.valid && !fixedView && rig.fixedView;
     if (fixedEnter) {
@@ -226,35 +246,12 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.lastGravity = up;
 
-    // How curved the ground is: the angle Mario's gravity turns per unit he
-    // walks on it, averaged over the last few hundred units walked (standing
-    // still keeps it; in the air it is not sampled, gravity there changes
-    // for other reasons).
-    if (centre && (cam.flags & PORT_GX_CAMERA_GROUNDED)) {
-        xm::Vec3 p = vec(cam.player);
-        if (!rig.curveSampled) {
-            rig.curvePos = p;
-            rig.curveUp = up;
-            rig.curveSampled = true;
-        } else {
-            float walked = xm::length(p - rig.curvePos);
-            if (walked > 60.0f) {
-                float turned = angleBetween(rig.curveUp, up);
-                if (turned < 0.6f) {  // not a gravity switch
-                    rig.curvature += (turned / walked - rig.curvature) * fminf(1.0f, walked / 600.0f);
-                }
-                rig.curvePos = p;
-                rig.curveUp = up;
-            }
-        }
-    } else {
-        rig.curveSampled = false;
-    }
-    // The ground's radius: the gravity field's own where the game gives it
-    // (cam.groundRadius, known standing still; taken on the ground only, as
-    // the fields between planets bend every way), else what walking measured.
-    if (centre && (cam.flags & PORT_GX_CAMERA_GROUNDED)) rig.fieldRadius = cam.groundRadius;
-    float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : rig.curvature > 1e-6f ? 1.0f / rig.curvature : 1e9f;
+    // The planet's radius: the game's (cam.groundRadius: a sphere's gravity
+    // only, held over the whole planetoid; GameScene).  Not how fast
+    // Mario's gravity turned as he walked (as before): a disc's rim and the
+    // corners between flat faces turn it as fast as a small sphere does.
+    if (centre) rig.fieldRadius = cam.groundRadius;
+    float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : 1e9f;
     rig.groundRadius = radius;
     float ramp = fmaxf(params.curveFar - params.curveNear, 1.0f);
     float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / ramp)) * params.smallPlanetView;
@@ -275,6 +272,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * blend(dt, 0.8f);
         float e0 = atan2f(-a.y, -a.z);
         float e = e0 + rig.curveAmount * (params.curveElevation - e0);
+        if (rig.levelUnder) e = -e;  // under Mario, as far below his level
         rig.anchor = {a.x, -d0 * sinf(e), -d0 * cosf(e)};
         rig.scale = params.scale * rig.curveScale;
         // The planet's centre is its radius under Mario: tilt until it is
@@ -306,7 +304,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
-    rig.snapped = cut || flip || snapTurn || fixedEnter;
+    if (fixedView) {
+        // Held still: Mario's gravity turning (walking onto a wall of the
+        // room) and snap turns change nothing, so no blink.
+        flip = false;
+        snapTurn = false;
+        rig.pendingTurn = 0.0f;
+    }
+    rig.snapped = cut || flip || snapTurn || fixedEnter || underFlip;
     if (cut) {
         rig.snapCause = !rig.valid      ? "first"
                         : teleport      ? "teleport"
@@ -325,6 +330,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         bool sudden = jump > params.gravitySnapAngle;
         rig.snapCause = sudden ? "gravity" : lag > params.maxUpLag ? "lag" : "relevel";
         rig.snapAmount = sudden ? jump : lag;
+    } else if (underFlip) {
+        rig.snapCause = rig.levelUnder ? "under" : "over";
+        rig.snapAmount = 0.0f;
     } else if (snapTurn) {
         rig.snapCause = "turn";
         rig.snapAmount = rig.pendingTurn;
@@ -374,10 +382,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.forward = fwd;  // a new area: the game camera's yaw
         }
         if (!flightAlign) rig.up = up;
-        if (!returning && !facing && !home && !flightAlign) {
-            rig.curvature = 0.0f;  // measured afresh there
-        }
-        rig.curveSampled = false;
         rig.valid = true;
     }
     if (!cut && flip) {
@@ -526,30 +530,32 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.turnRate = 0.0f;
     }
 
-    // A fixed view: the game camera's view of the area, held still and
-    // framed as a diorama, as the opening shots are.  The area's centre is
-    // where Mario usually is (the anchor's distance and height), seen from
-    // the camera's side and from its height: the world is scaled so the
-    // camera's distance to the centre is the anchor's, and tilted round the
-    // head (as on small planets) by how much more steeply the camera looks
-    // down than the anchor does, so the area sits ahead, not under the view.
-    // (The eye itself at the player's eyes put them 8 m over Good Egg's
-    // walled room, looking level at the sky.)  Nothing follows Mario.
+    // A fixed view: the room held still, as a diorama the player stands
+    // in.  The room's centre is level ahead (at the eye's height: the room
+    // vertically centred in the view), the eye where the game camera's
+    // fixed eye is along the room's axis (GameScene puts it there): the
+    // world is scaled so that distance is the anchor's.  The room's up, as
+    // the game camera's (Good Egg's walled room: Mario comes in on the
+    // ceiling, upside down).  Nothing follows Mario.
     if (fixedView) {
         xm::Vec3 eye = vec(cam.towerPoint), centre = vec(cam.towerAxis);
-        xm::Vec3 d = eye - centre;
-        xm::Vec3 flat = flatten(d, up);
-        float across = xm::length(flat), dist = xm::length(d);
+        xm::Vec3 roomUp = vec(cam.heldUp);
+        roomUp = xm::length(roomUp) > 0.5f ? xm::normalize(roomUp) : up;
+        xm::Vec3 flat = flatten(eye - centre, roomUp);
+        float across = xm::length(flat);
         xm::Vec3 a = params.anchor * (params.scale * 500.0f);
         float d0 = sqrtf(a.y * a.y + a.z * a.z);
-        float e0 = atan2f(-a.y, -a.z);                         // the anchor's angle below level
-        float ev = fmaxf(e0, atan2f(xm::dot(d, up), across));  // the camera's, no shallower
         rig.pivot = centre;
-        rig.up = up;
-        if (across > 1e-3f) rig.forward = flat * (-1.0f / across);
-        rig.anchor = {a.x, -d0 * sinf(ev), -d0 * cosf(ev)};
-        rig.tilt = ev - e0;
-        rig.scale = d0 / fmaxf(dist, 1.0f);
+        rig.up = roomUp;
+        if (across > 1e-3f) {
+            rig.forward = flat * (-1.0f / across);
+        } else {
+            xm::Vec3 f = flatten(rig.forward, roomUp);
+            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+        }
+        rig.anchor = {a.x, 0.0f, -d0};
+        rig.tilt = 0.0f;
+        rig.scale = d0 / fmaxf(across, 1.0f);
         rig.lift = 0.0f;
         rig.turnRate = 0.0f;
     }

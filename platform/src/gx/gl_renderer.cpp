@@ -1763,6 +1763,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 memcpy(&cam.groundRadius, c + 33, 4);
                 memcpy(cam.towerPoint, c + 34, 3 * 4);
                 memcpy(cam.towerAxis, c + 37, 3 * 4);
+                memcpy(cam.heldUp, c + 40, 3 * 4);
             }
             c += kCameraWords;
             break;

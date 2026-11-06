@@ -1294,8 +1294,6 @@ vr::Setting sSettings[] = {
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
     {"controllers", 0.0f, 2.0f, 0.0f, [] { return (float)sControllerStyle; }, [](float x) { sControllerStyle = (int)lroundf(x); }},
     {"turn_with_camera", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.turnWithCamera)},
-    {"tower_turn", 0.0f, 2.0f, 0.0f, [] { return (float)sRigParams.towerTurn; },
-     [](float x) { sRigParams.towerTurn = (int)lroundf(fminf(2.0f, fmaxf(0.0f, x))); }},
     {"horizon_lock", 0.0f, 90.0f, 0.0f, [] { return sRigParams.horizonLock * 57.29578f; }, [](float x) { sRigParams.horizonLock = x / 57.29578f; }},
     {"relevel_blink", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.relevelBlink)},
     {"relevel_speed", 5.0f, 180.0f, 0.0f, [] { return sRigParams.relevelRate * 57.29578f; }, [](float x) { sRigParams.relevelRate = x / 57.29578f; }},

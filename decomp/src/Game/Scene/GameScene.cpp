@@ -893,10 +893,21 @@ void GameScene::draw3D() const {
         cam[27] = cam[28] = cam[29] = 0.0f;
         cam[30] = cam[31] = cam[32] = 0.0f;
         cam[33] = 0.0f;
-        // The game camera turning round a structure (a tower, a pillar: the
-        // CAM_TYPE_*TOWER cameras, set in the stage's camera areas): the
-        // diorama can turn round it with Mario too.  Its axis comes from the
-        // area's camera parameters, as each of those cameras takes it.
+        // The game camera turning round a structure (the CAM_TYPE_*TOWER
+        // cameras, set in the stage's camera areas), in the areas chosen
+        // below: the diorama turns round it with Mario too.  Not every tower
+        // camera: the whole Comet Observatory is one, and the world turning
+        // all through it was uncomfortable; each is chosen where the
+        // structure otherwise comes between the player and Mario.  The axis
+        // comes from the area's camera parameters, as each of those cameras
+        // takes it.  (Stage, camera area as the event log names it: "vr
+        // event: camera game CAM_TYPE_TOWER c:000c".)
+        static const struct {
+            const char* stage;
+            const char* area;
+        } kTurnRound[] = {
+            {"AstroGalaxy", "c:000c"},  // the Observatory's domed tower (replay 20261106-120032, mark 1)
+        };
         cam[34] = cam[35] = cam[36] = 0.0f;
         cam[37] = 0.0f;
         cam[38] = 1.0f;
@@ -905,7 +916,13 @@ void GameScene::draw3D() const {
             CameraDirector* director = MR::getCameraDirector();
             const CameraParamChunk* chunk = director->getCurrentCameraMan() == director->mCameraManGame ? director->mCameraManGame->mChunk : nullptr;
             const char* type = chunk != nullptr ? director->mHolder->getNameStrOf(chunk->mCameraTypeIndex) : nullptr;
-            if (type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
+            const char* area = chunk != nullptr && chunk->mParamChunkID != nullptr ? chunk->mParamChunkID->mName : nullptr;
+            const char* stage = MR::getCurrentStageName();
+            bool chosen = false;
+            for (const auto& c : kTurnRound) {
+                chosen = chosen || (area != nullptr && stage != nullptr && strcmp(area, c.area) == 0 && strcmp(stage, c.stage) == 0);
+            }
+            if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
                 const CameraGeneralParam* general = chunk->mGeneralParam;
                 flags |= PORT_GX_CAMERA_TOWER;
                 if (strcmp(type, "CAM_TYPE_INWARD_TOWER") == 0) flags |= PORT_GX_CAMERA_TOWER_INWARD;

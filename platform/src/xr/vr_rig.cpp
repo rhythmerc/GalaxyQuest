@@ -174,11 +174,11 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool returnToCamera = returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
     bool home = rig.valid && !event && rig.event && !away && !returning && rig.homeValid && angleBetween(heldForward, homeNow) > 0.17f;
 
-    // Round a structure (RigParams::towerTurn): the facing from Mario's side
+    // Round a structure (RigParams::towerHalfLife): the facing from Mario's side
     // towards its axis (from inside one, away from it), turned by the snap
     // turns taken in it.  Not with Mario on the axis, nor through flights
     // and demos, which have their own facing.
-    bool tower = params.towerTurn > 0 && rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_TOWER) != 0;
+    bool tower = rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_TOWER) != 0;
     xm::Vec3 towerFacing = heldForward;
     float towerOff = 0.0f;
     if (tower) {
@@ -195,7 +195,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         }
     }
     if (!(cam.flags & PORT_GX_CAMERA_TOWER)) rig.towerBias = 0.0f;
-    bool towerStep = tower && towerOff > params.towerStepAngle * (params.towerTurn == 1 ? 1.0f : 1.5f);
+    bool towerBlink = tower && towerOff > params.towerBlinkAngle;
 
     float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
     // Moved elsewhere at once (a pipe's exit): there behind a blink, the
@@ -298,8 +298,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
-    towerStep = towerStep && !cut && !flip && !snapTurn;
-    rig.snapped = cut || flip || snapTurn || towerStep;
+    towerBlink = towerBlink && !cut && !flip && !snapTurn;
+    rig.snapped = cut || flip || snapTurn || towerBlink;
     if (cut) {
         rig.snapCause = !rig.valid      ? "first"
                         : teleport      ? "teleport"
@@ -320,7 +320,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     } else if (snapTurn) {
         rig.snapCause = "turn";
         rig.snapAmount = rig.pendingTurn;
-    } else if (towerStep) {
+    } else if (towerBlink) {
         rig.snapCause = "tower";
         rig.snapAmount = towerOff;
     }
@@ -379,7 +379,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.forward = xm::normalize(flatten(turn(rig.forward, rig.up, rig.pendingTurn), rig.up));
         if (cam.flags & PORT_GX_CAMERA_TOWER) rig.towerBias += rig.pendingTurn;
     }
-    if (towerStep) {
+    if (towerBlink) {
         xm::Vec3 f = flatten(towerFacing, rig.up);
         if (xm::length(f) > 1e-3f) rig.forward = xm::normalize(f);
     }
@@ -480,7 +480,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 f = xm::rotate(rotationBetween(prevUp, rig.up), rig.forward);
         if (params.turnWithCamera) {
             f = f + (fwd - f) * blend(dt, params.rotHalfLife);
-        } else if (tower && params.towerTurn == 2 && !rig.snapped) {
+        } else if (tower && !rig.snapped) {
             // Round a structure, smoothly: eased towards the facing, and not
             // faster than towerTurnRate.
             xm::Vec3 fl = flatten(f, rig.up), want = flatten(towerFacing, rig.up);

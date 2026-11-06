@@ -52,17 +52,22 @@ Technical notes for people working on the port. For playing, see the
   facing (Mario posing with a star towards it while you saw his back) is
   followed behind a blink (`facing`), and after the demo a blink brings
   back the facing from before it (`home`).
-- Round a structure the game camera circles (the `CAM_TYPE_*TOWER`
-  cameras: 84 of the 231 stages use the plain tower, 26 the others), the
+- Round a structure the game camera circles, in chosen camera areas, the
   facing turns with Mario after all, so the structure never comes between
-  the player and him (`tower_turn`). `GameScene` reads the camera area's
-  axis (`CameraGeneralParam::mWPoint` and `mAxis`, as each of those
+  the player and him. The `CAM_TYPE_*TOWER` cameras do this (84 of the 231
+  stages use the plain tower, 26 the others), but not every one should:
+  the whole Comet Observatory is a tower area, and the world turning all
+  through it was uncomfortable. So `GameScene` keeps a list of the areas
+  (stage and camera area, as `vr event: camera` logs it: `AstroGalaxy`
+  `c:000c`, the Observatory's domed tower), and in those it reads the
+  area's axis (`CameraGeneralParam::mWPoint` and `mAxis`, as each of those
   cameras takes it) into the camera record (`PORT_GX_CAMERA_TOWER`, words
-  34-39; `_INWARD` from inside one, facing out), and the rig faces the
-  axis from Mario's side: in 45 degree steps behind a blink (`tower`; the
-  default), or smoothly (at most 45 degrees a second, eased; a blink past
-  67 degrees, coming into one). Snap turns taken there are kept as an
-  offset from that facing.
+  34-39; `_INWARD` from inside one, facing out). The rig faces the axis
+  from Mario's side, smoothly: eased, at most 45 degrees a second, with
+  the turn vignette; a blink (`tower`) only coming into one facing more
+  than 67 degrees away. Snap turns taken there are kept as an offset from
+  that facing. Turning in 45 degree steps behind blinks was tried and
+  found awkward.
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
   camera never sends the diorama away: it stays on Mario through the

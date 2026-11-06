@@ -218,14 +218,6 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Turn with the camera** (off by default): the world turns with the game
   camera as it swings round Mario, as early versions did; off, the world
   keeps its facing and the right stick turns it in steps.
-- **Turn round towers** (Steps by default): where the game camera circles a
-  structure with Mario (a tower, a pillar, the Comet Observatory's central
-  tower), the world turns with him so the structure never comes between you
-  and him. *Steps*: each time he is 45 degrees round, the world turns to
-  face him again behind a short blink. *Smooth*: it turns gently as he
-  walks (at most 45 degrees a second; a blink when coming into one facing
-  far away). *Off*: the world keeps its facing there too. A snap turn
-  there is kept: the world turns with him, that far round.
 
 **Picture**
 
@@ -453,9 +445,6 @@ stereo_resolution = 0.8
 # early versions did); 0 keeps the world's facing, and the right stick
 # turns it in 45 degree steps.
 turn_with_camera = 0
-# Round a structure the game camera circles (a tower): 0 off, 1 in 45
-# degree steps behind a blink (the default), 2 smoothly.
-tower_turn = 1
 # Ask the headset for high CPU and GPU clock levels (Meta's SustainedHigh,
 # the CPU at 1.92 GHz on Quest 3). 0 leaves the clocks to the system, which
 # runs the CPU slower to save battery, and more frames come late.

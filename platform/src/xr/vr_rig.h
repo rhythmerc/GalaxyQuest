@@ -85,20 +85,18 @@ struct RigParams {
     // diorama's facing: the diorama turns to it behind a blink, and back to
     // the facing from before the demo after it.
     float eventTurnAngle = 1.31f;            // radians (75 deg)
-    // A game camera turning round a structure (PORT_GX_CAMERA_TOWER: the
-    // tower cameras, 84 of the game's stages use one): the diorama faces the
-    // structure's axis from Mario's side as he goes round it, as the game
-    // camera does, so it never comes between the player and him (outward
-    // from inside one, PORT_GX_CAMERA_TOWER_INWARD).  Elsewhere the yaw
-    // holds.  towerTurn: 0 off; 1 in steps, behind a blink, each time he is
-    // towerStepAngle round from the facing; 2 smoothly, eased
-    // (towerHalfLife) and at most towerTurnRate, still a blink when off by
-    // more than 1.5 steps (coming into one facing elsewhere).  A snap turn
-    // in one is kept as an offset from the facing it keeps.
-    int towerTurn = 1;
-    float towerStepAngle = 0.785f;           // radians (45 deg)
+    // Round a structure the game camera circles, where GameScene marks it
+    // (PORT_GX_CAMERA_TOWER: chosen tower camera areas, not every one; the
+    // whole Observatory is one): the diorama faces the structure's axis from
+    // Mario's side as he goes round it, as the game camera does, so it never
+    // comes between the player and him (outward from inside one,
+    // PORT_GX_CAMERA_TOWER_INWARD).  Turned smoothly, eased (towerHalfLife)
+    // and at most towerTurnRate (the turn vignette darkens the edges as it
+    // turns); a blink only coming into one facing more than towerBlinkAngle
+    // away.  A snap turn in one is kept as an offset from the facing it keeps.
     float towerHalfLife = 0.5f;              // seconds
     float towerTurnRate = 0.79f;             // radians per second (45 deg)
+    float towerBlinkAngle = 1.17f;           // radians (67 deg)
 };
 
 struct RigState {
@@ -167,7 +165,7 @@ struct RigState {
     xm::Vec3 homeForward{0, 0, -1}, homeUp{0, 1, 0};
     float overviewScale = 0.0f;  // the world's scale through an opening shot (0: none)
     xm::Vec3 lastWatch{0, 0, 0};
-    // Snap turns taken while turning round a structure (RigParams::towerTurn):
+    // Snap turns taken while turning round a structure (PORT_GX_CAMERA_TOWER):
     // the facing kept is the structure's turned by this; cleared out of one.
     float towerBias = 0.0f;
 };

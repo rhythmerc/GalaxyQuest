@@ -295,9 +295,17 @@ rendering, saved like the rest (`dev_*` lines).
   1) and **Brightness** (0.1 to 1) set it; they start at the reticle's
   yellow. The game's own star cursor on the giant screen keeps its colours.
 
-**Planet** (the button beside *Dev*): the small-planet view's tuning
-(`dev_planet_*` lines). The hints of the radii show the ground's radius
-under Mario now and how far the view is in.
+**Camera** (the button beside *Dev*): the vanilla camera, and the
+small-planet view's tuning (`dev_planet_*` lines). The hints of the radii
+show the ground's radius under Mario now and how far the view is in.
+
+- **Vanilla camera** (off, `dev_vanilla_camera`): in play your view is the
+  game's own camera, exactly as the TV showed it: its turns, scripted
+  shots, pitch and all, at the diorama's world size. You can look around
+  from it. The diorama's rig (following, levelling, blinks, the
+  small-planet view) is not used, the right stick moves the game's camera
+  as the Wii's D-pad did, and the left stick moves Mario relative to the
+  game's camera. For comparing the original camera work with the diorama's.
 
 - **Planet size** (0.40): the planet's radius in the view, as a share of
   Mario's distance from you. Larger values make it bigger.

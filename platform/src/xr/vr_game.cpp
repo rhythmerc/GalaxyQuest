@@ -445,6 +445,14 @@ bool sDevShadowPrepass = true, sDevShadowFetch = true;
 // centre.  On, each frame sets the focal point (and the fovea's size and
 // falloff, scaled to the corner) on the eye image itself.
 bool sDevFoveaCorner = false;
+// Dev: the vanilla camera (dev_vanilla_camera).  In play the player's head
+// is the game camera, as the TV showed it (its turns, scripted shots and
+// pitch included), the world at the diorama's world size; the rig is not
+// used.  sVanillaShown: this frame was placed so (sWorldFromStage valid).
+bool sDevVanilla = false;
+bool sVanillaShown = false;
+xm::Mat4 sWorldFromStage = xm::Mat4::identity();
+float sStageScale = 1.0f / 500.0f;  // metres per game unit this frame
 // 2x MSAA on the diorama's eye targets (msaa).  It was off for a while:
 // models drawn after an EFB copy vanished on the Quest 3, blamed on the
 // multisampled depth not outliving the pass break.  PETARI_MSAA_PROBE shows
@@ -974,6 +982,15 @@ std::mutex sCullLock;
 bool sCullValid = false;
 float sCullMtx[12], sCullTanX = 1.0f, sCullTanY = 1.0f;
 xm::Vec3 sMoveRight{1, 0, 0}, sMoveUp{0, 1, 0}, sMoveForward{0, 0, -1};
+bool sMoveValid = false;  // the axes above apply (not with the vanilla camera)
+
+// Stage space to the game world for this frame: the rig's, or the vanilla
+// camera's (sWorldFromStage).
+xm::Vec3 toWorld(xm::Vec3 p) { return sVanillaShown ? xm::transformPoint(sWorldFromStage, p) : vr::stageToWorld(sRig, sRigParams, p); }
+xm::Vec3 dirToWorld(xm::Vec3 d) {
+    if (!sVanillaShown) return vr::stageDirToWorld(sRig, d);
+    return xm::normalize(xm::transformPoint(sWorldFromStage, d) - xm::transformPoint(sWorldFromStage, xm::Vec3{0, 0, 0}));
+}
 
 void publishCullView(const vr::FrameInfo& frame) {
     // Centre eye in stage space.
@@ -981,16 +998,17 @@ void publishCullView(const vr::FrameInfo& frame) {
     const vr::EyeInfo& e1 = frame.eyes[1];
     xm::Vec3 pos = (e0.position + e1.position) * 0.5f;
     xm::Quat q = e0.orientation;
-    xm::Vec3 left = vr::stageDirToWorld(sRig, xm::rotate(q, {-1, 0, 0}));
-    xm::Vec3 up = vr::stageDirToWorld(sRig, xm::rotate(q, {0, 1, 0}));
-    xm::Vec3 fwd = vr::stageDirToWorld(sRig, xm::rotate(q, {0, 0, -1}));
-    xm::Vec3 p = vr::stageToWorld(sRig, sRigParams, pos);
+    xm::Vec3 left = dirToWorld(xm::rotate(q, {-1, 0, 0}));
+    xm::Vec3 up = dirToWorld(xm::rotate(q, {0, 1, 0}));
+    xm::Vec3 fwd = dirToWorld(xm::rotate(q, {0, 0, -1}));
+    xm::Vec3 p = toWorld(pos);
     std::lock_guard<std::mutex> lock(sCullLock);
     float m[12] = {left.x, up.x, fwd.x, p.x, left.y, up.y, fwd.y, p.y, left.z, up.z, fwd.z, p.z};
     memcpy(sCullMtx, m, sizeof(m));
-    sMoveRight = vr::stageDirToWorld(sRig, {1, 0, 0});
-    sMoveUp = vr::stageDirToWorld(sRig, {0, 1, 0});
-    sMoveForward = vr::stageDirToWorld(sRig, {0, 0, -1});
+    sMoveRight = dirToWorld({1, 0, 0});
+    sMoveUp = dirToWorld({0, 1, 0});
+    sMoveForward = dirToWorld({0, 0, -1});
+    sMoveValid = !sVanillaShown;  // vanilla: the game's own camera-relative moves
     // Both eyes' field of view plus a margin for head motion before the next
     // game frame is shown.
     sCullTanX = frame.cullTanX * 1.35f;
@@ -1172,7 +1190,7 @@ extern "C" int port_vr_cull_view(float* cameraMtx, float* tanHalfX, float* tanHa
 
 extern "C" int port_vr_move_axes(float* right, float* up, float* forward) {
     std::lock_guard<std::mutex> lock(sCullLock);
-    if (!sCullValid) return 0;
+    if (!sCullValid || !sMoveValid) return 0;
     const xm::Vec3* v[3] = {&sMoveRight, &sMoveUp, &sMoveForward};
     float* out[3] = {right, up, forward};
     for (int i = 0; i < 3; i++) {
@@ -1236,6 +1254,7 @@ vr::Setting sSettings[] = {
          gpu::setShadowFetch(sDevShadowFetch);
      }},
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
+    {"dev_vanilla_camera", 0.0f, 1.0f, 0.0f, FLAG(sDevVanilla)},
     {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
     {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},
     // Dev panel: the pointer's colour (pointerColor).
@@ -2137,6 +2156,7 @@ void beginFrame(const FrameInfo& frame) {
     // the setting; the diorama fills the view itself.
     float room = sPassthrough && sPassAvailable && sGiantScreen && !sShownVrMode ? 1.0f : 0.0f;
     sPassAmount = room > sPassAmount ? fminf(room, sPassAmount + dt / 0.3f) : fmaxf(room, sPassAmount - dt / 0.3f);
+    sVanillaShown = false;
     if (sVrMode && (r.camera().flags & PORT_GX_CAMERA_MENU)) {
         // The title and file select are composed for the game camera, with
         // things close in front of it: shown from it, as a 3D scene round
@@ -2165,11 +2185,24 @@ void beginFrame(const FrameInfo& frame) {
         sCutAmount = 0.0f;
         std::lock_guard<std::mutex> lock(sCullLock);
         sCullValid = false;  // the game culls with its own camera, which this is
+    } else if (sVrMode && sDevVanilla) {
+        // The vanilla camera: the game camera at the head (the stage's
+        // origin), looking ahead; nothing smoothed, levelled or held.
+        sStageScale = fmaxf(sRigParams.scale, 1e-5f);
+        sStageFromView = xm::scale(sStageScale);
+        sWorldFromStage = xm::inverse(sStageFromView * xm::fromRows3x4(r.camera().view));
+        sVanillaShown = true;
+        sRig.valid = false;  // the diorama starts afresh when switched back
+        sRig.turnRate = 0.0f;
+        sVignette = 0.0f;
+        sCutAmount = 0.0f;
+        publishCullView(frame);
     } else if (sVrMode) {
         bool wasValid = sRig.valid;
         xm::Vec3 prevPivot = sRig.pivot;
         xm::Vec3 prevUp = sRig.up;
         sStageFromView = updateRig(sRig, sRigParams, r.camera(), dt);
+        sStageScale = sRig.scale;
         logRig(wasValid, prevUp, dt);
         static const bool sRigLog = getenv("PETARI_RIGLOG") != nullptr;
         if (sRigLog && wasValid && (sRig.snapped || sRig.turnRate > 1.0f)) {
@@ -2840,7 +2873,7 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         const gpu::CameraInfo& cam = gpu::renderer().camera();
         bool dome = sVrMode && (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME);
         sRayPicks = dome;
-        sRayValid = sVrMode && (sRig.valid || dome);
+        sRayValid = sVrMode && (sRig.valid || sVanillaShown || dome);
         if (dome) {
             // Shown from the game camera (the MENU view): the room's ray
             // back through sStageFromView and the camera's view.
@@ -2850,8 +2883,8 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
             float w[6] = {o.x, o.y, o.z, d.x, d.y, d.z};
             memcpy(sRayWorld, w, sizeof(w));
         } else if (sRayValid) {
-            xm::Vec3 o = stageToWorld(sRig, sRigParams, origin);
-            xm::Vec3 d = xm::normalize(stageDirToWorld(sRig, sAimDir));
+            xm::Vec3 o = toWorld(origin);
+            xm::Vec3 d = dirToWorld(sAimDir);
             float w[6] = {o.x, o.y, o.z, d.x, d.y, d.z};
             memcpy(sRayWorld, w, sizeof(w));
         }
@@ -2882,13 +2915,18 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         // watched point (Mario) and project it with the game camera, so the
         // game's pointer ray passes through what the player aims at.
         xm::Vec3 d = xm::normalize(dir);
-        float t = xm::dot(vr::pivotInStage(sRig) - origin, d);
+        xm::Vec3 pivot = vr::pivotInStage(sRig);
+        if (sVanillaShown) {
+            const float* w0 = cam.watch;
+            pivot = xm::transformPoint(sStageFromView * xm::fromRows3x4(cam.view), xm::Vec3{w0[0], w0[1], w0[2]});
+        }
+        float t = xm::dot(pivot - origin, d);
         if (t < 0.05f) t = 0.05f;
         // The laser runs on to where the game found the first surface in its
         // way, or to where star bits aim in open space.
         bool reachKnown = port_host_time_ns() - sReachAt.load() < 250000000;
-        sAimLength = reachKnown ? fmaxf(0.05f, sReachWorld.load() * sRig.scale) : t;
-        xm::Vec3 w = stageToWorld(sRig, sRigParams, origin + d * t);
+        sAimLength = reachKnown ? fmaxf(0.05f, sReachWorld.load() * sStageScale) : t;
+        xm::Vec3 w = toWorld(origin + d * t);
         const float* v = cam.view;
         float vx = v[0] * w.x + v[1] * w.y + v[2] * w.z + v[3];
         float vy = v[4] * w.x + v[5] * w.y + v[6] * w.z + v[7];

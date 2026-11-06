@@ -272,7 +272,10 @@ void hintPlanetNow(char* out, size_t size, const char* what) {
 }
 void hintPlanetFar(char* out, size_t size) { hintPlanetNow(out, size, "Begins at"); }
 void hintPlanetNear(char* out, size_t size) { hintPlanetNow(out, size, "Whole at"); }
+// The Camera dev tab: the vanilla camera, and the small-planet view's
+// tuning (vr_rig.h, dev_planet_*).
 const Item kPlanetItems[] = {
+    {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
     {"dev_planet_size", "Planet size", "Its radius, of Mario's distance from you", kSlider, 0.1f, 1.0f, 0.02f, "%.2f"},
     {"dev_planet_vantage", "Vantage", "Your view's height over Mario's horizon", kSlider, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
      nullptr, degreesText},
@@ -291,7 +294,7 @@ const int kMaxItems = 9;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
-                     TAB("Game", kGameItems), TAB("Dev", kDevItems), TAB("Planet", kPlanetItems)};
+                     TAB("Game", kGameItems), TAB("Dev", kDevItems), TAB("Camera", kPlanetItems)};
 FITS(kScreenItems);
 FITS(kDioramaItems);
 FITS(kComfortItems);
@@ -346,7 +349,7 @@ float panelWidthM() { return kWidthAt1 * vr::hudDistance(); }
 // Layout, in texture pixels (top-down rows).  Under the title, the tabs;
 // under them the tab's settings, one row each (a slider takes two).
 const float kDefaultsX0 = 460.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDefaultsY1 = 70.0f;
-// The developer tabs (Dev, Planet) have no room in the row: their buttons
+// The developer tabs (Dev, Camera) have no room in the row: their buttons
 // are in the title's, between it and Defaults.
 const int kRowTabs = 5;
 const float kTitleTabX0[] = {268.0f, 348.0f}, kTitleTabX1[] = {340.0f, 452.0f};

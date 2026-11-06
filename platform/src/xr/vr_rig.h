@@ -52,7 +52,7 @@ struct RigParams {
     // gravity turns as he walks; curveFar and nearer radii (game units)
     // bring the view in from 0 to smallPlanetView at curveNear and below
     // (Megaleg's Moon's first planet: about 2000 on its cage).  All on the
-    // Dev settings' Planet tab (dev_planet_*).
+    // Dev settings' Camera tab (dev_planet_*).
     float smallPlanetView = 1.0f;            // 0 = off
     float curvePlanetRadius = 0.4f;          // of Mario's distance from the eye
     float curveElevation = 0.44f;            // radians (25 deg)

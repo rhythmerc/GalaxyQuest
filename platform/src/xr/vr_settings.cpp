@@ -217,6 +217,7 @@ const Item kPictureItems[] = {
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},
     {"high_clocks", "High clocks", "Faster CPU and GPU; from the next start", kSwitch},
     {"dev_symmetric_fov", "Same view both eyes", "Symmetric projection; from the next start", kSwitch},
+    {"dev_visibility_mask", "Visibility mask", "Nothing drawn where the lenses hide", kSwitch},
 };
 const Item kGameItems[] = {
     {"language", "Language", nullptr, kStepper, 0, 0, 0, nullptr, severalLanguages, hintLanguage, languageOptions, languageText, languageGet,

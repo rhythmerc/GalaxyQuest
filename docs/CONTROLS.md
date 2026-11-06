@@ -258,6 +258,12 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   less work (Meta measures 5-15% where geometry is the cost). It takes
   effect the next time the app starts; the log says
   `vr: symmetric projection: fov ...` with how much wider.
+- **Visibility mask** (off, `dev_visibility_mask`; a test): nothing is
+  drawn where the headset's lenses hide the picture (the runtime's hidden
+  area, `XR_KHR_visibility_mask`), nor, with *Same view both eyes*,
+  outside each eye's own field of view: those pixels are marked nearest
+  in the depth buffer before the scene, so the GPU skips them. Applies at
+  once.
 
 **Game**
 

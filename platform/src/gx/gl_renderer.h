@@ -132,6 +132,13 @@ struct EyeView {
 void setShadowPrepass(bool on);
 void setShadowFetch(bool on);
 bool shadowFetchSupported();
+// The headset's visibility mask (XR_KHR_visibility_mask): `count` vertices
+// (x, y in the eye's clip space, three a triangle) the lenses hide in eye
+// `eye`'s view, written at the nearest depth into the VR eyes' EFB so
+// nothing is shaded there; setEyeMaskOn switches it (off by default).
+// The renderer's thread.
+void setEyeMask(int eye, const float* xy, int count);
+void setEyeMaskOn(bool on);
 
 class Renderer {
 public:

@@ -32,6 +32,7 @@ bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
 std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true};
+std::atomic<bool> gEyeMask{false};  // setEyeMaskOn
 bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
 bool gCopiesAsRecorded = false;
 bool gSnapshotBlit = debugEnv("PETARI_SNAP_BLIT") != nullptr;
@@ -364,6 +365,17 @@ struct Renderer::Impl {
     FramebufferTextureMultiview framebufferTextureMultiview = nullptr;
     GLuint copyProgramMv = 0;
     GLint copyRectLocMv = -1, copyModeLocMv = -1;
+    // The headset's visibility mask (Renderer::setEyeMask): the triangles
+    // each eye's lenses hide, in its clip space, written at the nearest
+    // depth into a VR eye's EFB before its first draw through the eye's
+    // camera after each clear (maskPending in the replay), so nothing is
+    // shaded there.  Not at the clear itself: the game's off-screen passes
+    // (Mario's shadow, captures) draw into corners of the EFB first.
+    GLuint maskProg = 0, maskProgMv = 0, maskVao = 0, maskVbo = 0;
+    std::vector<float> maskXY[2];
+    int maskFirst[2] = {0, 0}, maskCount[2] = {0, 0};
+    bool maskDirty = false;
+    void drawEyeMask(EfbTarget& t, bool multiview, int eyeIndex);
     // MSAA on the eye targets.  Rendering to textures multisampled: EXT_
     // multisampled_render_to_texture2 (depth textures too) for a single
     // layer, OVR_multiview_multisampled_render_to_texture for multiview.
@@ -532,6 +544,22 @@ void Renderer::Impl::init() {
     copyRectLoc = glGetUniformLocation(copyProgram, "u_rect");
     copyModeLoc = glGetUniformLocation(copyProgram, "u_mode");
     glGenVertexArrays(1, &copyVao);
+    {
+        GLuint mvs = compileShader(GL_VERTEX_SHADER,
+                                   "#version 320 es\nlayout(location = 0) in vec3 a_pos;\nvoid main() { gl_Position = vec4(a_pos.xy, -1.0, 1.0); }\n");
+        GLuint mfs = compileShader(GL_FRAGMENT_SHADER, "#version 320 es\nvoid main() {}\n");
+        maskProg = linkProgram(mvs, mfs);
+        glDeleteShader(mvs);
+        glDeleteShader(mfs);
+        glGenVertexArrays(1, &maskVao);
+        glGenBuffers(1, &maskVbo);
+        glBindVertexArray(maskVao);
+        glBindBuffer(GL_ARRAY_BUFFER, maskVbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
 
     // Multiview: the extension, and the copy program reading the layer of
     // the view it draws.
@@ -558,6 +586,16 @@ void Renderer::Impl::init() {
         glDeleteShader(mfs);
         copyRectLocMv = glGetUniformLocation(copyProgramMv, "u_rect");
         copyModeLocMv = glGetUniformLocation(copyProgramMv, "u_mode");
+        GLuint mmvs = compileShader(GL_VERTEX_SHADER,
+                                    "#version 320 es\n#extension GL_OVR_multiview2 : require\nlayout(num_views = 2) in;\n"
+                                    "layout(location = 0) in vec3 a_pos;\n"
+                                    "void main() {\n"
+                                    "    gl_Position = uint(a_pos.z) == gl_ViewID_OVR ? vec4(a_pos.xy, -1.0, 1.0) : vec4(2.0, 2.0, 2.0, 0.0);\n"
+                                    "}\n");
+        GLuint mmfs = compileShader(GL_FRAGMENT_SHADER, "#version 320 es\nvoid main() {}\n");
+        maskProgMv = linkProgram(mmvs, mmfs);
+        glDeleteShader(mmvs);
+        glDeleteShader(mmfs);
         if (!copyProgramMv) framebufferTextureMultiview = nullptr;
     }
     port_log("gl: multiview %s", framebufferTextureMultiview ? "available" : mv2 ? "off (PETARI_NO_MULTIVIEW)" : "not supported");
@@ -2312,6 +2350,45 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
 // no draw sampling one) and a part target of efb's scale covering what they
 // copy.  Null if the frame has no such section.  It starts from the
 // frame's clear instead of whatever the scene left in that corner.
+// The visibility mask into the VR eye's EFB `t` (see maskProg): both eyes'
+// layers in a multiview pass, else eye `eyeIndex`'s.  Leaves GL state the
+// replay has to forget.
+void Renderer::Impl::drawEyeMask(EfbTarget& t, bool multiview, int eyeIndex) {
+    if (maskDirty) {
+        std::vector<float> v;
+        for (int e = 0; e < 2; e++) {
+            maskFirst[e] = (int)(v.size() / 3);
+            maskCount[e] = (int)(maskXY[e].size() / 2);
+            for (size_t i = 0; i + 1 < maskXY[e].size(); i += 2) {
+                v.push_back(maskXY[e][i]);
+                v.push_back(maskXY[e][i + 1]);
+                v.push_back((float)e);
+            }
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, maskVbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(v.size() * sizeof(float)), v.empty() ? nullptr : v.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        maskDirty = false;
+    }
+    GLuint prog = multiview ? maskProgMv : maskProg;
+    int first = multiview ? 0 : maskFirst[eyeIndex & 1];
+    int count = multiview ? maskCount[0] + maskCount[1] : maskCount[eyeIndex & 1];
+    if (!prog || count == 0) return;
+    glViewport(-t.originX, -t.originY, t.width, t.height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_STENCIL_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_ALWAYS);
+    glDepthMask(GL_TRUE);
+    glUseProgram(prog);
+    glBindVertexArray(maskVao);
+    glDrawArrays(GL_TRIANGLES, first, count);
+    glBindVertexArray(0);
+}
+
 EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* first, int* last, Renderer& r) {
     const std::vector<Item>& items = cur->items;
     int b = -1, e = -1;
@@ -2465,6 +2542,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     int stripFirst = -1, stripLast = -1;
     EfbTarget* strip = vrEye && gShadowPrepass.load() && !gCopiesAsRecorded ? prepareStrip(efb, multiview, &stripFirst, &stripLast, r) : nullptr;
     clearTarget(strip ? *strip : efb, false);
+    bool maskPending = vrEye && gEyeMask.load();  // the visibility mask before the next draw through the eye camera
     // The HUD target is cleared when its first draw comes (or at the end),
     // so the EFB's pass is not broken by it before the scene is drawn.
     bool hudCleared = hudMode != HudMode::Target;
@@ -2751,6 +2829,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         if (index < 0) {
             // The outline is done: on to the eyes.
             clearTarget(efb, false);
+            maskPending = vrEye && gEyeMask.load();
             cur = &efb;
             bound = &efb;
             gs.forget();
@@ -2759,6 +2838,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         const Item& it = items[index];
         if (it.type == IT_MARKER && (it.marker == MARK_ZCLEAR_BEGIN || it.marker == MARK_ZCLEAR_END)) {
             inZClear = it.marker == MARK_ZCLEAR_BEGIN;
+            if (!inZClear && !skipZClear) maskPending = vrEye && gEyeMask.load();  // its quad wrote the depth
             continue;
         }
         if (inZClear && skipZClear) {
@@ -2871,6 +2951,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             }
             bindCur();
             doCopy(it, *cur, r, eye != nullptr);
+            maskPending = vrEye && gEyeMask.load();  // (a copy may clear the depth)
             bound = nullptr;  // doCopy bound others
             lastProgram = ~0u;
             lastVao = ~0u;
@@ -2883,6 +2964,13 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         bindCur();
         EfbTarget& t = *cur;
         float fx = (float)t.width / (float)nativeW, fy = (float)t.height / (float)nativeH;
+        if (maskPending && it.useVr && vrEye && cur == &efb) {
+            drawEyeMask(t, multiview, eye->index);
+            maskPending = false;
+            lastProgram = ~0u;
+            lastVao = ~0u;
+            gs.forget();
+        }
         if (it.useVr && vrEye) {
             setViewport(-t.originX, -t.originY, t.width, t.height);
             setScissor(false, 0, 0, 0, 0);
@@ -3029,6 +3117,14 @@ static Renderer::Impl* sImpl;
 void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
 void setShadowFetch(bool on) { gShadowFetch.store(on); }
 bool shadowFetchSupported() { return gHasFetch; }
+void setEyeMaskOn(bool on) { gEyeMask.store(on); }
+void setEyeMask(int eye, const float* xy, int count) {
+    if (!sImpl || eye < 0 || eye > 1) return;
+    std::vector<float>& m = sImpl->maskXY[eye];
+    if ((int)m.size() == count * 2 && (count == 0 || memcmp(m.data(), xy, count * 2 * sizeof(float)) == 0)) return;
+    m.assign(xy, xy + count * 2);
+    sImpl->maskDirty = true;
+}
 
 bool Renderer::init() {
     if (!sImpl) {

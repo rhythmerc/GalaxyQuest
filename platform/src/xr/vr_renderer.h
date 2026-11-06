@@ -142,6 +142,13 @@ bool highClocks();
 // Dev: both eyes render one field of view (dev_symmetric_fov), read when
 // the eye images are made.
 bool symmetricFov();
+// The headset's visibility mask (XR_KHR_visibility_mask, used with the Dev
+// switch dev_visibility_mask): view `eye`'s hidden triangles in its tangent
+// space (x, y at z = -1; `count` vertices, three a triangle; none: no
+// mask); and the eye's own field of view (tangents) while it renders a
+// wider one (symmetric projection), outside which is hidden too.
+void setVisibilityMask(int eye, const float* tangentXY, int count);
+void setEyeOwnFov(int eye, float tanLeft, float tanRight, float tanDown, float tanUp);
 // The right stick's camera turns swapped (invert_camera).
 bool invertCamera();
 // Controller speed needed for a spin gesture, m/s (spin_shake_strength).

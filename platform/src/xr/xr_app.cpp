@@ -157,6 +157,9 @@ struct App {
     // render that much wider (symRatio) than the recommended size
     // (eyeBaseW/H at the swapchain scale), in images made with headroom.
     bool symFov = false;
+    // XR_KHR_visibility_mask: the triangles each view's lenses hide.
+    bool hasVisibilityMask = false;
+    PFN_xrGetVisibilityMaskKHR xrGetVisibilityMaskKHR = nullptr;
     float symRatioX = 1.0f, symRatioY = 1.0f;
     int32_t eyeBaseW = 0, eyeBaseH = 0;
     // Fixed foveated rendering on them (XR_FB_foveation, with its level
@@ -390,6 +393,12 @@ void initInstance(App& a) {
         enable.push_back(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
         enable.push_back(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
     }
+    // The lenses' hidden area of each view (the Dev switch
+    // dev_visibility_mask; fetchVisibilityMasks).
+    a.hasVisibilityMask = hasExtension(exts, XR_KHR_VISIBILITY_MASK_EXTENSION_NAME);
+    if (a.hasVisibilityMask) {
+        enable.push_back(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME);
+    }
     std::string names;
     for (const auto& e : exts) {
         names += ' ';
@@ -414,6 +423,10 @@ void initInstance(App& a) {
     ci.enabledExtensionCount = (uint32_t)enable.size();
     ci.enabledExtensionNames = enable.data();
     XR_CHECK(xrCreateInstance(&ci, &a.instance));
+    if (a.hasVisibilityMask) {
+        xrGetInstanceProcAddr(a.instance, "xrGetVisibilityMaskKHR", (PFN_xrVoidFunction*)&a.xrGetVisibilityMaskKHR);
+        a.hasVisibilityMask = a.xrGetVisibilityMaskKHR != nullptr;
+    }
     if (a.hasFoveation) {
         xrGetInstanceProcAddr(a.instance, "xrCreateFoveationProfileFB", (PFN_xrVoidFunction*)&a.xrCreateFoveationProfileFB);
         xrGetInstanceProcAddr(a.instance, "xrDestroyFoveationProfileFB", (PFN_xrVoidFunction*)&a.xrDestroyFoveationProfileFB);
@@ -661,6 +674,8 @@ void initActions(App& a) {
     suggest(a, "/interaction_profiles/oculus/touch_controller", false);
 }
 
+void fetchVisibilityMasks(App& a);
+
 void initSession(App& a) {
 #ifdef __ANDROID__
     XrGraphicsBindingOpenGLESAndroidKHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
@@ -688,6 +703,7 @@ void initSession(App& a) {
     att.countActionSets = 1;
     att.actionSets = &a.actionSet;
     XR_CHECK(xrAttachSessionActionSets(a.session, &att));
+    fetchVisibilityMasks(a);
     for (int h = 0; h < 2; h++) {
         XrActionSpaceCreateInfo asci{XR_TYPE_ACTION_SPACE_CREATE_INFO};
         asci.action = a.aimPoseAction;
@@ -1335,6 +1351,9 @@ void handleEvents(App& a, bool& quit) {
             a.displayHz = rc->toDisplayRefreshRate;
             break;
         }
+        case XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR:
+            fetchVisibilityMasks(a);
+            break;
         case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED: {
             // Controllers put down (hands take over) or picked up again.
             for (int h = 0; h < 2; h++) {
@@ -1467,6 +1486,42 @@ void updateAppSpace(App& a, XrTime time) {
 }
 
 // Eye poses and fields of view at `time`.
+// The hidden-area triangles of both views (XR_KHR_visibility_mask), in
+// their tangent space, to vr::setVisibilityMask; again when the runtime says
+// they changed.
+void fetchVisibilityMasks(App& a) {
+    if (!a.hasVisibilityMask) return;
+    for (uint32_t e = 0; e < 2; e++) {
+        XrVisibilityMaskKHR m{XR_TYPE_VISIBILITY_MASK_KHR};
+        XrResult r = a.xrGetVisibilityMaskKHR(a.session, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, e, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR,
+                                              &m);
+        if (XR_FAILED(r)) {
+            port_log("vr: visibility mask of view %u: error %d", e, (int)r);
+            continue;
+        }
+        std::vector<XrVector2f> verts(m.vertexCountOutput);
+        std::vector<uint32_t> idx(m.indexCountOutput);
+        m.vertexCapacityInput = (uint32_t)verts.size();
+        m.vertices = verts.data();
+        m.indexCapacityInput = (uint32_t)idx.size();
+        m.indices = idx.data();
+        if (verts.empty() || idx.empty() ||
+            XR_FAILED(a.xrGetVisibilityMaskKHR(a.session, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, e, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &m))) {
+            vr::setVisibilityMask((int)e, nullptr, 0);
+            continue;
+        }
+        std::vector<float> tris;
+        tris.reserve(idx.size() * 2);
+        for (uint32_t i : idx) {
+            if (i >= verts.size()) continue;
+            tris.push_back(verts[i].x);
+            tris.push_back(verts[i].y);
+        }
+        vr::setVisibilityMask((int)e, tris.data(), (int)(tris.size() / 2));
+        port_log("vr: visibility mask of view %u: %zu triangles", e, tris.size() / 6);
+    }
+}
+
 void locateViews(App& a, XrTime time, XrView views[2]) {
     views[0] = {XR_TYPE_VIEW};
     views[1] = {XR_TYPE_VIEW};
@@ -1491,6 +1546,9 @@ void locateViews(App& a, XrTime time, XrView views[2]) {
         float rx = 1.0f, ry = 1.0f;
         for (int e = 0; e < 2; e++) {
             const XrFovf& f = views[e].fov;
+            // (Its own field of view: the visibility mask hides what lies
+            // outside it too.)
+            vr::setEyeOwnFov(e, tanf(f.angleLeft), tanf(f.angleRight), tanf(f.angleDown), tanf(f.angleUp));
             rx = fmaxf(rx, (tanf(u.angleRight) - tanf(u.angleLeft)) / (tanf(f.angleRight) - tanf(f.angleLeft)));
             ry = fmaxf(ry, (tanf(u.angleUp) - tanf(u.angleDown)) / (tanf(f.angleUp) - tanf(f.angleDown)));
             views[e].fov = u;

@@ -452,6 +452,15 @@ bool sDevShadowPrepass = true, sDevShadowFetch = true;
 // centre.  On, each frame sets the focal point (and the fovea's size and
 // falloff, scaled to the corner) on the eye image itself.
 bool sDevFoveaCorner = false;
+// Dev: the headset's visibility mask (dev_visibility_mask): what each eye's
+// lenses hide, from the runtime in its tangent space (setVisibilityMask),
+// plus, with symmetric projection, what lies outside the eye's own field
+// of view (setEyeOwnFov), goes to the renderer in the eye's clip space
+// (gpu::setEyeMask) so nothing is shaded there.
+bool sDevVisibilityMask = false;
+std::vector<float> sMaskTangent[2];  // x, y per vertex, three a triangle
+bool sOwnFovKnown[2] = {false, false};
+float sOwnFov[2][4];  // tangents: left, right, down, up
 // Dev: the vanilla camera (dev_vanilla_camera).  In play the player's head
 // is the game camera, as the TV showed it (its turns, scripted shots and
 // pitch included), the world at the diorama's world size; the rig is not
@@ -1318,6 +1327,7 @@ vr::Setting sSettings[] = {
          gpu::setShadowFetch(sDevShadowFetch);
      }},
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
+    {"dev_visibility_mask", 0.0f, 1.0f, 0.0f, FLAG(sDevVisibilityMask)},
     {"dev_vanilla_camera", 0.0f, 1.0f, 0.0f, FLAG(sDevVanilla)},
     {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
     {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},
@@ -2468,9 +2478,59 @@ bool renderDirect(const FrameInfo& frame) {
     return done;
 }
 
+// The visibility mask in each eye's clip space for this frame (see
+// sDevVisibilityMask).
+void updateEyeMask(const FrameInfo& frame) {
+    gpu::setEyeMaskOn(sDevVisibilityMask);
+    if (!sDevVisibilityMask) return;
+    for (int e = 0; e < 2; e++) {
+        std::vector<float> t = sMaskTangent[e];
+        if (sOwnFovKnown[e]) {
+            // Outside the eye's own field of view (symmetric projection):
+            // four bands round it, out past any view.
+            const float* f = sOwnFov[e];
+            const float big = 20.0f;
+            auto rect = [&t](float x0, float y0, float x1, float y1) {
+                const float q[12] = {x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1};
+                t.insert(t.end(), q, q + 12);
+            };
+            rect(-big, -big, f[0], big);
+            rect(f[1], -big, big, big);
+            rect(f[0], -big, f[1], f[2]);
+            rect(f[0], f[3], f[1], big);
+        }
+        const xm::Mat4& p = frame.eyes[e].proj;
+        std::vector<float> clip(t.size());
+        for (size_t i = 0; i + 1 < t.size(); i += 2) {
+            float x = t[i], y = t[i + 1];
+            float cx = p.at(0, 0) * x + p.at(0, 1) * y - p.at(0, 2) + p.at(0, 3);
+            float cy = p.at(1, 0) * x + p.at(1, 1) * y - p.at(1, 2) + p.at(1, 3);
+            float cw = p.at(3, 0) * x + p.at(3, 1) * y - p.at(3, 2) + p.at(3, 3);
+            clip[i] = cx / cw;
+            clip[i + 1] = cy / cw;
+        }
+        gpu::setEyeMask(e, clip.data(), (int)(clip.size() / 2));
+    }
+}
+
+void setVisibilityMask(int eye, const float* tangentXY, int count) {
+    if (eye < 0 || eye > 1) return;
+    sMaskTangent[eye].assign(tangentXY, tangentXY + (tangentXY ? count * 2 : 0));
+}
+
+void setEyeOwnFov(int eye, float tanLeft, float tanRight, float tanDown, float tanUp) {
+    if (eye < 0 || eye > 1) return;
+    sOwnFov[eye][0] = tanLeft;
+    sOwnFov[eye][1] = tanRight;
+    sOwnFov[eye][2] = tanDown;
+    sOwnFov[eye][3] = tanUp;
+    sOwnFovKnown[eye] = true;
+}
+
 void prepareEyes(const FrameInfo& frame) {
     sStereoDone = false;
     sDirectDone = false;
+    updateEyeMask(frame);
     gpu::Renderer& r = gpu::renderer();
     if (!sMultiview || !r.hasFrame() || !sVrMode || sEyes.width != sEye[0].width || sEyes.height != sEye[0].height) {
         return;

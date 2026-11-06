@@ -15,6 +15,10 @@
 #             (mark1) in lockstep (game time, as in the headset), a capture
 #             every 6 frames (0.1 s)
 #   no marks: unbound to 10 s before the end (tail), then a capture a second
+# MARK=<n>: that mark instead of the first (fast to its lead, lockstep and
+# captures from there to 3 s after it).  PETARI_REPLAY_LEAD alone only
+# moves the leads, not where the captures start: aimed at a later mark
+# without MARK, a replay captures in lockstep all the way from mark 1.
 # Milestones: lead1.. and mark1.. (marks), tail, drift (Mario left the
 # tape), end (the tape ran out).  Output in out/scn/<NAME>/ (NAME: replay-<folder>).
 set -u
@@ -24,7 +28,8 @@ DIR=${1%/}
 shift
 [ -f "$DIR/tape.bin" ] || { echo "no tape at $DIR/tape.bin" >&2; exit 1; }
 NAME=replay-$(basename "$DIR")
-for a in "$@"; do case $a in NAME=*) NAME=${a#NAME=} ;; esac; done
+MARK=1
+for a in "$@"; do case $a in NAME=*) NAME=${a#NAME=} ;; MARK=*) MARK=${a#MARK=} ;; esac; done
 
 # The settings file: a copy, so nothing the run does writes to the replay.
 mkdir -p out/replay-ini
@@ -33,11 +38,11 @@ rm -f "$INI"
 [ -f "$DIR/petari_vr.ini" ] && cp "$DIR/petari_vr.ini" "$INI"
 
 MARKS=$(python3 tools/tape.py "$DIR" marks | wc -l)
-ARGS=(NAME="$NAME" SEED="$DIR/nand" PETARI_BOOT=0 PETARI_REPLAY="$DIR" PETARI_VRINI="$INI" PETARI_XRSIM=1 PETARI_XRSIM_LAYERS=1 EXPECT=end
+ARGS=(NAME="$NAME" SEED="$DIR/nand" PETARI_BOOT=0 PETARI_REPLAY="$DIR" PETARI_REPLAY_PIN=1 PETARI_VRINI="$INI" PETARI_XRSIM=1 PETARI_XRSIM_LAYERS=1 EXPECT=end
       SECONDS=$(( $(python3 tools/tape.py "$DIR" | sed -n 's/^\([0-9]*\) frames.*/\1/p') / 60 * 3 + 120 )))
 if [ "$MARKS" -gt 0 ]; then
-  ARGS+=(PETARI_FAST_UNTIL=lead1 PETARI_SHOT_FROM=lead1 PETARI_SHOT_MS=600000 PETARI_LOCKSTEP_FROM=lead1 PETARI_LOCKSTEP_SHOT=6
-         PETARI_EXIT_AT=mark1+3 EXPECT=mark1)
+  ARGS+=(PETARI_FAST_UNTIL=lead$MARK PETARI_SHOT_FROM=lead$MARK PETARI_SHOT_MS=600000 PETARI_LOCKSTEP_FROM=lead$MARK PETARI_LOCKSTEP_SHOT=6
+         PETARI_EXIT_AT=mark$MARK+3 EXPECT=mark$MARK)
 else
   ARGS+=(PETARI_FAST_UNTIL=tail PETARI_SHOT_FROM=tail PETARI_SHOT_MS=1000 PETARI_EXIT_AT=end+1)
 fi

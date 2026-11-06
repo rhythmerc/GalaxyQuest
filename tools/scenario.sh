@@ -50,6 +50,15 @@ for a in "$@"; do put "$a"; done
 
 NAME=${KV[NAME]:-$(basename "$SCN" .env)}
 SECS=${KV[SECONDS]:-120}
+
+# Not on a nearly full disk: a run's captures can be gigabytes (the game
+# stops capturing below PETARI_MIN_FREE_GB too, headless.c).
+MINFREE=${KV[PETARI_MIN_FREE_GB]:-20}
+FREEGB=$(df -P -BG out 2> /dev/null | awk 'NR == 2 { sub("G", "", $4); print $4 }')
+if [ -n "$FREEGB" ] && [ "$FREEGB" -lt "${MINFREE%.*}" ]; then
+  echo "only ${FREEGB} GB free on the disk under out/ (PETARI_MIN_FREE_GB ${MINFREE}): not starting $NAME" >&2
+  exit 1
+fi
 SEED=${KV[SEED]:-out/seed-astro/testnand}
 DATA=${KV[DATA]:-out/cooked-eu}
 EXPECT=${KV[EXPECT]:-play}

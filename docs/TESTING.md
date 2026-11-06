@@ -302,7 +302,10 @@ drift check) and the player's marks. Code: `port/replay.h`,
   with a capture every 0.1 s to 3 s after it (`mark1+3`). Without, a
   capture every 5 s to the end. Override with the usual keys
   (`PETARI_SHOT_FROM=lead2`, `PETARI_EXIT_AT=mark2+3`,
-  `PETARI_REPLAY_LEAD=10`). Up to there it runs unbound
+  `PETARI_REPLAY_LEAD=10`). For a later mark use `MARK=<n>`: it moves the
+  fast run, the lockstep, the captures and the exit to that mark together.
+  `PETARI_REPLAY_LEAD` alone only moves the leads: aimed at mark 9 without
+  `MARK=9`, a replay captures in lockstep all the way from mark 1. Up to there it runs unbound
   (`PETARI_FAST_UNTIL`): each frame straight after the last, nothing drawn,
   about 30 game seconds a wall second. Without marks it runs unbound to
   10 s before the end (`tail`), then captures a second apart.
@@ -347,6 +350,13 @@ headset's ARM does, so the two compute the same.
 - **Audio is silent** in desktop test runs (dummy driver). Don't enable
   `PETARI_AUDIO` unless the test is about sound; the user doesn't want
   test runs making noise.
+- **Captures can fill the disk.** A replay left capturing in lockstep from
+  mark 1 (see `MARK=<n>`) wrote 3360x1760 pictures ten times a game
+  second for an hour and filled all of `/var/home`. Now a run doesn't
+  start with under 20 GB free (`tools/scenario.sh`), and the game stops
+  capturing and ends the run (exit status 3, failing) below
+  `PETARI_MIN_FREE_GB` (20) free or after `PETARI_MAX_SHOTS` (5000)
+  captures.
 - **Two headless runs at once share the shader cache**
   (`~/.cache/GalaxyQuest/headless_shaders.bin`). Only the first writes it
   (a lock beside it, `.lock`; the others log that they only read it).

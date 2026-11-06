@@ -21,6 +21,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/statvfs.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -140,6 +141,39 @@ static const uintptr_t kWindowBase = 0x80000000u;
 static const size_t kWindowSize = 0x60010000u;
 static const uintptr_t kLibBase = 0x98000000u;
 static const size_t kLibSize = 0x08000000u;
+
+// Captures stop (and the run ends, failing) before they fill the disk:
+// once free space under the output falls below PETARI_MIN_FREE_GB (20), or
+// PETARI_MAX_SHOTS (5000) have been written.  A replay left capturing in
+// lockstep for an hour once filled the whole disk (3360x1760 pictures ten
+// times a game second).  Free space is checked every 25 captures.
+static int gCaptureStop = 0;
+static int captureAllowed(const char* nandDir, int written) {
+    static int maxShots = -1;
+    static double minFreeGb = -1.0;
+    if (maxShots < 0) {
+        maxShots = getenv("PETARI_MAX_SHOTS") ? atoi(getenv("PETARI_MAX_SHOTS")) : 5000;
+        minFreeGb = getenv("PETARI_MIN_FREE_GB") ? atof(getenv("PETARI_MIN_FREE_GB")) : 20.0;
+    }
+    if (gCaptureStop) return 0;
+    if (maxShots > 0 && written >= maxShots) {
+        fprintf(stderr, "headless: %d captures written (PETARI_MAX_SHOTS): stopping the run\n", written);
+        gCaptureStop = 1;
+        return 0;
+    }
+    if (written % 25 == 0) {
+        struct statvfs st;
+        if (statvfs(nandDir, &st) == 0) {
+            double freeGb = (double)st.f_bavail * (double)st.f_frsize / 1e9;
+            if (freeGb < minFreeGb) {
+                fprintf(stderr, "headless: %.1f GB free on the output's disk (PETARI_MIN_FREE_GB %.0f): stopping the run\n", freeGb, minFreeGb);
+                gCaptureStop = 1;
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
 
 int main(int argc, char** argv) {
     if (argc < 3) {
@@ -326,6 +360,7 @@ int main(int argc, char** argv) {
             retrace();
             for (int wait = 0; wait < 2000 && recordingFrame() == before; wait++) usleep(500);
             if (lockFrames % lockShot == 0) {
+                if (!captureAllowed(argv[2], shotIndex + lockFrames / lockShot)) break;
                 snprintf(shot, sizeof(shot), "%s/../shots/lock_%05d_xr.png", argv[2], lockFrames / lockShot);
                 xrsimFn(shot, 1, 0.0f, -20.0f);
             } else {
@@ -349,6 +384,7 @@ int main(int argc, char** argv) {
             continue;
         }
         nextShot += intervalMs;
+        if (render && !captureAllowed(argv[2], shotIndex + (lockFrames + lockShot - 1) / lockShot)) break;
         if (render) {
             snprintf(shot, sizeof(shot), "%s/../shots/frame_%03d.png", argv[2], shotIndex);
             render(shot, 2);
@@ -378,5 +414,5 @@ int main(int argc, char** argv) {
     if (summary) summary();
     if (replayStop) replayStop();
     fprintf(stderr, "headless: %.1f s elapsed, exiting\n", (nowMs() - start) / 1000.0);
-    _exit(0);
+    _exit(gCaptureStop ? 3 : 0);
 }

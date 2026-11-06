@@ -139,6 +139,9 @@ float refreshRate();
 void setRefreshRates(const float* rates, int count);
 int refreshRates(float* rates, int max);
 bool highClocks();
+// Dev: both eyes render one field of view (dev_symmetric_fov), read when
+// the eye images are made.
+bool symmetricFov();
 // The right stick's camera turns swapped (invert_camera).
 bool invertCamera();
 // Controller speed needed for a spin gesture, m/s (spin_shake_strength).

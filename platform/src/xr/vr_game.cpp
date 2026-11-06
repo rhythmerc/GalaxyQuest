@@ -439,6 +439,9 @@ float sVignetteStrength = 1.0f;
 float sResolution = 1.6f;     // largest eye size, relative to the headset's recommended one
 float sRefreshRate = 120.0f;  // requested display refresh rate, Hz
 bool sHighClocks = true;      // ask for Meta's SustainedHigh CPU/GPU levels
+// Dev: symmetric projection (dev_symmetric_fov): both eyes render the same
+// field of view, the union of theirs (xr_app.cpp); from the next start.
+bool sSymmetricFov = false;
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
 // Dev panel switches (see gpu::setShadowPrepass and the others).
@@ -1299,6 +1302,7 @@ vr::Setting sSettings[] = {
     {"min_resolution", 0.5f, 1.25f, 0.0f, NUMBER(sMinScale)},
     {"refresh_rate", 60.0f, 144.0f, 0.0f, NUMBER(sRefreshRate)},
     {"high_clocks", 0.0f, 1.0f, 0.0f, FLAG(sHighClocks)},
+    {"dev_symmetric_fov", 0.0f, 1.0f, 0.0f, FLAG(sSymmetricFov)},
     {"space_warp", 0.0f, 1.0f, 0.0f, FLAG(sSpaceWarp)},
     {"screen_effects", 0.0f, 1.0f, 0.0f, FLAG(sScreenEffects)},
     // Dev panel: ways the eyes keep their render pass (gpu::setShadowPrepass,
@@ -1462,6 +1466,7 @@ float passthroughShown() { return sPassAmount; }
 bool passthroughAvailable() { return sPassAvailable; }
 void setPassthroughAvailable(bool available) { sPassAvailable = available; }
 bool highClocks() { return sHighClocks; }
+bool symmetricFov() { return sSymmetricFov; }
 bool spaceWarp() { return sSpaceWarp; }
 bool snapTurn(int dir) {
     if (!sVrMode || !sRig.valid || sRigParams.turnWithCamera || dir == 0) return false;

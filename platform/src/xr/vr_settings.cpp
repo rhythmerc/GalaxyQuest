@@ -216,6 +216,7 @@ const Item kPictureItems[] = {
     {"resolution", "Highest resolution", "Used while the GPU has time to spare", kStepper, 0.5f, 2.0f, 0.05f, "%.2f"},
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},
     {"high_clocks", "High clocks", "Faster CPU and GPU; from the next start", kSwitch},
+    {"dev_symmetric_fov", "Same view both eyes", "Symmetric projection; from the next start", kSwitch},
 };
 const Item kGameItems[] = {
     {"language", "Language", nullptr, kStepper, 0, 0, 0, nullptr, severalLanguages, hintLanguage, languageOptions, languageText, languageGet,

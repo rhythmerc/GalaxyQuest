@@ -251,6 +251,13 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **High clocks** (on by default) asks the headset for high CPU and GPU
   clock levels; off, the system runs them slower to save battery, and more
   frames come late. It takes effect the next time the app starts.
+- **Same view both eyes** (off, `dev_symmetric_fov`; a test): symmetric
+  projection, as Meta recommends. Both eyes render the same field of view,
+  the widest of the two in each direction, and the eye images are about a
+  fifth wider to keep the detail. The picture is the same; the GPU may do
+  less work (Meta measures 5-15% where geometry is the cost). It takes
+  effect the next time the app starts; the log says
+  `vr: symmetric projection: fov ...` with how much wider.
 
 **Game**
 

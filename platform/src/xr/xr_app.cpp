@@ -152,6 +152,13 @@ struct App {
     // consecutive game frames are rendered into alternate sets, so one set
     // can be on display while the other is being rendered (see renderFrame).
     Swapchain eyes[2];
+    // Symmetric projection (vr::symmetricFov, latched when the eye images
+    // are made): both eyes take the union of their fields of view, and
+    // render that much wider (symRatio) than the recommended size
+    // (eyeBaseW/H at the swapchain scale), in images made with headroom.
+    bool symFov = false;
+    float symRatioX = 1.0f, symRatioY = 1.0f;
+    int32_t eyeBaseW = 0, eyeBaseH = 0;
     // Fixed foveated rendering on them (XR_FB_foveation, with its level
     // profiles and swapchain updates): the profile of vr::foveationLevel().
     bool hasFoveation = false;
@@ -740,6 +747,16 @@ void initSession(App& a) {
         eh = eh < (int32_t)vc.maxImageRectHeight ? eh : (int32_t)vc.maxImageRectHeight;
         w = ew > w ? ew : w;
         h = eh > h ? eh : h;
+    }
+    a.eyeBaseW = w;
+    a.eyeBaseH = h;
+    a.symFov = vr::symmetricFov();
+    if (a.symFov) {
+        // The union's span is not known before the views are located: room
+        // for 30% wider and 10% taller (Quest 3 needs about 19% and 0%).
+        w = (int32_t)fminf((float)a.viewConfig[0].maxImageRectWidth, ceilf(w * 1.3f / 16.0f) * 16.0f);
+        h = (int32_t)fminf((float)a.viewConfig[0].maxImageRectHeight, ceilf(h * 1.1f / 16.0f) * 16.0f);
+        port_log("vr: symmetric projection: eye images %dx%d (recommended at this scale %dx%d)", w, h, a.eyeBaseW, a.eyeBaseH);
     }
     for (int s = 0; s < 2; s++) {
         Swapchain& sc = a.eyes[s];
@@ -1460,6 +1477,31 @@ void locateViews(App& a, XrTime time, XrView views[2]) {
     XrViewState vs{XR_TYPE_VIEW_STATE};
     uint32_t n = 0;
     XR_CHECK(xrLocateViews(a.session, &li, &vs, 2, &n, views));
+    if (a.symFov) {
+        // Symmetric projection (Meta's "os-symmetric-projection"): each
+        // direction's widest angle of the two eyes, for both.  The FOV
+        // handed to the compositor with the frame is this one too, so the
+        // picture is the same; the eyes' nasal edges render what the
+        // compositor never shows.
+        XrFovf u = views[0].fov;
+        u.angleLeft = fminf(views[0].fov.angleLeft, views[1].fov.angleLeft);
+        u.angleRight = fmaxf(views[0].fov.angleRight, views[1].fov.angleRight);
+        u.angleDown = fminf(views[0].fov.angleDown, views[1].fov.angleDown);
+        u.angleUp = fmaxf(views[0].fov.angleUp, views[1].fov.angleUp);
+        float rx = 1.0f, ry = 1.0f;
+        for (int e = 0; e < 2; e++) {
+            const XrFovf& f = views[e].fov;
+            rx = fmaxf(rx, (tanf(u.angleRight) - tanf(u.angleLeft)) / (tanf(f.angleRight) - tanf(f.angleLeft)));
+            ry = fmaxf(ry, (tanf(u.angleUp) - tanf(u.angleDown)) / (tanf(f.angleUp) - tanf(f.angleDown)));
+            views[e].fov = u;
+        }
+        if (fabsf(rx - a.symRatioX) > 1e-3f || fabsf(ry - a.symRatioY) > 1e-3f) {
+            port_log("vr: symmetric projection: fov %.1f %.1f %.1f %.1f deg, %.3f x %.3f the eyes' own", u.angleLeft * 57.29578f,
+                     u.angleRight * 57.29578f, u.angleUp * 57.29578f, u.angleDown * 57.29578f, rx, ry);
+        }
+        a.symRatioX = rx;
+        a.symRatioY = ry;
+    }
 }
 
 vr::EyeInfo eyeInfo(const App& a, const XrView& v, int e) {
@@ -1472,6 +1514,12 @@ vr::EyeInfo eyeInfo(const App& a, const XrView& v, int e) {
     eye.orientation = q;
     eye.width = a.eyes[0].width;
     eye.height = a.eyes[0].height;
+    if (a.symFov) {
+        // The width the shared view needs at the recommended density (within
+        // the image's headroom).
+        eye.width = (int)fminf((float)a.eyes[0].width, roundf(a.eyeBaseW * a.symRatioX));
+        eye.height = (int)fminf((float)a.eyes[0].height, roundf(a.eyeBaseH * a.symRatioY));
+    }
     (void)e;
     return eye;
 }

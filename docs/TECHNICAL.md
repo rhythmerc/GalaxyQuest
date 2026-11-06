@@ -52,6 +52,17 @@ Technical notes for people working on the port. For playing, see the
   facing (Mario posing with a star towards it while you saw his back) is
   followed behind a blink (`facing`), and after the demo a blink brings
   back the facing from before it (`home`).
+- Round a structure the game camera circles (the `CAM_TYPE_*TOWER`
+  cameras: 84 of the 231 stages use the plain tower, 26 the others), the
+  facing turns with Mario after all, so the structure never comes between
+  the player and him (`tower_turn`). `GameScene` reads the camera area's
+  axis (`CameraGeneralParam::mWPoint` and `mAxis`, as each of those
+  cameras takes it) into the camera record (`PORT_GX_CAMERA_TOWER`, words
+  34-39; `_INWARD` from inside one, facing out), and the rig faces the
+  axis from Mario's side: in 45 degree steps behind a blink (`tower`; the
+  default), or smoothly (at most 45 degrees a second, eased; a blink past
+  67 degrees, coming into one). Snap turns taken there are kept as an
+  offset from that facing.
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
   camera never sends the diorama away: it stays on Mario through the

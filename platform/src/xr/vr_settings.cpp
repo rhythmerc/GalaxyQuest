@@ -152,6 +152,11 @@ void controllerStyleText(float value, char* out, size_t size) {
     snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Solid" : "Translucent");
 }
 
+void towerTurnText(float value, char* out, size_t size) {
+    int v = (int)lroundf(value);
+    snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Steps" : "Smooth");
+}
+
 void foveationText(float value, char* out, size_t size) {
     int v = (int)lroundf(value);
     snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Low" : v == 2 ? "Medium" : "High");
@@ -202,6 +207,8 @@ const Item kComfortItems[] = {
     {"turn_smoothing", "Turn smoothing", "How gently it turns with gravity", kStepper, 0.0f, 1.5f, 0.05f, "%.2f s"},
     {"vignette", "Turn vignette", "Darker edges while the world turns", kStepper, 0.0f, 1.0f, 0.1f, "%.1f"},
     {"turn_with_camera", "Turn with the camera", "The world swings with the game camera", kSwitch},
+    {"tower_turn", "Turn round towers", "With Mario round a tower, as the game camera does", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr,
+     nullptr, towerTurnText},
     {"horizon_lock", "Horizon lock", "How far Mario's gravity may tilt before the world levels", kStepper, 0.0f, 60.0f, 5.0f, nullptr, nullptr,
      nullptr, nullptr, tiltText},
     {"relevel_blink", "Level with a blink", "Instead of turning the world smoothly", kSwitch},

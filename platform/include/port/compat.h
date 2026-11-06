@@ -114,7 +114,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 34
+#define PORT_GX_CAMERA_WORDS 40
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
@@ -138,6 +138,12 @@ void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_DOME 131072    // a dome's galaxy choice (with MENU): the galaxies are picked with the controller's 3D ray
 #define PORT_GX_CAMERA_FLAT_SCENARIO 262144  // a galaxy's scenario select on the virtual screen (PETARI_FLAT_SCENARIO=1)
 #define PORT_GX_CAMERA_SCENARIO 524288        // a galaxy's scenario select, shown from its own camera (with MENU)
+// The game camera turns round a structure (the CAM_TYPE_*TOWER cameras):
+// words 34-36 hold a point on its axis, 37-39 the axis (world).  The camera
+// stays on the line from the axis out through Mario, looking in; INWARD:
+// from inside, looking out (CAM_TYPE_INWARD_TOWER).
+#define PORT_GX_CAMERA_TOWER 1048576
+#define PORT_GX_CAMERA_TOWER_INWARD 2097152
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

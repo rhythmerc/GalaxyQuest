@@ -893,6 +893,30 @@ void GameScene::draw3D() const {
         cam[27] = cam[28] = cam[29] = 0.0f;
         cam[30] = cam[31] = cam[32] = 0.0f;
         cam[33] = 0.0f;
+        // The game camera turning round a structure (a tower, a pillar: the
+        // CAM_TYPE_*TOWER cameras, set in the stage's camera areas): the
+        // diorama can turn round it with Mario too.  Its axis comes from the
+        // area's camera parameters, as each of those cameras takes it.
+        cam[34] = cam[35] = cam[36] = 0.0f;
+        cam[37] = 0.0f;
+        cam[38] = 1.0f;
+        cam[39] = 0.0f;
+        {
+            CameraDirector* director = MR::getCameraDirector();
+            const CameraParamChunk* chunk = director->getCurrentCameraMan() == director->mCameraManGame ? director->mCameraManGame->mChunk : nullptr;
+            const char* type = chunk != nullptr ? director->mHolder->getNameStrOf(chunk->mCameraTypeIndex) : nullptr;
+            if (type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
+                const CameraGeneralParam* general = chunk->mGeneralParam;
+                flags |= PORT_GX_CAMERA_TOWER;
+                if (strcmp(type, "CAM_TYPE_INWARD_TOWER") == 0) flags |= PORT_GX_CAMERA_TOWER_INWARD;
+                cam[34] = general->mWPoint.x;
+                cam[35] = general->mWPoint.y;
+                cam[36] = general->mWPoint.z;
+                cam[37] = general->mAxis.x;
+                cam[38] = general->mAxis.y;
+                cam[39] = general->mAxis.z;
+            }
+        }
         // (The file select stage has a Mario of its own, hidden: not the
         // player.)
         if (MR::isExistMario() && !MR::isStageFileSelect()) {

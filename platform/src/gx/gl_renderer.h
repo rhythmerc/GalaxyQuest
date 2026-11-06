@@ -59,6 +59,8 @@ struct CameraInfo {
     float player[3];  // player centre (world), with PORT_GX_CAMERA_PLAYER
     float playerUp[3];  // against the player's gravity (world); zero while it has none
     float groundRadius = 0.0f;  // the gravity field's radius of curvature at the player (game units); 0: flat or none
+    float towerPoint[3] = {0, 0, 0};  // with PORT_GX_CAMERA_TOWER: a point on the structure's axis (world)
+    float towerAxis[3] = {0, 1, 0};   // and the axis
 };
 
 // A talk balloon of the frame (CMD_BALLOON): the point it speaks from

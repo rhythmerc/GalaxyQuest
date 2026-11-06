@@ -68,6 +68,20 @@ Technical notes for people working on the port. For playing, see the
   taken there are kept as an offset from that facing. Turning in 45
   degree steps behind blinks was tried and found awkward, and so was a
   blink on the way in.
+- A fixed view, in chosen camera areas (`GameScene`'s `kFixedView`:
+  `EggStarGalaxy` `c:000a`, Good Egg's walled room): the game camera's
+  view of the area held still and framed as a diorama, as the opening
+  shots are, instead of following Mario (`PORT_GX_CAMERA_FIXED_VIEW`,
+  words 34-36 the camera's eye, 37-39 the area's centre). The eye is the
+  camera's own fixed one (`CAM_TYPE_EYEPOS_FIX`: its parameter in the
+  coordinates of the zone the area is placed in, `mZoneMatrix`), the
+  centre that of the `CubeCamera` area box Mario is in. The rig puts the
+  centre where Mario usually is (the anchor's distance and height), seen
+  from the camera's side and height: the world scaled so the camera's
+  distance to it is the anchor's, and tilted round the head by how much
+  more steeply the camera looks down than the anchor. In and out behind
+  a blink (`view`), back to the facing from before. (The camera's eye at
+  the player's eyes put them 8 m over the room, looking level at the sky.)
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
   camera never sends the diorama away: it stays on Mario through the
@@ -636,7 +650,12 @@ In the diorama:
   camera pulls back to show the whole planet, which put the viewer inside
   it.
 - Screen wipes (fades, and the ring that closes on Mario) cover the whole
-  view instead of the HUD panel. A closed one leaves a marker in the frame
+  view instead of the HUD panel, always in black (the game's white fade,
+  Mario launching from a dome into a galaxy's star select, filled the
+  whole view with white). A camera cut's cover (`CameraCover`: a picture
+  of the frame before the cut, drawn flat over a few frames) is skipped in
+  the diorama, which blinks for cuts itself; on the HUD panel it flashed
+  like the virtual screen. A closed one leaves a marker in the frame
   (`PORT_GX_MARK_WIPE`): the HUD drawn before it is erased (it is under
   the wipe), and what is drawn after it (the save prompt on returning from
   a galaxy, over a fade to black) keeps the HUD panel and the laser lit and

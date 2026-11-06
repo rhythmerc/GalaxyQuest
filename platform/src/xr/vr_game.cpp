@@ -1789,6 +1789,29 @@ float fixedScale() {
     return scale;
 }
 
+// A scene change (vr::beginFrame): the eyes' scale is judged afresh, and
+// with `lower`, at its start, it comes down to 1.0 if it was above (within
+// the settings).  What a scene allowed says nothing of the next: the title
+// (an eye 2.8 ms at 1.0) let it climb to 1.75, and the Observatory, coming
+// up at that, took 16 ms an eye and missed 19 refreshes on its way down.
+void sceneChangeScale(bool lower) {
+    float start = fminf(sResolution, fmaxf(sMinScale, 1.0f));
+    if (lower && sScale > start + 0.001f) {
+        port_log("vr: render scale %.2f -> %.2f for the scene change", sScale, start);
+        sScale = start;
+        sLogChanges++;
+    }
+    sTimedEyes = sSlowEyes = sMissed = 0;
+    sWorstMs = sSecondMs = 0.0f;
+    sSumMs = 0.0f;
+    sRecentCount = sRecentNext = 0;
+    sChangedAt = sNow;
+    sBeforeScale = 0.0f;
+    sCeiling = 9.0f;
+    // The last scene's costs a step.
+    for (CostEntry& c : sCosts[0]) c = CostEntry();
+}
+
 // Once per game frame, before it is rendered; `scaled` is what the frame is
 // drawn at (kEyeScale, kScreenScale or kNoScale).
 void updateScale(const vr::FrameInfo& frame, int scaled) {
@@ -2224,7 +2247,10 @@ void beginFrame(const FrameInfo& frame) {
     static bool sSceneChange = getenv("PETARI_SHOW_STRAP") == nullptr;
     if (r.heldForCamera()) {
         if (sHeldSince < 0.0) sHeldSince = now;
-        if (now - sHeldSince >= kLoadDelay) sSceneChange = true;
+        if (now - sHeldSince >= kLoadDelay && !sSceneChange) {
+            sSceneChange = true;
+            sceneChangeScale(true);
+        }
         sWantSince = now;  // the new scene settles from the load's end
     } else {
         sHeldSince = -1.0;
@@ -2243,6 +2269,7 @@ void beginFrame(const FrameInfo& frame) {
         if (sFade > 1.0f) sFade = 1.0f;
         if (sFade >= 1.0f && cameraOk && !r.heldForCamera() && now - sWantSince >= kSwitchDelay) {
             sSceneChange = false;
+            sceneChangeScale(false);  // judged on the new scene only
             sShownVrMode = wantVr;
             sRig.valid = false;  // start the new scene framed on the player
         }

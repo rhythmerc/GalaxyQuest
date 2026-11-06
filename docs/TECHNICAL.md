@@ -362,7 +362,10 @@ In the diorama:
   the average scaled to the new size must fit 82% of the budget and the
   slowest the 92% limit, and a step measured in the last 4 s counts with
   its own time. After one fresh reading and 1.2 s it goes as far as fits,
-  up to six steps; not for 4 s past a scale that missed refreshes. Earlier
+  up to six steps; not for 4 s past a scale that missed refreshes. A
+  scene change brings it down to 1.0 if it was above, and judges it afresh
+  on the new scene once that fades in: the title had let it climb to 1.75,
+  and the Observatory came up at that and missed 19 refreshes. Earlier
   rules waited for 24 readings (minutes from 0.5), held 20 s after misses,
   and judged on every reading since the last change, so once the scale
   stopped moving a heavy moment's readings held it down for good. Each

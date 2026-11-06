@@ -377,6 +377,9 @@ unsigned sSkipsSeen = 0;
 // The HUD drew over the frame's closed wipe (the save prompt on returning
 // from a galaxy): the panels and the laser stay lit, the world dark.
 bool sHudOverWipe = false;
+// Faded fully to black: the virtual screen is not shown at all (a black
+// rectangle in the dark otherwise).
+bool fadedOut() { return sFade >= 0.999f; }
 float overlayBrightness() { return (1.0f - sFade) * (1.0f - (sHudOverWipe ? 0.0f : sWipeDim)) * (1.0f - sSkipDim); }
 
 gpu::EfbTarget sEye[2], sHud, sFlat;
@@ -2199,10 +2202,12 @@ void beginFrame(const FrameInfo& frame) {
     // diorama's flag, which flashed the virtual screen.  Meanwhile the
     // diorama without a camera stays dark.
     static bool sLastWant = false;
+    static bool sLastCameraOk = false;
     static double sWantSince = 0.0;
     const double kSwitchDelay = 0.3;
-    if (wantVr != sLastWant) {
+    if (wantVr != sLastWant || cameraOk != sLastCameraOk) {
         sLastWant = wantVr;
+        sLastCameraOk = cameraOk;
         sWantSince = now;
     }
     // A scene change from the diorama (into a dome and out, a galaxy's
@@ -2210,10 +2215,13 @@ void beginFrame(const FrameInfo& frame) {
     // through the load until the new scene has settled (kSwitchDelay), then
     // fades in on it, in whichever presentation it wants; never the virtual
     // screen in between.  (A load shorter than kLoadDelay just holds the
-    // last frame.)
+    // last frame.)  The boot is one too: black until the first scene with
+    // a camera (the title) has settled, which otherwise came up on the
+    // virtual screen until the switch to the diorama (PETARI_SHOW_STRAP:
+    // the screen from the start, the strap screen on it).
     const double kLoadDelay = 0.1;
     static double sHeldSince = -1.0;
-    static bool sSceneChange = false;
+    static bool sSceneChange = getenv("PETARI_SHOW_STRAP") == nullptr;
     if (r.heldForCamera()) {
         if (sHeldSince < 0.0) sHeldSince = now;
         if (now - sHeldSince >= kLoadDelay) sSceneChange = true;
@@ -2233,7 +2241,7 @@ void beginFrame(const FrameInfo& frame) {
         sFadingOut = false;
         sFade += dt / kFadeHalf;
         if (sFade > 1.0f) sFade = 1.0f;
-        if (sFade >= 1.0f && !r.heldForCamera() && now - sWantSince >= kSwitchDelay) {
+        if (sFade >= 1.0f && cameraOk && !r.heldForCamera() && now - sWantSince >= kSwitchDelay) {
             sSceneChange = false;
             sShownVrMode = wantVr;
             sRig.valid = false;  // start the new scene framed on the player
@@ -2784,12 +2792,14 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         // The dark around the screen; with the passthrough setting the image
         // is see-through there instead (premultiplied alpha), and the
-        // compositor shows the room behind it.
+        // compositor shows the room behind it.  It goes dark with the fade
+        // (the boot's black).
         float dark = 1.0f - sPassAmount;
-        glClearColor(0.004f * dark, 0.004f * dark, 0.012f * dark, dark);
+        float lit = dark * (1.0f - sFade);
+        glClearColor(0.004f * lit, 0.004f * lit, 0.012f * lit, dark);
         glClear(GL_COLOR_BUFFER_BIT);
         clearEyeDepth();
-        if (r.hasFrame() && !sUiLayers && !screenBlank()) {
+        if (r.hasFrame() && !sUiLayers && !screenBlank() && !fadedOut()) {
             drawPanel(sStereoFrame ? sFlatPair[eye] : sScaledShown ? sFlatPair[0] : sFlat,
                       viewProj * panelModel(screenCenter(), screenWidth(), (float)sFlat.width / sFlat.height),
                       true);
@@ -3186,7 +3196,7 @@ UiLayer uiLayer(int which) {
         // sampled once by the compositor, and steady at the display's rate.
         // A stereo pair goes out as a layer for each eye.
         bool right = which == kScreenRightLayer;
-        l.visible = sUiLayers && !sVrMode && gpu::renderer().hasFrame() && (!right || sStereoShown) && !screenBlank();
+        l.visible = sUiLayers && !sVrMode && gpu::renderer().hasFrame() && (!right || sStereoShown) && !screenBlank() && !fadedOut();
         l.changed = right ? sFlatRightFresh : sFlatFresh;
         l.eye = !sStereoShown ? kBothEyes : right ? kRightEye : kLeftEye;
         if (sStereoShown || sScaledShown) {

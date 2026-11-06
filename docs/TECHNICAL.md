@@ -136,7 +136,12 @@ Technical notes for people working on the port. For playing, see the
   new scene has settled for 0.3 s, and fades in on it in whichever
   presentation it wants. The picture of the last scene the game draws
   under the wipe (`SystemWipeHolder::drawGameScreenCapture`, flat: black
-  but for the HUD) is skipped in the diorama.
+  but for the HUD) is skipped in the diorama. The boot is handled the
+  same way: black from launch until the title has settled, then a fade
+  in, where the title used to come up on the virtual screen first
+  (`PETARI_SHOW_STRAP=1`: the screen from the start, with the strap
+  screen). A fade dims the dark around the virtual screen too, and a
+  fully black fade hides the screen.
 - An observatory dome's galaxy choice is shown from the game camera, like
   the title and file select (`PORT_GX_CAMERA_MENU`): the dome round you,
   its view filling the HUD panel, so the pointer on the panel lands on

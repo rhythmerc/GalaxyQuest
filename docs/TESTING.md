@@ -312,7 +312,8 @@ drift check) and the player's marks. Code: `port/replay.h`,
 - **Reading the result:** the log's `replay:` lines end with a summary:
   values missed (the game asked for something the tape didn't have there),
   frames held for loading, and whether Mario stayed on the tape. The first
-  drift is logged with the frame and both positions.
+  drift is logged with the frame and both positions, and so are the first
+  20 missed values and the first of each other kind after them.
 - **Desktop recordings:** `PETARI_RECORD=<folder>` with any scenario, and
   `PETARI_REPLAY_MARK_AT=<time spec>` to place a mark. Replay with the same
   debug variables the recording had (`PETARI_STAGE`, `PETARI_WARP`...); the
@@ -346,11 +347,13 @@ headset's ARM does, so the two compute the same.
 - **Audio is silent** in desktop test runs (dummy driver). Don't enable
   `PETARI_AUDIO` unless the test is about sound; the user doesn't want
   test runs making noise.
-- **Don't run two headless runs at once:** they share the shader cache
-  (`~/.cache/GalaxyQuest/headless_shaders.bin`), and two writing it
-  corrupt it; every run after then crashes in the driver when it loads
-  (move the file aside). Give parallel runs their own
-  `PETARI_SHADER_CACHE`.
+- **Two headless runs at once share the shader cache**
+  (`~/.cache/GalaxyQuest/headless_shaders.bin`). Only the first writes it
+  (a lock beside it, `.lock`; the others log that they only read it).
+  Before that lock, two runs writing it corrupted it, and every later run
+  crashed in the driver as it loaded the cache ("double free or
+  corruption" in `glProgramBinary`, from `loadShaderCache`): move the file
+  aside if that is ever seen again.
 - **Platform code on a game thread allocates from the game's heap**
   unless it holds a `PortHostAllocScope` (`port/heap_routing.h`). Hooks
   that grow containers there starve the game, which then crashes far

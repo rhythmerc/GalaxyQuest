@@ -68,8 +68,17 @@ void JPAVolumeCube(JPAEmitterWorkData* work) {
 static void JPAVolumeSphere(JPAEmitterWorkData* work) {
     s16 phi, theta;
     if (work->mpEmtr->checkFlag(JPADynFlag_FixedInterval)) {
+#ifdef TARGET_PC
+        // A division by zero (one division, or one angle in a ring) is 0 on
+        // the console and on the headset's ARM; x86 traps on it (SIGFPE, Good
+        // Egg's planet in a replay).  0 here too, so the desktop follows.
+        s32 divs = work->mDivNumber - 1, angles = work->mVolumeAngleMax - 1;
+        phi = (u16)((divs != 0 ? work->mVolumeX * 0x8000 / divs : 0) + 0x4000);
+        u16 angle = (u16)(angles != 0 ? work->mVolumeAngleNum * 0x10000 / angles : 0);
+#else
         phi = (u16)(work->mVolumeX * 0x8000 / (work->mDivNumber - 1) + 0x4000);
         u16 angle = (u16)(work->mVolumeAngleNum * 0x10000 / (work->mVolumeAngleMax - 1));
+#endif
         theta = (f32)angle * work->mVolumeSweep + 0x8000;
         work->mVolumeAngleNum++;
         if (work->mVolumeAngleNum == work->mVolumeAngleMax) {

@@ -2,10 +2,13 @@
 #include "gl_renderer.h"
 
 #include <EGL/egl.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -920,7 +923,20 @@ void Renderer::Impl::loadShaderCache() {
         fclose(in);
     }
     // Rewrite the cache with the entries that loaded; new programs are
-    // appended as they are built.
+    // appended as they are built.  One run at a time: two desktop runs at
+    // once appended into each other's entries, and the driver crashed on
+    // the broken program the next run loaded (a double free in
+    // glProgramBinary).  The others only read it.
+    static int sCacheLock = -1;
+    if (sCacheLock < 0) {
+        sCacheLock = open((sShaderCachePath + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (sCacheLock >= 0 && flock(sCacheLock, LOCK_EX | LOCK_NB) != 0) {
+            close(sCacheLock);
+            sCacheLock = -1;
+            port_log("gl: shader cache %s is being written by another run: only read", sShaderCachePath.c_str());
+            return;
+        }
+    }
     cacheOut = fopen(sShaderCachePath.c_str(), "wb");
     if (cacheOut) {
         fwrite(&kCacheMagic, 4, 1, cacheOut);

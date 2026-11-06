@@ -391,7 +391,12 @@ int port_replay_get(int id, void* out, int size, int* ret) {
         return 1;
     }
     sMissed++;
-    if (sMissLogs < 20) {
+    // The first 20, and the first of each kind after them (so one kind
+    // missed at loading does not hide another later).
+    static uint64_t sMissKinds = 0;
+    bool newKind = id >= 0 && id < 64 && !(sMissKinds & (1ull << id));
+    if (id >= 0 && id < 64) sMissKinds |= 1ull << id;
+    if (sMissLogs < 20 || newKind) {
         sMissLogs++;
         port_log("replay: tape frame %zu has no %s here (live frame %llu); live value used", sCur, idName(id), (unsigned long long)sLiveFrames);
     }

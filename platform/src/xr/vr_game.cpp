@@ -1024,6 +1024,12 @@ extern "C" void port_vr_pointer_target_at(float distance) {
 
 extern "C" void port_vr_pointer_on_button(void) { sOnButtonAt.store(port_host_time_ns()); }
 
+extern "C" int port_vr_dome_grab(void) {
+    std::lock_guard<std::mutex> lock(sRayLock);
+    if (!sRayPicks) return -1;
+    return sGripHeld.load() ? 1 : 0;
+}
+
 extern "C" int port_vr_pointer_cursor_hidden(void) {
     std::lock_guard<std::mutex> lock(sRayLock);
     return sRayPicks && gamePointerActive();

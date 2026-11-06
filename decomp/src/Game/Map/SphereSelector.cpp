@@ -163,6 +163,21 @@ void SphereSelector::exeSelectWait() {
         MR::startStarPointerModeSphereSelectorOnReaction(this);
     }
 
+#ifdef TARGET_PC
+    // VR: the right grip grabs and turns the view wherever the laser
+    // points, galaxy or not (SphereSelectorFunction::isPadButton lets go);
+    // A only picks the galaxy pointed at.
+    if (int grab = port_vr_dome_grab(); grab >= 0) {
+        if (grab && !MR::isDemoActive()) {
+            if (!mHandle->isHolding()) {
+                sendSelectedMsgAndSetTarget(mHandle);
+            }
+        } else if (mPointingTarget != nullptr && isDecideTrigger()) {
+            sendSelectedMsgAndSetTarget(mPointingTarget);
+        }
+        _A4 = -1;
+    } else
+#endif
     if (::isWaitingForClick(this)) {
         if (mPointingTarget != nullptr && isDecideTrigger()) {
             sendSelectedMsgAndSetTarget(mPointingTarget);
@@ -271,6 +286,11 @@ void SphereSelectorFunction::registerTarget(LiveActor* pActor) {
 }
 
 bool SphereSelectorFunction::isPadButton() {
+#ifdef TARGET_PC
+    if (int grab = port_vr_dome_grab(); grab >= 0) {
+        return grab && !MR::isDemoActive();  // the right grip holds the view (see exeSelectWait)
+    }
+#endif
     return MR::testCorePadButtonA(WPAD_CHAN0) && !MR::isDemoActive();
 }
 

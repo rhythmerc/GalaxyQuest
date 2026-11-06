@@ -20,7 +20,7 @@ controllers are mapped onto them like this. The mapping lives in
 | X | − | Pause menu (one press) |
 | Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
 | Right stick up | D-pad up | First-person look (shown on the virtual screen); page up in lists |
-| Right grip | — | The pointer while playing: it only exists while you squeeze (past about a third). Let go and the laser and the game's cursor are gone, as if the Wii Remote pointed off the screen: nothing is collected, grabbed or shot. Held, the laser is as opaque as you squeeze. Menus and the VR panels always have the pointer |
+| Right grip | — | The pointer while playing: it only exists while you squeeze (past about a third). Let go and the laser and the game's cursor are gone, as if the Wii Remote pointed off the screen: nothing is collected, grabbed or shot. Held, the laser is as opaque as you squeeze. Menus and the VR panels always have the pointer. In an observatory dome's galaxy choice, hold it to grab the view and turn it, wherever the laser points (A only picks the galaxy pointed at) |
 | Right stick down | D-pad down | Page down in lists |
 
 Rumble is played on both controllers' haptics.

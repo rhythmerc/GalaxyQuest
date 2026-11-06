@@ -178,6 +178,10 @@ void port_vr_pointer_target_at(float distance);
 // cursor (ButtonPaneController); in a dome the laser then ends on the HUD
 // panel instead of reaching past it to the galaxies.
 void port_vr_pointer_on_button(void);
+// A dome's galaxy choice in the VR diorama: 1 while the right grip is held
+// (it grabs and turns the view instead of A, wherever the laser points),
+// 0 while not, -1 elsewhere (A grabs, as on the Wii).
+int port_vr_dome_grab(void);
 // Nonzero while the game's 2D cursor is hidden although it stays on the HUD
 // panel (a dome's galaxy choice: the laser shows what is pointed at).
 int port_vr_pointer_cursor_hidden(void);

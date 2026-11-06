@@ -617,6 +617,12 @@ namespace MR {
         }
     }
 
+    void noteVrPointerHitAt(f32 at) {
+        if (sVrTargetNearest < 0.0f || at < sVrTargetNearest) {
+            sVrTargetNearest = at < 0.0f ? 0.0f : at;
+        }
+    }
+
     f32 takeVrPointerTargetHit(bool aiming) {
         f32 nearest = aiming ? sVrTargetNearest : -1.0f;
         sVrTargetNearest = -1.0f;

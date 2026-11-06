@@ -2939,7 +2939,9 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     {
         std::lock_guard<std::mutex> lock(sRayLock);
         const gpu::CameraInfo& cam = gpu::renderer().camera();
-        bool dome = sVrMode && (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME);
+        // A dome's galaxy choice and a galaxy's scenario select: their 3D
+        // things (galaxies, stars) are picked with the ray.
+        bool dome = sVrMode && (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & (PORT_GX_CAMERA_DOME | PORT_GX_CAMERA_SCENARIO));
         sRayPicks = dome;
         sRayValid = sVrMode && (sRig.valid || sVanillaShown || dome);
         if (dome) {
@@ -3012,7 +3014,7 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     if (sVrMode) {
         sAimLength = panelDistance(origin, dir, sHudCenter);
         bool hit = rayPanel(origin, dir, sHudCenter, sHudWidth, (float)sHud.width / sHud.height, x, y);
-        bool dome = (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & PORT_GX_CAMERA_DOME);
+        bool dome = (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & (PORT_GX_CAMERA_DOME | PORT_GX_CAMERA_SCENARIO));
         if (dome && !(hit && port_host_time_ns() - sOnButtonAt.load() < 150000000)) {
             // The game's cursor is hidden here (port_vr_pointer_cursor_hidden):
             // the laser goes past the panel to the galaxy it points at, else

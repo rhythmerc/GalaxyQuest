@@ -77,6 +77,7 @@ public:
     // picture (the Observatory dome's, as its galaxy choice has it).
     MultiSceneActor* mVrSky;
     MultiSceneActor* getShownSky() const;
+    bool isVrRayOnStar(const ScenarioSelectStar* pStar, const f32* o, const f32* d, f32* pAt) const;
     // Whether the VR sky is shown, and its entry into the draw buffers
     // set (the scene draws it on its own, before the rest, as a sky).
     bool isVrSkyShown() const;

@@ -71,6 +71,9 @@ namespace MR {
     // behind it, as the Wii's pointer depth hid them behind drawn models.
     void noteVrPointerTarget(const StarPointerTarget* pTarget);
     f32 takeVrPointerTargetHit(bool aiming);
+    // A 3D thing the VR aim ray met `at` game units along it, not a star
+    // pointer target (the scenario select's stars).
+    void noteVrPointerHitAt(f32 at);
     f32 getVrPointerTargetStop();
 #endif
     void calcStarPointerWorldPointingPos(TVec3f*, const TVec3f&, s32);

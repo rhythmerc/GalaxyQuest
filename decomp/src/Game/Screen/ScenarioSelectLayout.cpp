@@ -374,10 +374,54 @@ void ScenarioSelectLayout::control() {
     MR::copyPaneTrans(&mMarioPaneFollowPos, this, mMarioPaneName);
 }
 
+#ifdef TARGET_PC
+// VR: whether the controller's aim ray (world origin o, unit direction d)
+// passes within a star's pointing circle, taken at the stars' depth (their
+// pane's radius in screen pixels at the focal length); *pAt: how far along
+// the ray it meets it.
+bool ScenarioSelectLayout::isVrRayOnStar(const ScenarioSelectStar* pStar, const f32* o, const f32* d, f32* pAt) const {
+    f32 fovy = mCameraContext->getFovy() * (PI / 180.0f);
+    f32 height = static_cast< s32 >(JUTVideo::getManager()->getEfbHeight());
+    f32 focalLength = (height * 0.5f) / MR::tan(fovy * 0.5f);
+    f32 radius = ::cPointingTargetRadius * 1000.0f / focalLength;
+    const TVec3f& pos = pStar->mTranslation;
+    TVec3f rel(pos.x - o[0], pos.y - o[1], pos.z - o[2]);
+    f32 along = rel.x * d[0] + rel.y * d[1] + rel.z * d[2];
+    if (along <= 0.0f) {
+        return false;
+    }
+    TVec3f off(rel.x - d[0] * along, rel.y - d[1] * along, rel.z - d[2] * along);
+    if (off.squared() > radius * radius) {
+        return false;
+    }
+    *pAt = along - __builtin_sqrtf(radius * radius - off.squared());
+    return true;
+}
+#endif
+
 void ScenarioSelectLayout::updateSelectedScenario() {
     ScenarioSelectStar* star;
 
     if (isNerve(GET_NERVE(ScenarioSelectLayout, ScenarioSelectLayoutNrvWaitScenarioSelect))) {
+#ifdef TARGET_PC
+        // VR: the stars are picked with the controller's 3D ray, as a dome's
+        // galaxies are (the game's 2D cursor is hidden and the laser goes on
+        // to the star it meets); the 2D circles stay for the flat screen.
+        f32 o[3], d[3];
+        if (port_vr_pointer_target_ray(o, d)) {
+            for (s32 i = 0; i < 7; i++) {
+                star = mStar[i];
+                f32 at;
+                if (!star->_30 && isVrRayOnStar(star, o, d, &at)) {
+                    MR::noteVrPointerHitAt(at);
+                    port_vr_pointer_touched(reinterpret_cast< u64 >(star));
+                    mSelectedScenarioNo = star->mScenarioNo;
+                    _24 = 0;
+                    return;
+                }
+            }
+        } else
+#endif
         for (s32 i = 0; i < 7; i++) {
             star = mStar[i];
 

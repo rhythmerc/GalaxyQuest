@@ -7,8 +7,9 @@
 #   tools/headset.sh run <scenario> [K=V..] run a scenario (tools/scenario.sh's files), pull the log and shots
 #   tools/headset.sh clean                  remove petari_debug.env (run does this itself, even on Ctrl-C)
 #   tools/headset.sh replays                list the recorded replays (newest last) with their marks
-#   tools/headset.sh pull-replay [<name>]   copy a replay (default the newest) to out/replays/<name>/
-#                                           (play it back with tools/replay.sh)
+#   tools/headset.sh pull-replay [<name>]   copy a replay (default the newest) to out/replays/<name>/,
+#                                           with its session's log (log.txt; play it back with
+#                                           tools/replay.sh)
 #
 # A run never touches the player's saves or settings: it always uses the
 # test save folder (PETARI_SAVE_DIR) and, unless the scenario names one, the
@@ -45,6 +46,13 @@ pull-replay)
   mkdir -p out/replays
   rm -rf "out/replays/$NAME"
   $ADB exec-out "run-as $PKG tar -C files/replays -cf - $NAME" | tar -C out/replays -xf - || exit 1
+  # The session's log: log.txt in the folder (recorded with it); older
+  # recordings have none, so the app's last two session logs come instead.
+  if [ ! -s "out/replays/$NAME/log.txt" ]; then
+    $ADB pull "$FILES/petari_log.txt" "out/replays/$NAME/app_log.txt" > /dev/null 2>&1
+    $ADB pull "$FILES/petari_log.txt.prev" "out/replays/$NAME/app_log.prev.txt" > /dev/null 2>&1
+    echo "no log.txt in the recording: the app's session logs as app_log*.txt"
+  fi
   echo "out/replays/$NAME"
   python3 tools/tape.py "out/replays/$NAME"
   python3 tools/tape.py "out/replays/$NAME" marks

@@ -2356,7 +2356,12 @@ void startRecording() {
         strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &lt);
         folder = dir + "/" + stamp;
     }
-    if (!folder.empty()) port_replay_record(folder.c_str(), gSaveRoot.c_str(), vr::settingsPath().c_str());
+    if (!folder.empty()) {
+        port_replay_record(folder.c_str(), gSaveRoot.c_str(), vr::settingsPath().c_str());
+        // The session's log beside its tape (log.txt): the system log keeps
+        // only minutes, and is gone with the headset off.
+        port_log_mirror((folder + "/log.txt").c_str());
+    }
 }
 
 void bootGame(const std::string& dataRoot) {

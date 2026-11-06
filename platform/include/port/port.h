@@ -15,6 +15,9 @@ void port_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void port_fatal(const char* fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
 // Also write the log to this file, keeping the previous one as <path>.prev.
 void port_log_file(const char* path);
+// Also writes the log to `path` from now on (null: stops): a recording's
+// own copy, in its folder (xr_app.cpp startRecording).
+void port_log_mirror(const char* path);
 #define PORT_LOG(...) port_log(__VA_ARGS__)
 
 // ---------------------------------------------------------------------------

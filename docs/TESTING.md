@@ -284,13 +284,19 @@ drift check) and the player's marks. Code: `port/replay.h`,
 
 - **On the headset:** the Game tab's *Record replays* (on) keeps the last
   10 sessions in the app's `files/replays/<date-time>/`: `tape.bin`, the
-  saves when the session began (`nand/`) and `petari_vr.ini`. Tests
+  saves when the session began (`nand/`), `petari_vr.ini` and the
+  session's log (`log.txt`, from the recording's start: the system log
+  keeps only minutes, and timings the desktop can't replay, such as how
+  long a load took, are only there). Tests
   (`PETARI_SAVE_DIR`) aren't recorded unless `PETARI_RECORD` names a
   folder. Pressing both thumbsticks in together **marks** the moment (a
   buzz in both hands confirms).
 - **Getting them:** `tools/headset.sh replays` lists them;
   `tools/headset.sh pull-replay [<name>]` copies one (default the newest)
-  to `out/replays/<name>/` and prints its length and marks.
+  to `out/replays/<name>/` and prints its length and marks. Its
+  `log.txt` comes with it (for older recordings without one, the app's
+  last two session logs, `app_log*.txt`). Read it alongside the captures:
+  it holds what only happened in real time on the headset.
 - **Playing back:** `tools/replay.sh out/replays/<name> [KEY=VALUE...]`.
   With marks it runs to 5 s before the first (`lead1`), then in lockstep
   with a capture every 0.1 s to 3 s after it (`mark1+3`). Without, a

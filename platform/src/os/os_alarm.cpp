@@ -298,19 +298,45 @@ extern "C" void port_log_file(const char* path) {
     }
 }
 
+// A second copy from some point on (port_log_mirror): a recording's own log,
+// kept in its folder beside the tape, so a replay comes with the log of the
+// session it was recorded in.
+static FILE* sLogMirror = nullptr;
+static long sLogMirrorBytes = 0;
+
+extern "C" void port_log_mirror(const char* path) {
+    std::lock_guard<std::mutex> lock(sLogFileLock);
+    if (sLogMirror) fclose(sLogMirror);
+    sLogMirror = path ? fopen(path, "w") : nullptr;
+    sLogMirrorBytes = 0;
+    if (sLogMirror) setvbuf(sLogMirror, nullptr, _IOLBF, 1024);
+}
+
+static void logLine(FILE* f, long* bytes, const struct tm& tm, long ms, const char* fmt, va_list args) {
+    if (!f || *bytes > kLogFileMax) {
+        return;
+    }
+    int n = fprintf(f, "%02d:%02d:%02d.%03ld ", tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
+    n += vfprintf(f, fmt, args);
+    fputc('\n', f);
+    *bytes += n > 0 ? n + 1 : 1;
+}
+
 static void logToFile(const char* fmt, va_list args) {
     std::lock_guard<std::mutex> lock(sLogFileLock);
-    if (!sLogFile || sLogFileBytes > kLogFileMax) {
+    if (!sLogFile && !sLogMirror) {
         return;
     }
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     struct tm tm;
     localtime_r(&ts.tv_sec, &tm);
-    int n = fprintf(sLogFile, "%02d:%02d:%02d.%03d ", tm.tm_hour, tm.tm_min, tm.tm_sec, (int)(ts.tv_nsec / 1000000));
-    n += vfprintf(sLogFile, fmt, args);
-    fputc('\n', sLogFile);
-    sLogFileBytes += n > 0 ? n + 1 : 1;
+    long ms = ts.tv_nsec / 1000000;
+    va_list copy;
+    va_copy(copy, args);
+    logLine(sLogFile, &sLogFileBytes, tm, ms, fmt, copy);
+    va_end(copy);
+    logLine(sLogMirror, &sLogMirrorBytes, tm, ms, fmt, args);
 }
 
 extern "C" void port_vlog(const char* fmt, va_list args) {

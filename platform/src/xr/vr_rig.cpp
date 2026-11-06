@@ -180,7 +180,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // and demos, which have their own facing.
     bool tower = rig.valid && centre && !flight && !rig.landing && !event && (cam.flags & PORT_GX_CAMERA_TOWER) != 0;
     xm::Vec3 towerFacing = heldForward;
-    float towerOff = 0.0f;
     if (tower) {
         xm::Vec3 axis = vec(cam.towerAxis);
         axis = xm::length(axis) > 1e-3f ? xm::normalize(axis) : xm::Vec3{0, 1, 0};
@@ -189,13 +188,11 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 f = flatten((cam.flags & PORT_GX_CAMERA_TOWER_INWARD) ? out : out * -1.0f, up);
         if (xm::length(out) > 50.0f && xm::length(f) > 1e-3f) {
             towerFacing = xm::normalize(flatten(turn(xm::normalize(f), up, rig.towerBias), up));
-            towerOff = angleBetween(heldForward, towerFacing);
         } else {
             tower = false;
         }
     }
     if (!(cam.flags & PORT_GX_CAMERA_TOWER)) rig.towerBias = 0.0f;
-    bool towerBlink = tower && towerOff > params.towerBlinkAngle;
 
     float moved = rig.valid ? xm::length(target - rig.pivot) : 0.0f;
     // Moved elsewhere at once (a pipe's exit): there behind a blink, the
@@ -298,8 +295,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
-    towerBlink = towerBlink && !cut && !flip && !snapTurn;
-    rig.snapped = cut || flip || snapTurn || towerBlink;
+    rig.snapped = cut || flip || snapTurn;
     if (cut) {
         rig.snapCause = !rig.valid      ? "first"
                         : teleport      ? "teleport"
@@ -320,9 +316,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     } else if (snapTurn) {
         rig.snapCause = "turn";
         rig.snapAmount = rig.pendingTurn;
-    } else if (towerBlink) {
-        rig.snapCause = "tower";
-        rig.snapAmount = towerOff;
     }
     rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
     if (rig.snapped) {
@@ -378,10 +371,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (snapTurn) {
         rig.forward = xm::normalize(flatten(turn(rig.forward, rig.up, rig.pendingTurn), rig.up));
         if (cam.flags & PORT_GX_CAMERA_TOWER) rig.towerBias += rig.pendingTurn;
-    }
-    if (towerBlink) {
-        xm::Vec3 f = flatten(towerFacing, rig.up);
-        if (xm::length(f) > 1e-3f) rig.forward = xm::normalize(f);
     }
     rig.pendingTurn = 0.0f;
     rig.away = away;

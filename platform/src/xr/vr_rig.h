@@ -92,11 +92,10 @@ struct RigParams {
     // comes between the player and him (outward from inside one,
     // PORT_GX_CAMERA_TOWER_INWARD).  Turned smoothly, eased (towerHalfLife)
     // and at most towerTurnRate (the turn vignette darkens the edges as it
-    // turns); a blink only coming into one facing more than towerBlinkAngle
-    // away.  A snap turn in one is kept as an offset from the facing it keeps.
+    // turns), coming into one facing elsewhere too: never a blink.  A snap
+    // turn in one is kept as an offset from the facing it keeps.
     float towerHalfLife = 0.5f;              // seconds
     float towerTurnRate = 0.79f;             // radians per second (45 deg)
-    float towerBlinkAngle = 1.17f;           // radians (67 deg)
 };
 
 struct RigState {
@@ -109,8 +108,7 @@ struct RigState {
     // to Mario, snapAmount game units), "shot" (that point jumped), "facing"
     // (a demo's camera turned snapAmount radians from the diorama's facing),
     // "home" (back to the facing from before a demo, snapAmount radians),
-    // "flight" (behind Mario as a flight gets going, snapAmount radians),
-    // "tower" (round a structure with him, snapAmount radians).
+    // "flight" (behind Mario as a flight gets going, snapAmount radians).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update

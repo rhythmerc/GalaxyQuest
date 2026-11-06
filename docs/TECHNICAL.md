@@ -64,10 +64,10 @@ Technical notes for people working on the port. For playing, see the
   cameras takes it) into the camera record (`PORT_GX_CAMERA_TOWER`, words
   34-39; `_INWARD` from inside one, facing out). The rig faces the axis
   from Mario's side, smoothly: eased, at most 45 degrees a second, with
-  the turn vignette; a blink (`tower`) only coming into one facing more
-  than 67 degrees away. Snap turns taken there are kept as an offset from
-  that facing. Turning in 45 degree steps behind blinks was tried and
-  found awkward.
+  the turn vignette, coming into one facing elsewhere too. Snap turns
+  taken there are kept as an offset from that facing. Turning in 45
+  degree steps behind blinks was tried and found awkward, and so was a
+  blink on the way in.
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
   camera never sends the diorama away: it stays on Mario through the

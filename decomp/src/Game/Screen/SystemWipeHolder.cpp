@@ -60,6 +60,15 @@ void SystemWipeHolder::drawGameScreenCapture() const {
     if (!_1C) {
         return;
     }
+#ifdef TARGET_PC
+    // The picture of the last scene the wipe closes over: in the diorama
+    // it would be the flat picture (black but for the HUD) as a panel; the
+    // presentation keeps the last scene itself in place instead (see
+    // gpu::Renderer::setHoldForCamera).
+    if (port_vr_diorama()) {
+        return;
+    }
+#endif
 
     J2DOrthoGraphSimple graph;
     graph.setPort();

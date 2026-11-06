@@ -2184,7 +2184,9 @@ void beginFrame(const FrameInfo& frame) {
 
     gpu::Renderer& r = gpu::renderer();
     // Frames are prepared on the renderer's worker thread; this picks up the
-    // newest finished one.
+    // newest finished one.  In the diorama a scene load's frames (no camera)
+    // are passed over: the last scene stays to fade out over (below).
+    r.setHoldForCamera(sShownVrMode);
     if (r.update()) {
         sLastFrame = r.frameNumber();
     }
@@ -2203,15 +2205,40 @@ void beginFrame(const FrameInfo& frame) {
         sLastWant = wantVr;
         sWantSince = now;
     }
+    // A scene change from the diorama (into a dome and out, a galaxy's
+    // start): the last scene fades to black, and the view stays black
+    // through the load until the new scene has settled (kSwitchDelay), then
+    // fades in on it, in whichever presentation it wants; never the virtual
+    // screen in between.  (A load shorter than kLoadDelay just holds the
+    // last frame.)
+    const double kLoadDelay = 0.1;
+    static double sHeldSince = -1.0;
+    static bool sSceneChange = false;
+    if (r.heldForCamera()) {
+        if (sHeldSince < 0.0) sHeldSince = now;
+        if (now - sHeldSince >= kLoadDelay) sSceneChange = true;
+        sWantSince = now;  // the new scene settles from the load's end
+    } else {
+        sHeldSince = -1.0;
+    }
     // (From whatever the fade is at: dark without a camera, the fade held
     // at black, never let a switch start.)
-    if (wantVr != sShownVrMode && now - sWantSince >= kSwitchDelay && !sFadingOut) {
+    if (!sSceneChange && wantVr != sShownVrMode && now - sWantSince >= kSwitchDelay && !sFadingOut) {
         sFadingOut = true;
     }
     if (sShownVrMode && !cameraOk && !sFadingOut) {
         sFade = 1.0f;
     }
-    if (sFadingOut) {
+    if (sSceneChange) {
+        sFadingOut = false;
+        sFade += dt / kFadeHalf;
+        if (sFade > 1.0f) sFade = 1.0f;
+        if (sFade >= 1.0f && !r.heldForCamera() && now - sWantSince >= kSwitchDelay) {
+            sSceneChange = false;
+            sShownVrMode = wantVr;
+            sRig.valid = false;  // start the new scene framed on the player
+        }
+    } else if (sFadingOut) {
         sFade += dt / kFadeHalf;
         if (sFade >= 1.0f) {
             sFade = 1.0f;

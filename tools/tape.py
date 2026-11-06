@@ -61,7 +61,7 @@ def describe(rec):
     if tag == 'M':
         return 'MARK'
     if tag == 'O':
-        v = struct.unpack('<18f', body)
+        v = struct.unpack(f'<{len(body) // 4}f', body)  # PortReplayPose
         return 'pose head %.2f %.2f %.2f aim %.2f %.2f %.2f -> %.2f %.2f %.2f grip %.2f' % (v[0], v[1], v[2], v[7], v[8], v[9], v[10], v[11], v[12], v[13])
     if tag == 'E':
         return f'setting {body[4:].decode(errors="replace")} = {struct.unpack_from("<f", body)[0]:g}'

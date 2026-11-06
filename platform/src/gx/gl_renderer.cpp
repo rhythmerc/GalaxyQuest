@@ -407,6 +407,8 @@ struct Renderer::Impl {
     std::shared_ptr<const Frame> wanted;  // newest frame to build
     std::unique_ptr<Prepared> built;      // finished, not yet uploaded
     std::unique_ptr<Prepared> spare;      // recycled storage
+    bool holdForCamera = false;           // setHoldForCamera
+    bool heldForCamera = false;           // a newer frame without a camera was passed over
     u64 lastRequested = 0;
     Builder workerBuilder;
 
@@ -3485,8 +3487,21 @@ bool Renderer::update() {
         done = std::move(im.built);
     }
     if (!done) {
+        // (Still held while no newer frame arrives.)
+        im.heldForCamera = im.heldForCamera && im.holdForCamera;
         return false;
     }
+    // Held: the frame without a camera is passed over unseen, not uploaded
+    // (its buffers would replace the shown frame's; its textures upload
+    // with the first adopted frame that uses them).
+    if (im.holdForCamera && !done->cam.valid && im.cur && im.cur->cam.valid) {
+        im.heldForCamera = true;
+        done->frame.reset();
+        std::lock_guard<std::mutex> lock(im.workLock);
+        if (!im.spare) im.spare = std::move(done);
+        return false;
+    }
+    im.heldForCamera = false;
     im.upload(*done, false);
     std::unique_ptr<Prepared> old = std::move(im.cur);
     im.cur = std::move(done);
@@ -3500,6 +3515,14 @@ bool Renderer::update() {
 }
 
 bool Renderer::hasFrame() const { return sImpl && sImpl->cur; }
+
+void Renderer::setHoldForCamera(bool hold) {
+    if (!sImpl) return;
+    sImpl->holdForCamera = hold;
+    if (!hold) sImpl->heldForCamera = false;
+}
+
+bool Renderer::heldForCamera() const { return sImpl && sImpl->heldForCamera; }
 
 uint64_t Renderer::frameNumber() const { return hasFrame() ? sImpl->cur->number : 0; }
 

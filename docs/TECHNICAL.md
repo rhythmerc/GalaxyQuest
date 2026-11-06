@@ -128,6 +128,15 @@ Technical notes for people working on the port. For playing, see the
   1 m in front of you.
 - The first-person view appears on a large virtual screen. Changes
   between the two presentations fade through black.
+- Scene changes from the diorama (into an Observatory dome and out, a
+  galaxy's start) never show the virtual screen: the load's frames have
+  no camera, and the renderer passes them over and keeps the last scene
+  (`Renderer::setHoldForCamera`; the eyes are still drawn from the current
+  head pose). It fades to black after 0.1 s of load, stays black until the
+  new scene has settled for 0.3 s, and fades in on it in whichever
+  presentation it wants. The picture of the last scene the game draws
+  under the wipe (`SystemWipeHolder::drawGameScreenCapture`, flat: black
+  but for the HUD) is skipped in the diorama.
 - An observatory dome's galaxy choice is shown from the game camera, like
   the title and file select (`PORT_GX_CAMERA_MENU`): the dome round you,
   its view filling the HUD panel, so the pointer on the panel lands on

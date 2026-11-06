@@ -177,6 +177,12 @@ public:
     // Asks the preparation thread for the newest recorded frame and switches
     // to the most recently prepared one.  Returns true if the frame changed.
     bool update();
+    // While set, update() keeps the current frame when it has a camera and
+    // the newest has none (a scene loading): the frame stays on screen to
+    // fade out over, and heldForCamera() is true until a frame with a
+    // camera arrives (or the hold is lifted).
+    void setHoldForCamera(bool hold);
+    bool heldForCamera() const;
     bool hasFrame() const;
     // The current frame is blank: nothing drawn at all.
     bool frameBlank() const;

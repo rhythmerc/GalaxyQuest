@@ -73,6 +73,7 @@
 #include "Game/Util/DrawUtil.hpp"
 #include "Game/Util/EventUtil.hpp"
 #include "Game/Util/FileUtil.hpp"
+#include "Game/Util/GamePadUtil.hpp"
 #include "Game/Util/JMapIdInfo.hpp"
 #include "Game/Util/LightUtil.hpp"
 #include "Game/Util/MapUtil.hpp"
@@ -1114,6 +1115,21 @@ void GameScene::draw3D() const {
         cam[40] = 0.0f;
         cam[41] = 1.0f;
         cam[42] = 0.0f;
+        // Mario's facing, and the player's requests for the view behind him
+        // (C, as the game's own camera answers it; the left grip in VR).
+        {
+            static u32 sRecentres = 0;
+            cam[43] = cam[44] = cam[45] = 0.0f;
+            if (MR::isExistMario() && !MR::isStageFileSelect()) {
+                TVec3f front;
+                MR::getPlayerFrontVec(&front);
+                cam[43] = front.x;
+                cam[44] = front.y;
+                cam[45] = front.z;
+                if (MR::getPlayerTriggerC()) sRecentres++;
+            }
+            cam[46] = (f32)sRecentres;
+        }
         {
             CameraDirector* director = MR::getCameraDirector();
             const CameraParamChunk* chunk = director->getCurrentCameraMan() == director->mCameraManGame ? director->mCameraManGame->mChunk : nullptr;

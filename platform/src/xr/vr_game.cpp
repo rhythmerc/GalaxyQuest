@@ -1353,6 +1353,8 @@ vr::Setting sSettings[] = {
     {"horizon_lock", 0.0f, 90.0f, 0.0f, [] { return sRigParams.horizonLock * 57.29578f; }, [](float x) { sRigParams.horizonLock = x / 57.29578f; }},
     {"relevel_blink", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.relevelBlink)},
     {"relevel_speed", 5.0f, 180.0f, 0.0f, [] { return sRigParams.relevelRate * 57.29578f; }, [](float x) { sRigParams.relevelRate = x / 57.29578f; }},
+    {"recentre_smooth", 0.0f, 180.0f, 0.0f, [] { return sRigParams.recentreSmoothMax * 57.29578f; },
+     [](float x) { sRigParams.recentreSmoothMax = x / 57.29578f; }},
     {"small_planet_view", 0.0f, 1.0f, 0.0f, NUMBER(sRigParams.smallPlanetView)},
     {"diorama_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sDioramaTilt)},
     {"skip_hold", 0.0f, 10.0f, 0.0f, [] { return sSkipHold; },
@@ -2408,6 +2410,9 @@ void beginFrame(const FrameInfo& frame) {
         xm::Vec3 prevPivot = sRig.pivot;
         xm::Vec3 prevUp = sRig.up;
         sStageFromView = updateRig(sRig, sRigParams, r.camera(), dt);
+        if (sRig.recentred) {
+            port_log("vr event: behind Mario (%.0f deg, %s)", sRig.recentreAmount * 57.29578f, sRig.recentreBlink ? "a blink" : "smoothly");
+        }
         sStageScale = sRig.scale;
         logRig(wasValid, prevUp, dt);
         static const bool sRigLog = getenv("PETARI_RIGLOG") != nullptr;

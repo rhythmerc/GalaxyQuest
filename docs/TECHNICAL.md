@@ -74,6 +74,16 @@ Technical notes for people working on the port. For playing, see the
   taken there are kept as an offset from that facing. Turning in 45
   degree steps behind blinks was tried and found awkward, and so was a
   blink on the way in.
+- The view behind Mario on request: the C button (the left grip) as the
+  game's own camera answers it, counted in the camera record (word 46,
+  so a press survives a skipped frame; words 43-45 his facing). The rig
+  turns the facing to his along the ground: smoothly when it is within
+  `RigParams::recentreSmoothMax` (the Comfort tab's *Recentre smoothly
+  up to*, 45 degrees), eased and at most 150 degrees a second, else as a
+  snap turn behind a blink; round a structure, as an offset of its facing.
+  Not in a fixed room, on a vine's path, in a flight or away on a far
+  point (`vr event: behind Mario` logs each). The pad is on the replay
+  tape, so replays turn the same way.
 - A fixed view, in chosen rooms (`GameScene`'s `kFixedView`: stage, zone
   and camera areas; Good Egg's walled room is `EggStarGalaxy`
   `MysteryGravityRoomZone` `c:000a`, with its side walls `c:000b` and

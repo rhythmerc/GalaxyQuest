@@ -119,7 +119,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 43
+#define PORT_GX_CAMERA_WORDS 47
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
@@ -161,6 +161,10 @@ void port_gx_balloon(const float* balloon);
 // Carried along a path (port_vr_transit_begin_span), until Mario is on the
 // ground after it: words 34-36 its start, 37-39 its end.
 #define PORT_GX_CAMERA_SPAN 16777216
+// Words 43-45: Mario's facing (world; zero without him).  Word 46: how many
+// times the player has asked for the view behind Mario (the C button: the
+// left grip), counted as a float, so a press is seen even when the VR layer
+// skips the frame it came in.
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

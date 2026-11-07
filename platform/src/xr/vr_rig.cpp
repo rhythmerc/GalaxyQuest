@@ -309,6 +309,31 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink && !flight && !rig.landing &&
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
+    // The view behind Mario, asked for (RigParams::recentreSmoothMax): his
+    // facing along the ground.  Not where the facing isn't the player's (a
+    // fixed room, a vine's path, a flight, a far point the camera shows).
+    rig.recentred = false;
+    bool recentreAsk = rig.valid && rig.recentres >= 0.0f && cam.recentres != rig.recentres;
+    rig.recentres = cam.recentres;
+    if (recentreAsk && centre && !fixedView && !span && !flight) {
+        xm::Vec3 want = flatten(vec(cam.playerFront), rig.up);
+        xm::Vec3 fl = flatten(rig.forward, rig.up);
+        if (xm::length(want) > 1e-3f && xm::length(fl) > 1e-3f) {
+            want = xm::normalize(want);
+            fl = xm::normalize(fl);
+            float off = atan2f(xm::dot(xm::cross(fl, want), rig.up), xm::dot(fl, want));
+            rig.recentred = true;
+            rig.recentreAmount = off;
+            rig.recentreBlink = fabsf(off) > params.recentreSmoothMax;
+            if (rig.recentreBlink) {
+                rig.pendingTurn += off;  // as a snap turn (round a structure, its offset too)
+            } else if (cam.flags & PORT_GX_CAMERA_TOWER) {
+                rig.towerBias += off;  // the structure's facing turns there smoothly
+            } else {
+                rig.recentreLeft = off;
+            }
+        }
+    }
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     if (fixedView || span) {
         // Held still: Mario's gravity turning (walking onto a wall of the
@@ -347,6 +372,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
     if (rig.snapped) {
+        rig.recentreLeft = 0.0f;
         rig.relevelling = false;
         rig.relevelSpeed = 0.0f;
         if (cut) rig.landing = false;
@@ -515,6 +541,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                 xm::Vec3 axis = xm::cross(fl, want);
                 if (xm::length(axis) > 1e-6f) f = turn(fl, xm::normalize(axis), step);
             }
+        } else if (rig.recentreLeft != 0.0f) {
+            // Behind Mario, smoothly (asked for): eased, at most recentreRate.
+            float left = rig.recentreLeft;
+            float step = fminf(fabsf(left) * blend(dt, params.recentreHalfLife) + 0.1f * params.recentreRate * dt, params.recentreRate * dt);
+            step = fminf(step, fabsf(left));
+            if (left < 0.0f) step = -step;
+            xm::Vec3 fl = flatten(f, rig.up);
+            if (xm::length(fl) > 1e-3f) f = turn(xm::normalize(fl), rig.up, step);
+            rig.recentreLeft = fabsf(left - step) < 1e-3f ? 0.0f : left - step;
         } else if (flight && rig.flightAligned && flightHeading) {
             // Loosely after the way he flies: only the part past the dead
             // zone, eased, and not faster than flightTrackRate.

@@ -15,7 +15,7 @@ controllers are mapped onto them like this. The mapping lives in
 | Right trigger | B | Shoot star bits, back/cancel in menus |
 | Right controller aim | Pointer | Collect star bits, grab Pull Stars, point at menus (in play: while the right grip is held) |
 | Left trigger | Z | Crouch, ground pound, long / backflip jumps (with A) |
-| Left grip | C | Put the camera behind Mario |
+| Left grip | C | Put the camera behind Mario: in the diorama, the view turns to face the way he does (smoothly up to *Recentre smoothly up to*, else behind a blink, as a snap turn) |
 | Menu (left) | + | Pause menu (one press) |
 | X | − | Pause menu (one press) |
 | Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
@@ -207,6 +207,12 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   gap; more is gentler), 0.12 s and 0.35 s by default.
 - **Turn vignette**: how much the edges of the view darken while the world
   turns, from 0 (not at all) to 1 (the default).
+- **Recentre smoothly up to** (45° by default, 0 to 180° in steps of 15):
+  the left grip turns the view behind Mario, to face the way he faces.
+  A turn up to this angle is smooth (with the turn vignette); a larger one
+  is done at once behind a blink, as a snap turn is. 0: always a blink;
+  180: never. Snap turns move in fixed 45° steps, so this is how to line
+  the view up with a hallway or a path.
 - **See through scenery** (on by default): scenery that hides Mario from
   you fades away between you and him.
 - **Menu distance** (1.0 m, 0.6 to 4 m): how far away the panel with the

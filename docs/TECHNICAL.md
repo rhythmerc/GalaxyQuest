@@ -40,7 +40,7 @@ Technical notes for people working on the port. For playing, see the
   mid-flight, and the small planet view, dropped as he left the planet's
   reach, tilted the horizon in a frame (replay 20261107-125608, marks 3-4;
   now its shape stays the last planet's while the view eases out). Forced
-  everywhere by the Dev tab's *Follow every flight* (`dev_flight_follow`),
+  everywhere by the camera editor's *Follow flights* at Everywhere (`dev_flight_follow`),
   for one zone's launches by a `flight-follow` camera tweak (the
   inspector's *Follow flights from here*).
 - Through a flight (a launch star's, or the flight into a galaxy) the
@@ -501,7 +501,7 @@ In the diorama:
   as inside Good Egg's glass tower, `ReverseGravityTowerZone`, and a hole
   there showed only the far side), the geometry between your eyes and him
   is dithered away (a `cutaway-off` camera tweak never does in its camera
-  area, `cutaway` always does; the inspector's *See through here*): a
+  area, `cutaway` always does; the camera editor's *See through scenery*): a
   cone from each eye to Mario, plus a small sphere around the eye
   (`vr::setCutaway`). Shaders have a cutaway variant that is used only then,
   because its `discard` costs the GPU its early depth rejection (10-20% more

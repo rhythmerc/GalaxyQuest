@@ -268,182 +268,10 @@ const Item kDevItems[] = {
      hueText, nullptr, nullptr, nullptr, pointerSwatch},
     {"dev_pointer_saturation", "Saturation", "From white (0) to full colour", kStepper, 0.0f, 1.0f, 0.05f, "%.2f", pointerTinted},
     {"dev_pointer_brightness", "Brightness", "Of the pointer's colour", kStepper, 0.1f, 1.0f, 0.05f, "%.2f", pointerTinted},
-};
-// Developer tuning of the small-planet view (vr_rig.h, dev_planet_*).
-void degreesText(float value, char* out, size_t size) { snprintf(out, size, "%.0f deg", value); }
-void unitsText(float value, char* out, size_t size) { snprintf(out, size, "%.0f", value); }
-void hintPlanetNow(char* out, size_t size, const char* what) {
-    float view = 0.0f;
-    float r = vr::groundRadius(&view);
-    if (r >= 1e8f) {
-        snprintf(out, size, "%s; flat ground now", what);
-    } else {
-        snprintf(out, size, "%s; now %.0f, in %.0f%%", what, r, view * 100.0f);
-    }
-}
-void hintPlanetFar(char* out, size_t size) { hintPlanetNow(out, size, "Begins at"); }
-void hintPlanetNear(char* out, size_t size) { hintPlanetNow(out, size, "Whole at"); }
-// The Camera dev tab: the vanilla camera, and the small-planet view's
-// tuning (vr_rig.h, dev_planet_*).
-// The camera inspector (the Camera tab's top): where Mario is and the camera
-// tweaks applied there (port_vr_get_context), and switches that write a
-// tweak for this place into the overlay (port_vr_tweak_here; docs/
-// TECHNICAL.md, "Camera tweaks").  Its rows' keys start "here_": they are
-// no settings (not saved, not reset by Defaults).
-PortVrContext hereContext() {
-    PortVrContext c;
-    if (!port_vr_get_context(&c)) memset(&c, 0, sizeof(c));
-    return c;
-}
-void hereWhere(char* out, size_t size) {
-    PortVrContext c = hereContext();
-    if (!c.valid) {
-        snprintf(out, size, "(no stage)");
-    } else if (c.area >= 0) {
-        snprintf(out, size, "%s / %s / c:%04x", c.stage, c.zone, c.area);
-    } else {
-        snprintf(out, size, "%s / %s", c.stage, c.zone);
-    }
-}
-void hereCamera(char* out, size_t size) {
-    PortVrContext c = hereContext();
-    snprintf(out, size, "%s %s", c.cameraArea, c.cameraType);
-}
-void hereGravity(char* out, size_t size) {
-    PortVrContext c = hereContext();
-    if (c.planetRadius > 0.0f) {
-        snprintf(out, size, "%s gravity, small planet r %.0f", c.gravity, c.planetRadius);
-    } else {
-        snprintf(out, size, "%s gravity", c.gravity);
-    }
-}
-float hereLevelGet() {
-    PortVrContext c = hereContext();
-    return strcmp(c.level, "level-faces") == 0 ? 1.0f : strcmp(c.level, "level-entrance") == 0 ? 2.0f : 0.0f;
-}
-void hereLevelSet(float v) { port_vr_tweak_here(v >= 1.5f ? "level-entrance" : v >= 0.5f ? "level-faces" : "level-off"); }
-void hereLevelText(float v, char* out, size_t size) { snprintf(out, size, "%s", v >= 1.5f ? "Entrance" : v >= 0.5f ? "Faces" : "Gravity"); }
-float herePlanetGet() { return strcmp(hereContext().planet, "planet-off") == 0 ? 0.0f : 1.0f; }
-void herePlanetSet(float v) { port_vr_tweak_here(v != 0.0f ? "planet-auto" : "planet-off"); }
-float hereTowerGet() { return hereContext().tower[0] ? 1.0f : 0.0f; }
-void hereTowerSet(float v) { port_vr_tweak_here(v != 0.0f ? "tower" : "tower-off"); }
-bool hereTowerUsable() { return strstr(hereContext().cameraType, "TOWER") != nullptr || strcmp(hereContext().cameraType, "CAM_TYPE_TRUNDLE") == 0; }
-float hereViewGet() { return hereContext().view[0] ? 1.0f : 0.0f; }
-void hereViewSet(float v) { port_vr_tweak_here(v != 0.0f ? "fixed-view" : "view-off"); }
-bool hereViewUsable() { return hereContext().area >= 0; }
-bool isHereKey(const char* key) { return strncmp(key, "here_", 5) == 0; }
-float hereDemoGet() { return hereContext().demo[0] ? 1.0f : 0.0f; }
-void hereDemoSet(float v) { port_vr_tweak_here(v != 0.0f ? "demo-shots" : "demo-off"); }
-// Launch star flights from this zone followed, not shown whole
-// ("flight-follow"; off: "flight-auto", as everywhere).
-float hereFlightGet() { return hereContext().flight[0] ? 1.0f : 0.0f; }
-void hereFlightSet(float v) { port_vr_tweak_here(v != 0.0f ? "flight-follow" : "flight-auto"); }
-// Seeing through scenery here (a "cutaway" tweak, Mario's camera area):
-// Auto (where the game's own camera sees him), Off, Always.
-float hereCutGet() {
-    const char* c = hereContext().cutaway;
-    return strcmp(c, "cutaway-off") == 0 ? 1.0f : strcmp(c, "cutaway") == 0 ? 2.0f : 0.0f;
-}
-void hereCutSet(float v) { port_vr_tweak_here(v >= 1.5f ? "cutaway" : v >= 0.5f ? "cutaway-off" : "cutaway-auto"); }
-void hereCutText(float v, char* out, size_t size) { snprintf(out, size, "%s", v >= 1.5f ? "Always" : v >= 0.5f ? "Off" : "Auto"); }
-
-// The small planet view's settings for this zone: the zone's own (a "planet"
-// tweak) or the global ones (the Dev Camera tab's), changed here as the
-// zone's own (all five written, so the zone is pinned).
-struct PlanetSetting {
-    const char* setting;  // the global one
-    const char* key;      // in the tweak line
-};
-const PlanetSetting kPlanetSettings[5] = {
-    {"dev_planet_size", "size"}, {"dev_planet_vantage", "vantage"}, {"dev_planet_below", "below"}, {"dev_planet_far", "far"}, {"dev_planet_near", "near"}};
-float hereZonePlanet(const PortVrContext& c, int k) {
-    const float v[5] = {c.planetSize, c.planetVantage, c.planetBelow, c.planetFar, c.planetNear};
-    return v[k];
-}
-float herePlanetValue(int k) {
-    PortVrContext c = hereContext();
-    float own = hereZonePlanet(c, k);
-    if (own != 0.0f) return own;
-    const vr::Setting* s = vr::findSetting(kPlanetSettings[k].setting);
-    return s ? s->get() : 0.0f;
-}
-void herePlanetWrite(int k, float value) {
-    char line[160] = "planet";
-    for (int i = 0; i < 5; i++) {
-        size_t n = strlen(line);
-        snprintf(line + n, sizeof(line) - n, " %s=%g", kPlanetSettings[i].key, i == k ? value : herePlanetValue(i));
-    }
-    port_vr_tweak_here(line);
-}
-void herePlanetText(int k, float value, const char* format, char* out, size_t size) {
-    char v[32];
-    snprintf(v, sizeof(v), format, value);
-    snprintf(out, size, "%s%s", v, hereZonePlanet(hereContext(), k) != 0.0f ? "" : " (all)");
-}
-#define HERE_PLANET(k, name, fmt)                                                                                           \
-    float herePlanetGet##name() { return herePlanetValue(k); }                                                               \
-    void herePlanetSet##name(float v) { herePlanetWrite(k, v); }                                                             \
-    void herePlanetText##name(float v, char* out, size_t size) { herePlanetText(k, v, fmt, out, size); }
-HERE_PLANET(0, Size, "%.2f")
-HERE_PLANET(1, Vantage, "%.0f deg")
-HERE_PLANET(2, Below, "%.0f deg")
-HERE_PLANET(3, Far, "%.0f")
-HERE_PLANET(4, Near, "%.0f")
-#undef HERE_PLANET
-// The diorama's distance in this zone, of the global one (a "zoom" tweak;
-// 1.00: the global, no line).
-float hereZoomGet() { return hereContext().zoomDistance > 0.0f ? hereContext().zoomDistance : 1.0f; }
-void hereZoomSet(float v) {
-    if (fabsf(v - 1.0f) < 0.001f) {
-        port_vr_tweak_here("zoom-off");
-        return;
-    }
-    char line[48];
-    snprintf(line, sizeof(line), "zoom distance=%.2f", v);
-    port_vr_tweak_here(line);
-}
-void hereZoomText(float v, char* out, size_t size) { snprintf(out, size, "%.2fx%s", v, hereContext().zoomDistance > 0.0f ? "" : " (all)"); }
-
-const Item kPlanetItems[] = {
-    {"here_where", "Here", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereWhere},
-    {"here_camera", "Game camera", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereCamera},
-    {"here_gravity", "Gravity", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereGravity},
-    {"here_level", "Horizon here", "Gravity, Faces (a horizon each side), Entrance", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
-     hereLevelText, hereLevelGet, hereLevelSet},
-    {"here_planet", "Small planet view here", "Off: never in this zone", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, herePlanetGet,
-     herePlanetSet},
-    {"here_tower", "Turn round the tower here", "This tower camera's area", kSwitch, 0, 0, 0, nullptr, hereTowerUsable, nullptr, nullptr, nullptr,
-     hereTowerGet, hereTowerSet},
-    {"here_view", "Fixed view here", "This camera area, from its fixed eye", kSwitch, 0, 0, 0, nullptr, hereViewUsable, nullptr, nullptr, nullptr,
-     hereViewGet, hereViewSet},
-    {"here_demo", "Demo shots here", "Demos as the camera's shots, each held", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr,
-     hereDemoGet, hereDemoSet},
-    {"here_flight", "Follow flights from here", "Off: a launch star's flight shown whole", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
-     nullptr, hereFlightGet, hereFlightSet},
-    {"here_cutaway", "See through here", "Auto: only where the game's camera sees Mario", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr,
-     nullptr, hereCutText, hereCutGet, hereCutSet},
-    {"here_zoom", "Distance here", "The diorama's distance in this zone, of the usual", kStepper, 0.5f, 3.0f, 0.05f, nullptr, nullptr, nullptr,
-     nullptr, hereZoomText, hereZoomGet, hereZoomSet},
-    {"here_planet_size", "Planet size here", "This zone's; off and on above: the global", kStepper, 0.1f, 1.0f, 0.02f, nullptr, nullptr, nullptr,
-     nullptr, herePlanetTextSize, herePlanetGetSize, herePlanetSetSize},
-    {"here_planet_vantage", "Vantage here", "Your view's height over Mario's horizon", kStepper, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
-     nullptr, herePlanetTextVantage, herePlanetGetVantage, herePlanetSetVantage},
-    {"here_planet_below", "Centre below here", "The planet's centre under straight ahead", kStepper, -10.0f, 45.0f, 1.0f, nullptr, nullptr, nullptr,
-     nullptr, herePlanetTextBelow, herePlanetGetBelow, herePlanetSetBelow},
-    {"here_planet_far", "Far radius here", "The view begins under this radius", kStepper, 500.0f, 20000.0f, 250.0f, nullptr, nullptr, nullptr,
-     nullptr, herePlanetTextFar, herePlanetGetFar, herePlanetSetFar},
-    {"here_planet_near", "Near radius here", "Fully in at this radius", kStepper, 0.0f, 20000.0f, 250.0f, nullptr, nullptr, nullptr, nullptr,
-     herePlanetTextNear, herePlanetGetNear, herePlanetSetNear},
     {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
-    {"dev_flight_follow", "Follow every flight", "Launch star flights followed, never shown whole", kSwitch},
-    {"dev_planet_size", "Planet size", "Its radius, of Mario's distance from you", kSlider, 0.1f, 1.0f, 0.02f, "%.2f"},
-    {"dev_planet_vantage", "Vantage", "Your view's height over Mario's horizon", kSlider, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
-     nullptr, degreesText},
-    {"dev_planet_below", "Centre below", "The planet's centre under straight ahead", kSlider, -10.0f, 45.0f, 1.0f, nullptr, nullptr, nullptr,
-     nullptr, degreesText},
-    {"dev_planet_far", "Far radius", nullptr, kStepper, 500.0f, 20000.0f, 250.0f, nullptr, nullptr, hintPlanetFar, nullptr, unitsText},
-    {"dev_planet_near", "Near radius", nullptr, kStepper, 0.0f, 20000.0f, 250.0f, nullptr, nullptr, hintPlanetNear, nullptr, unitsText},
 };
+// (The camera's values, and where each place has its own, are in the camera
+// editor: a long press of the Menu button, vr_editor.cpp.)
 
 struct Tab {
     const char* name;
@@ -458,7 +286,7 @@ const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems),
                      TAB("Game", kGameItems)
 #ifdef GQ_DEV_TOOLS
                      ,
-                     TAB("Dev", kDevItems), TAB("Camera", kPlanetItems)
+                     TAB("Dev", kDevItems)
 #endif
 };
 FITS(kScreenItems);
@@ -467,7 +295,6 @@ FITS(kComfortItems);
 FITS(kPictureItems);
 FITS(kGameItems);
 FITS(kDevItems);
-FITS(kPlanetItems);
 #undef TAB
 #undef FITS
 const int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
@@ -519,8 +346,8 @@ const float kDefaultsX0 = 460.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDe
 // are in the title's, between it and Defaults.
 const int kRowTabs = 5;
 #ifdef GQ_DEV_TOOLS
-const float kTitleTabX0[] = {268.0f, 348.0f}, kTitleTabX1[] = {340.0f, 452.0f};
-const int kDevTabs = 2;
+const float kTitleTabX0[] = {340.0f}, kTitleTabX1[] = {452.0f};
+const int kDevTabs = 1;
 #else
 const float kTitleTabX0[] = {0.0f}, kTitleTabX1[] = {0.0f};
 const int kDevTabs = 0;
@@ -857,7 +684,6 @@ void save() {
             if (!sChanged[t][i]) continue;
             sChanged[t][i] = false;
             const Item& item = kTabs[t].items[i];
-            if (isHereKey(item.key)) continue;  // (the inspector writes its own file)
             if (item.fileText) {
                 item.fileText(text, sizeof(text));
             } else {
@@ -916,7 +742,6 @@ void resetTab() {
     const Tab& tab = kTabs[sTab];
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
-        if (isHereKey(item.key)) continue;  // the inspector: no defaults
         if (item.get) {
             setItem(i, 0.0f);  // the language: the disc's own
         } else if (const vr::Setting* s = vr::findSetting(item.key)) {

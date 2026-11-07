@@ -226,6 +226,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 out = vec(cam.player) - vec(cam.towerPoint);
         out = out - axis * xm::dot(axis, out);
         xm::Vec3 f = flatten((cam.flags & PORT_GX_CAMERA_TOWER_INWARD) ? out : out * -1.0f, up);
+        // A drum (CAM_TYPE_TRUNDLE) lying on its side, its axis level in the
+        // diorama: facing the axis would look down into it, so the facing is
+        // along Mario's way round it, out crossed with the axis, as the game
+        // camera looks (CameraTrundle::calc).  Standing (Good Egg's
+        // ReverseGravityTowerZone c:0002, held upright by its entrance
+        // horizon) it is faced as a tower: along the way round it the wall
+        // filled half the view.
+        if ((cam.flags & PORT_GX_CAMERA_TOWER_TRUNDLE) && fabsf(xm::dot(axis, up)) < 0.7071f) f = flatten(xm::cross(out, axis), up);
         if (xm::length(out) > 50.0f && xm::length(f) > 1e-3f) {
             towerFacing = xm::normalize(flatten(turn(xm::normalize(f), up, rig.towerBias), up));
         } else {
@@ -261,15 +269,24 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // Mario's gravity turned as he walked (as before): a disc's rim and the
     // corners between flat faces turn it as fast as a small sphere does.
     if (centre) rig.fieldRadius = cam.groundRadius;
-    float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : 1e9f;
-    rig.groundRadius = radius;
     float ramp = fmaxf(params.curveFar - params.curveNear, 1.0f);
+    bool curveNow = leaving || returning || spanLeave || (rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0);
+    // From one radius to another (stepping up a planetoid's tiers, each a
+    // sphere of its own: Good Egg's c:00ca, replay 20261107-125608 marks
+    // 8-11), eased: taken at once, the planet's tilt and framing jumped at
+    // each tier.  Onto and off a planet the view's amount eases instead.
+    if (rig.fieldRadius <= 0.0f || rig.easedRadius <= 0.0f || curveNow || !rig.valid) {
+        rig.easedRadius = rig.fieldRadius;
+    } else {
+        rig.easedRadius += (rig.fieldRadius - rig.easedRadius) * blend(dt, 0.4f);
+    }
+    float radius = rig.easedRadius > 0.0f ? rig.easedRadius : 1e9f;
+    rig.groundRadius = radius;
     // (Not while away on a point the camera shows elsewhere: a star's grab
     // far from the planet was framed as if on it.  Going there and back is a
     // blink, so the view's change is done at once then, as it is landing
     // after a vine's path.)
     float curveGoal = away ? 0.0f : fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / ramp)) * params.smallPlanetView;
-    bool curveNow = leaving || returning || spanLeave || (rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0);
     rig.curveAmount += (curveGoal - rig.curveAmount) * (curveNow ? 1.0f : blend(dt, 0.8f));
     // Mario's place and the world's scale for this update: on curved ground
     // the eye goes round him (same distance) to curveElevation, the world

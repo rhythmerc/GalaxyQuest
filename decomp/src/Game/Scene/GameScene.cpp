@@ -1074,6 +1074,7 @@ void GameScene::draw3D() const {
         static bool sLevelEntered = false;  // just came into it (the entrance's up is taken)
         static bool sPlanetOff = false;     // no small planet view where Mario is (planet-off)
         static bool sDemoShots = false;     // demos as the game camera's shots where Mario is (demo-shots)
+        static s32 sCutawayMode = 0;        // seeing through scenery where Mario is: 0 auto, 1 off, 2 always (cutaway-*)
         // Where Mario is and what applies there (port_vr_set_context): the
         // inspector, marks and the "vr context" log lines.
         static PortVrContext sContext;
@@ -1104,6 +1105,7 @@ void GameScene::draw3D() const {
             }
             cam[46] = (f32)sRecentres;
             cam[47] = cam[48] = cam[49] = cam[50] = cam[51] = 0.0f;  // the planet view's own settings here (none)
+            cam[52] = 0.0f;                                          // the diorama's own distance here (none)
         }
         {
             CameraDirector* director = MR::getCameraDirector();
@@ -1188,6 +1190,15 @@ void GameScene::draw3D() const {
                 cam[51] = sContext.planetNear = planetTweak->planetNear;
                 snprintf(sContext.planet, sizeof(sContext.planet), "planet");
             }
+            // The diorama's distance here, of the global one (a "zoom" tweak).
+            const VrTweaks::Entry* zoomTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kZoom, stage, zone, atId) : nullptr;
+            if (VrTweaks::isOn(zoomTweak) && zoomTweak->zoomDistance > 0.0f) {
+                cam[52] = sContext.zoomDistance = zoomTweak->zoomDistance;
+                snprintf(sContext.zoom, sizeof(sContext.zoom), "zoom");
+            }
+            const VrTweaks::Entry* cutTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kCutaway, stage, zone, atId) : nullptr;
+            sCutawayMode = cutTweak == nullptr ? 0 : strcmp(cutTweak->behaviour, "cutaway-off") == 0 ? 1 : strcmp(cutTweak->behaviour, "cutaway") == 0 ? 2 : 0;
+            if (sCutawayMode != 0) snprintf(sContext.cutaway, sizeof(sContext.cutaway), "%s", cutTweak->behaviour);
             const VrTweaks::Entry* demoTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kDemo, stage, zone, atId) : nullptr;
             sDemoShots = VrTweaks::isOn(demoTweak);
             if (sDemoShots) snprintf(sContext.demo, sizeof(sContext.demo), "demo-shots");
@@ -1225,17 +1236,28 @@ void GameScene::draw3D() const {
                 cam[40] = sFixedUp.x;
                 cam[41] = sFixedUp.y;
                 cam[42] = sFixedUp.z;
-            } else if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
+            } else if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 &&
+                       (strstr(type, "TOWER") != nullptr || strcmp(type, "CAM_TYPE_TRUNDLE") == 0)) {
                 const CameraGeneralParam* general = chunk->mGeneralParam;
                 flags |= PORT_GX_CAMERA_TOWER;
                 snprintf(sContext.tower, sizeof(sContext.tower), "tower");
                 if (strcmp(type, "CAM_TYPE_INWARD_TOWER") == 0) flags |= PORT_GX_CAMERA_TOWER_INWARD;
-                cam[34] = general->mWPoint.x;
-                cam[35] = general->mWPoint.y;
-                cam[36] = general->mWPoint.z;
-                cam[37] = general->mAxis.x;
-                cam[38] = general->mAxis.y;
-                cam[39] = general->mAxis.z;
+                if (strcmp(type, "CAM_TYPE_TRUNDLE") == 0) flags |= PORT_GX_CAMERA_TOWER_TRUNDLE;
+                // In the world, as those cameras place them (their zone's
+                // placement: Camera::setZoneMtx; identity in the main zone).
+                TVec3f point = general->mWPoint, axis = general->mAxis;
+                s32 zoneId = chunk->mParamChunkID != nullptr ? (s32)chunk->mParamChunkID->mZoneID : 0;
+                if (zoneId > 0) {
+                    const TPos3f* zoneMtx = MR::getZonePlacementMtx(zoneId);
+                    zoneMtx->mult(point, point);
+                    zoneMtx->mult33(axis, axis);
+                }
+                cam[34] = point.x;
+                cam[35] = point.y;
+                cam[36] = point.z;
+                cam[37] = axis.x;
+                cam[38] = axis.y;
+                cam[39] = axis.z;
             }
         }
         // Carried along a path (a vine to the next planet;
@@ -1466,19 +1488,24 @@ void GameScene::draw3D() const {
             }
             // Is level geometry between the headset and Mario?  The VR layer
             // then cuts it away.  The ray stops short of Mario's centre so the
-            // ground he stands on does not count.
+            // ground he stands on does not count.  Not where the game's own
+            // camera has him hidden too: there the stage hides him on purpose
+            // (inside Good Egg's glass tower, ReverseGravityTowerZone; the
+            // game shows his silhouette), and cutting a hole only showed the
+            // tower's far side.  A "cutaway-off" camera tweak never cuts in
+            // its place, "cutaway" always does (as before).
             f32 head[12] = {}, tanX, tanY;
             bool vrEye = port_vr_cull_view(head, &tanX, &tanY) != 0;
             TVec3f eye(head[3], head[7], head[11]);
-            if (vrEye) {
-                TVec3f toPlayer(player->x - eye.x, player->y - eye.y, player->z - eye.z);
+            auto hiddenFrom = [&](const TVec3f& from) {
+                TVec3f toPlayer(player->x - from.x, player->y - from.y, player->z - from.z);
                 f32 dist = toPlayer.length();
-                if (dist > 150.0f) {
-                    toPlayer.scale((dist - 100.0f) / dist);
-                    if (MR::getFirstPolyOnLineToMap(nullptr, nullptr, eye, toPlayer)) {
-                        flags |= PORT_GX_CAMERA_OCCLUDED;
-                    }
-                }
+                if (dist <= 150.0f) return false;
+                toPlayer.scale((dist - 100.0f) / dist);
+                return MR::getFirstPolyOnLineToMap(nullptr, nullptr, from, toPlayer) != 0;
+            };
+            if (vrEye && sCutawayMode != 1 && hiddenFrom(eye) && (sCutawayMode == 2 || sShowingElsewhere || !hiddenFrom(pose->mPos))) {
+                flags |= PORT_GX_CAMERA_OCCLUDED;
             }
             static const bool sCamLog = getenv("PETARI_CAMLOG") != nullptr;
             if (sCamLog) {

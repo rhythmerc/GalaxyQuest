@@ -16,6 +16,8 @@ namespace {
         if (strncmp(behaviour, "level", 5) == 0) return VrTweaks::kLevel;
         if (strncmp(behaviour, "planet", 6) == 0) return VrTweaks::kPlanet;
         if (strncmp(behaviour, "demo", 4) == 0) return VrTweaks::kDemo;
+        if (strncmp(behaviour, "zoom", 4) == 0) return VrTweaks::kZoom;
+        if (strncmp(behaviour, "cutaway", 7) == 0) return VrTweaks::kCutaway;
         return -1;
     }
 
@@ -90,6 +92,7 @@ namespace {
                 if (strncmp(param, "below=", 6) == 0) e.planetBelow = (f32)atof(param + 6);
                 if (strncmp(param, "far=", 4) == 0) e.planetFar = (f32)atof(param + 4);
                 if (strncmp(param, "near=", 5) == 0) e.planetNear = (f32)atof(param + 5);
+                if (strncmp(param, "distance=", 9) == 0) e.zoomDistance = (f32)atof(param + 9);
             }
             if (e.group == VrTweaks::kView && strcmp(e.behaviour, "fixed-view") == 0 && e.eye < 0) {
                 e.eye = e.areaCount > 0 ? e.areas[0] : -1;
@@ -128,7 +131,8 @@ namespace VrTweaks {
     bool isOn(const Entry* entry) {
         if (entry == nullptr) return false;
         size_t n = strlen(entry->behaviour);
-        return !(n > 4 && strcmp(entry->behaviour + n - 4, "-off") == 0) && strcmp(entry->behaviour, "planet-auto") != 0;
+        return !(n > 4 && strcmp(entry->behaviour + n - 4, "-off") == 0) && strcmp(entry->behaviour, "planet-auto") != 0 &&
+               strcmp(entry->behaviour, "cutaway-auto") != 0;
     }
 }  // namespace VrTweaks
 #endif

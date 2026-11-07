@@ -151,6 +151,7 @@ struct RigState {
     float curveAmount = 0.0f;
     float curveScale = 1.0f;  // the world's size on it, relative to the usual (eased)
     float fieldRadius = 0.0f;  // the planet's radius (a sphere's gravity, GameScene; 0: none)
+    float easedRadius = 0.0f;  // fieldRadius eased from one planet's to the next (0: none)
     float groundRadius = 1e9f;  // the ground's radius in use this update (1e9: flat)
     // The diorama tilted round the head (radians; positive: what is ahead
     // rises), on small planets.  The stage is tilt * (anchor + the world).

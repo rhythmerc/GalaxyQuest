@@ -2438,21 +2438,25 @@ void beginFrame(const FrameInfo& frame) {
         if (planet[2] != 0.0f) rigParams.curveCentreBelow = planet[2] / 57.29578f;
         if (planet[3] > 0.0f) rigParams.curveFar = planet[3];
         if (planet[4] > 0.0f) rigParams.curveNear = planet[4];
+        // The diorama's distance here (a "zoom" tweak, word 52: of the
+        // global one), its height with it so the view keeps its angle.
+        float zoom = r.camera().zoom > 0.0f ? r.camera().zoom : 1.0f;
         // Eased, not taken at once: one planet can lie across two zones
         // (Good Egg's planetoid between StarEggRoadZone and
         // ReverseGravityTowerZone, only one with its own vantage), and each
         // crossing swung the eye round Mario in a frame.  Taken at once when
         // the diorama starts afresh.
         {
-            static float sEased[5];
-            float* goal[5] = {&rigParams.curvePlanetRadius, &rigParams.curveElevation, &rigParams.curveCentreBelow, &rigParams.curveFar,
-                              &rigParams.curveNear};
+            static float sEased[6];
+            float* goal[6] = {&rigParams.curvePlanetRadius, &rigParams.curveElevation, &rigParams.curveCentreBelow, &rigParams.curveFar,
+                              &rigParams.curveNear, &zoom};
             float k = wasValid ? 1.0f - expf(-dt / 0.35f) : 1.0f;
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 6; i++) {
                 sEased[i] += (*goal[i] - sEased[i]) * k;
                 *goal[i] = sEased[i];
             }
         }
+        rigParams.anchor = rigParams.anchor * zoom;
         sStageFromView = updateRig(sRig, rigParams, r.camera(), dt);
         if (sRig.recentred) {
             port_log("vr event: behind Mario (%.0f deg, %s)", sRig.recentreAmount * 57.29578f, sRig.recentreBlink ? "a blink" : "smoothly");

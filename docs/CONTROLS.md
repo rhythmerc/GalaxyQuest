@@ -220,7 +220,10 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   turns* off. 0: always a blink; 180: always turned. Snap turns move in fixed 45° steps, so this is how
   to line the view up with a hallway or a path.
 - **See through scenery** (on by default): scenery that hides Mario from
-  you fades away between you and him.
+  you fades away between you and him, but not where the game's own camera
+  has him hidden too (the stage hides him there on purpose, as inside Good
+  Egg's glass tower). The Camera tab's *See through here* overrides that
+  for one camera area: Auto, Off or Always.
 - **Menu distance** (1.0 m, 0.6 to 4 m): how far away the panel with the
   menus, pop-ups (the save prompt) and the game's HUD is. It keeps its size
   in your view; the VR settings panel moves with it.
@@ -315,14 +318,22 @@ or down while pointing at the panel.
 gravity he stands in) and switches for the camera tweaks there: *Horizon
 here* (Gravity: following his; Faces: a horizon for each side of a disc;
 Entrance: the up he landed in the zone with), *Small planet view here*,
-*Turn round the tower here* (in a tower camera's area), *Fixed view
-here*, *Demo shots here* (demos shown as the game camera's shots, each
+*Turn round the tower here* (in a tower camera's area, or a drum's on
+its side: CAM_TYPE_TRUNDLE, where the view faces along Mario's way round
+it, as the game camera does), *Fixed view here*, *Demo shots here* (demos shown as the game camera's shots, each
 held still, blinking at its cuts, instead of in the gameplay view: for
 demos that move Mario and others about off-camera, as the Dino Piranha's
-do), and this zone's small planet view settings (*Planet size here*,
+do), *See through here* (Auto: see through scenery to Mario only where the
+game's own camera sees him; Off; Always), *Distance here* (the diorama's distance in this zone, as a share of
+*Diorama distance*: above 1.00 you see more round Mario; "(all)" at 1.00,
+the usual; eased in and out as he crosses), and this zone's small planet
+view settings (*Planet size here*,
 *Vantage here*, *Centre below here*, *Far radius here*, *Near radius
 here*; "(all)" while the zone uses the global ones on the rows below;
-switching *Small planet view here* off and on again goes back to them). Each writes a line to `vr_camera.txt` beside `petari_vr.ini`, which
+switching *Small planet view here* off and on again goes back to them,
+but doesn't change them: the global ones are *Planet size*, *Vantage*
+and the rest at the bottom of the tab). A zone's own values ease in and
+out over about a second as Mario crosses into or out of it. Each writes a line to `vr_camera.txt` beside `petari_vr.ini`, which
 applies within a second and comes back with the session's replay; lines
 worth keeping move into `platform/data/vr_camera.txt` in the repository.
 

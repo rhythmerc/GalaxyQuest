@@ -1835,6 +1835,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 memcpy(cam.playerFront, c + 43, 3 * 4);
                 memcpy(&cam.recentres, c + 46, 4);
                 memcpy(cam.planet, c + 47, 5 * 4);
+                memcpy(&cam.zoom, c + 52, 4);
             }
             c += kCameraWords;
             break;

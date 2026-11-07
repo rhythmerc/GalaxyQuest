@@ -327,13 +327,21 @@ float herePlanetGet() { return strcmp(hereContext().planet, "planet-off") == 0 ?
 void herePlanetSet(float v) { port_vr_tweak_here(v != 0.0f ? "planet-auto" : "planet-off"); }
 float hereTowerGet() { return hereContext().tower[0] ? 1.0f : 0.0f; }
 void hereTowerSet(float v) { port_vr_tweak_here(v != 0.0f ? "tower" : "tower-off"); }
-bool hereTowerUsable() { return strstr(hereContext().cameraType, "TOWER") != nullptr; }
+bool hereTowerUsable() { return strstr(hereContext().cameraType, "TOWER") != nullptr || strcmp(hereContext().cameraType, "CAM_TYPE_TRUNDLE") == 0; }
 float hereViewGet() { return hereContext().view[0] ? 1.0f : 0.0f; }
 void hereViewSet(float v) { port_vr_tweak_here(v != 0.0f ? "fixed-view" : "view-off"); }
 bool hereViewUsable() { return hereContext().area >= 0; }
 bool isHereKey(const char* key) { return strncmp(key, "here_", 5) == 0; }
 float hereDemoGet() { return hereContext().demo[0] ? 1.0f : 0.0f; }
 void hereDemoSet(float v) { port_vr_tweak_here(v != 0.0f ? "demo-shots" : "demo-off"); }
+// Seeing through scenery here (a "cutaway" tweak, Mario's camera area):
+// Auto (where the game's own camera sees him), Off, Always.
+float hereCutGet() {
+    const char* c = hereContext().cutaway;
+    return strcmp(c, "cutaway-off") == 0 ? 1.0f : strcmp(c, "cutaway") == 0 ? 2.0f : 0.0f;
+}
+void hereCutSet(float v) { port_vr_tweak_here(v >= 1.5f ? "cutaway" : v >= 0.5f ? "cutaway-off" : "cutaway-auto"); }
+void hereCutText(float v, char* out, size_t size) { snprintf(out, size, "%s", v >= 1.5f ? "Always" : v >= 0.5f ? "Off" : "Auto"); }
 
 // The small planet view's settings for this zone: the zone's own (a "planet"
 // tweak) or the global ones (the Dev Camera tab's), changed here as the
@@ -378,6 +386,19 @@ HERE_PLANET(2, Below, "%.0f deg")
 HERE_PLANET(3, Far, "%.0f")
 HERE_PLANET(4, Near, "%.0f")
 #undef HERE_PLANET
+// The diorama's distance in this zone, of the global one (a "zoom" tweak;
+// 1.00: the global, no line).
+float hereZoomGet() { return hereContext().zoomDistance > 0.0f ? hereContext().zoomDistance : 1.0f; }
+void hereZoomSet(float v) {
+    if (fabsf(v - 1.0f) < 0.001f) {
+        port_vr_tweak_here("zoom-off");
+        return;
+    }
+    char line[48];
+    snprintf(line, sizeof(line), "zoom distance=%.2f", v);
+    port_vr_tweak_here(line);
+}
+void hereZoomText(float v, char* out, size_t size) { snprintf(out, size, "%.2fx%s", v, hereContext().zoomDistance > 0.0f ? "" : " (all)"); }
 
 const Item kPlanetItems[] = {
     {"here_where", "Here", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereWhere},
@@ -393,6 +414,10 @@ const Item kPlanetItems[] = {
      hereViewGet, hereViewSet},
     {"here_demo", "Demo shots here", "Demos as the camera's shots, each held", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr,
      hereDemoGet, hereDemoSet},
+    {"here_cutaway", "See through here", "Auto: only where the game's camera sees Mario", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr,
+     nullptr, hereCutText, hereCutGet, hereCutSet},
+    {"here_zoom", "Distance here", "The diorama's distance in this zone, of the usual", kStepper, 0.5f, 3.0f, 0.05f, nullptr, nullptr, nullptr,
+     nullptr, hereZoomText, hereZoomGet, hereZoomSet},
     {"here_planet_size", "Planet size here", "This zone's; off and on above: the global", kStepper, 0.1f, 1.0f, 0.02f, nullptr, nullptr, nullptr,
      nullptr, herePlanetTextSize, herePlanetGetSize, herePlanetSetSize},
     {"here_planet_vantage", "Vantage here", "Your view's height over Mario's horizon", kStepper, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,

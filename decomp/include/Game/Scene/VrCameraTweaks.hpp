@@ -7,7 +7,7 @@
 #include <revolution/types.h>
 
 namespace VrTweaks {
-    enum Group { kTower, kView, kLevel, kPlanet, kDemo };
+    enum Group { kTower, kView, kLevel, kPlanet, kDemo, kZoom, kCutaway };
 
     struct Entry {
         char stage[48];
@@ -21,6 +21,8 @@ namespace VrTweaks {
         // size (of Mario's distance), vantage and centre below (degrees),
         // far and near radius (game units).
         f32 planetSize, planetVantage, planetBelow, planetFar, planetNear;
+        // zoom: the diorama's distance here, of the global one (distance=).
+        f32 zoomDistance;
     };
 
     // Parses the text again if it changed (each frame, game thread).

@@ -6,7 +6,8 @@
 #   areas      camera areas, comma-separated (c:000a,c:000b), or - for any
 #   behaviour  one of
 #     tower           turn round the structure the game camera circles
-#                     (CAM_TYPE_*TOWER areas; the game camera's own area)
+#                     (CAM_TYPE_*TOWER and CAM_TYPE_TRUNDLE areas; the
+#                     game camera's own area)
 #     tower-off
 #     fixed-view      the room held still, from camera area `eye`'s fixed
 #                     eye (CAM_TYPE_EYEPOS_FIX), eye=c:000a; the areas are
@@ -24,8 +25,15 @@
 #     demo-shots      demos as the game camera's shots, each held still
 #                     (blinks at its cuts), not in the gameplay view
 #     demo-off
+#     zoom            the diorama's distance here, of the global one:
+#                     distance=1.4 (the zone at Mario)
+#     zoom-off
+#     cutaway-off     never see through scenery to Mario here (Mario's
+#                     camera area, or - for the zone)
+#     cutaway         always, even where the game camera has him hidden
+#     cutaway-auto    only where the game camera sees him (as everywhere)
 # Later lines win over earlier ones in the same group (tower, view,
-# level, planet, demo): the overlay written by the Dev tab's inspector
+# level, planet, demo, zoom, cutaway): the overlay written by the Dev tab's inspector
 # (vr_camera.txt beside petari_vr.ini) comes after this file.  The zone
 # and area names are as `vr context` lines log them (and PETARI_CUBEDUMP).
 

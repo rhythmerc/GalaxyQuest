@@ -50,6 +50,8 @@ const char* groupOf(const char* behaviour) {
     if (strncmp(behaviour, "level", 5) == 0) return "level";
     if (strncmp(behaviour, "planet", 6) == 0) return "planet";
     if (strncmp(behaviour, "demo", 4) == 0) return "demo";
+    if (strncmp(behaviour, "zoom", 4) == 0) return "zoom";
+    if (strncmp(behaviour, "cutaway", 7) == 0) return "cutaway";
     return "";
 }
 
@@ -116,7 +118,7 @@ extern "C" void port_vr_context_text(char* out, int size) {
     char area[16] = "-";
     if (c.area >= 0) snprintf(area, sizeof(area), "c:%04x", c.area);
     char tweaks[96] = "";
-    const char* applied[] = {c.tower, c.view, c.level, c.planet, c.demo};
+    const char* applied[] = {c.tower, c.view, c.level, c.planet, c.demo, c.zoom, c.cutaway};
     for (const char* a : applied) {
         if (!a[0]) continue;
         size_t n = strlen(tweaks);
@@ -138,6 +140,9 @@ extern "C" void port_vr_tweak_here(const char* behaviour) {
         snprintf(key, sizeof(key), "%s %s %s", c.stage, c.cameraZone, c.cameraArea);
     } else if (strcmp(group, "view") == 0) {
         if (c.area < 0) return;
+        snprintf(key, sizeof(key), "%s %s c:%04x", c.stage, c.zone, c.area);
+    } else if (strcmp(group, "cutaway") == 0 && c.area >= 0) {
+        // Mario's camera area (a tower's inside, a glass room), else his zone.
         snprintf(key, sizeof(key), "%s %s c:%04x", c.stage, c.zone, c.area);
     } else {
         snprintf(key, sizeof(key), "%s %s -", c.stage, c.zone);

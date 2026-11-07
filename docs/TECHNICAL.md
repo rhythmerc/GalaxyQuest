@@ -82,7 +82,14 @@ Technical notes for people working on the port. For playing, see the
   writes an overlay line (`vr tweak: ...`).
 - Per zone, the small planet view's settings (a `planet size= vantage=
   below= far= near=` tweak) go to the rig in the camera record (words
-  47-51; 0: the global), over `RigParams` for that frame.
+  47-51; 0: the global), over `RigParams` for that frame, and so does the
+  diorama's distance (a `zoom distance=` tweak, word 52: a share of the
+  global anchor, its height with it, so the view keeps its angle and
+  only zooms). `vr_game.cpp` eases all six (0.35 s time constant), taken
+  at once only when the diorama starts afresh: one planet can lie across
+  two zones (Good Egg's planetoid between `StarEggRoadZone` and
+  `ReverseGravityTowerZone`), and swapping them in a frame swung the eye
+  round Mario at each crossing (replay 20261107-125608, mark 1).
 - Demo shots (a `demo-shots` tweak, `PORT_GX_CAMERA_SHOTS`): in that zone
   every demo camera sends the diorama away, as the far demos do, and the
   rig frames each shot as the camera has it (on its watched point, facing
@@ -97,7 +104,14 @@ Technical notes for people working on the port. For playing, see the
 - Round a structure the game camera circles, in chosen camera areas, the
   facing turns with Mario after all, so the structure never comes between
   the player and him. The `CAM_TYPE_*TOWER` cameras do this (84 of the 231
-  stages use the plain tower, 26 the others), but not every one should:
+  stages use the plain tower, 26 the others), and so does
+  `CAM_TYPE_TRUNDLE`, round a drum on its side (`PORT_GX_CAMERA_TOWER_
+  TRUNDLE`: there Mario's up is nearly the line out from the axis, and
+  the facing is along his way round it, that line crossed with the axis,
+  as `CameraTrundle::calc` looks; Good Egg's `ReverseGravityTowerZone`
+  `c:0002`, replay 20261107-125608 mark 12). The axis and its point are
+  placed with the camera area's zone matrix, as those cameras do
+  (`Camera::setZoneMtx`). Not every one should turn:
   the whole Comet Observatory is a tower area, and the world turning all
   through it was uncomfortable. So `GameScene` keeps a list of the areas
   (stage and camera area, as `vr event: camera` logs it: `AstroGalaxy`
@@ -181,7 +195,12 @@ Technical notes for people working on the port. For playing, see the
   Mario's distance from its centre, taken as he stands on it. It holds
   while he is on other gravity near it (a pillar or platform on it) and
   ends once he stands under other gravity away from it, so it never
-  changes mid-planetoid (`vr event: small planet` logs both); far from it
+  changes mid-planetoid (`vr event: small planet` logs both). Its radius
+  is Mario's distance from the centre, taken as he stands, so stepping up
+  a planetoid's tiers (Good Egg's `c:00ca`, replay 20261107-125608 marks
+  8-11) changes it: the rig eases from one to the next (`RigState::
+  easedRadius`, 0.4 s half-life), where taking it at once dropped the
+  whole planet in the view at each tier; far from it
   (a pipe or a launch star away) it ends at once, and with a teleport's
   blink the view changes at once too (it stayed shrunk until he landed,
   then zoomed in).
@@ -414,7 +433,12 @@ In the diorama:
   Menus and the VR panels ignore the grip. The headless XR sim holds the
   grip unless `PETARI_XRSIM_GRIP` says otherwise.
 - When level geometry hides Mario (a collision ray from the headset to him
-  is blocked), the geometry between your eyes and him is dithered away: a
+  is blocked) and the game camera has a clear line to him (the same ray
+  from its eye: where it is blocked too, the stage hides him on purpose,
+  as inside Good Egg's glass tower, `ReverseGravityTowerZone`, and a hole
+  there showed only the far side), the geometry between your eyes and him
+  is dithered away (a `cutaway-off` camera tweak never does in its camera
+  area, `cutaway` always does; the inspector's *See through here*): a
   cone from each eye to Mario, plus a small sphere around the eye
   (`vr::setCutaway`). Shaders have a cutaway variant that is used only then,
   because its `discard` costs the GPU its early depth rejection (10-20% more

@@ -1840,6 +1840,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 memcpy(&cam.turn, c + 56, 4);
                 memcpy(&cam.tilt, c + 57, 4);
                 memcpy(&cam.world, c + 58, 4);
+                memcpy(cam.pose, c + 59, 14 * 4);
             }
             c += kCameraWords;
             break;

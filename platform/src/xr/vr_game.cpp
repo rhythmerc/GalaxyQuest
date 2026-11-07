@@ -2169,6 +2169,12 @@ float renderScale() { return sScale; }
 float hudDistance() { return sHudDistance; }
 bool recordReplays() { return sRecordReplays; }
 const std::string& settingsPath() { return sSettingsPath; }
+bool currentRigPose(float out[14]) {
+    if (!sRig.valid) return false;
+    rigPose(sRig, out);
+    return true;
+}
+
 float groundRadius(float* view) {
     if (view) *view = sRig.curveAmount;
     return sRig.groundRadius;
@@ -2467,6 +2473,14 @@ void beginFrame(const FrameInfo& frame) {
         float offX = r.camera().offset[0], offY = r.camera().offset[1], offZ = r.camera().offset[2];
         float turnDeg = r.camera().turn, tiltDeg = r.camera().tilt;
         float world = r.camera().world > 0.0f ? r.camera().world : 1.0f;
+        // The camera editor's grab: its values, shown as they are.
+        float previewOffset[3], previewTurn, previewZoom;
+        bool preview = editorPreview(previewOffset, &previewTurn, &previewZoom);
+        if (preview) {
+            offX = previewOffset[0], offY = previewOffset[1], offZ = previewOffset[2];
+            turnDeg = previewTurn;
+            zoom = previewZoom;
+        }
         // Eased, not taken at once: one planet can lie across two zones
         // (Good Egg's planetoid between StarEggRoadZone and
         // ReverseGravityTowerZone, only one with its own vantage), and each
@@ -2476,7 +2490,7 @@ void beginFrame(const FrameInfo& frame) {
             static float sEased[12];
             float* goal[12] = {&rigParams.curvePlanetRadius, &rigParams.curveElevation, &rigParams.curveCentreBelow, &rigParams.curveFar,
                                &rigParams.curveNear, &zoom, &offX, &offY, &offZ, &turnDeg, &tiltDeg, &world};
-            float k = wasValid ? 1.0f - expf(-dt / 0.35f) : 1.0f;
+            float k = wasValid && !preview ? 1.0f - expf(-dt / 0.35f) : 1.0f;
             for (int i = 0; i < 12; i++) {
                 sEased[i] += (*goal[i] - sEased[i]) * k;
                 *goal[i] = sEased[i];

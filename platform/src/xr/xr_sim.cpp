@@ -320,6 +320,31 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         float px, py;
         xm::Vec3 aimDir = xm::normalize(aimAt - aimFrom);  // unit, like the controller's
         vr::pointerFromRay(aimFrom, aimDir, &px, &py);
+        // PETARI_XRSIM_GRAB="<range>:dx,dy,dz[,yaw]": the right grip held
+        // through the range, the hand moved by (dx, dy, dz) metres and
+        // turned by yaw degrees (counter-clockwise) along it (the camera
+        // editor's grab).
+        {
+            bool squeezed = false;
+            xm::Vec3 hand = aimFrom;
+            float yaw = 0.0f;
+            if (const char* spec = getenv("PETARI_XRSIM_GRAB")) {
+                double tNow = port_test_now_ms();
+                for (const char* p = spec; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr) {
+                    double t0, t1;
+                    const char* rest = p;
+                    float dx = 0, dy = 0, dz = 0, dyaw = 0;
+                    if (port_test_range_ms(p, &t0, &t1, &rest) != 1 || *rest != ':') continue;
+                    if (sscanf(rest + 1, "%f,%f,%f,%f", &dx, &dy, &dz, &dyaw) < 3 || tNow < t0 || tNow >= t1) continue;
+                    float k = t1 > t0 ? (float)((tNow - t0) / (t1 - t0)) : 1.0f;
+                    squeezed = true;
+                    hand = aimFrom + xm::Vec3{dx, dy, dz} * k;
+                    yaw = dyaw * k;
+                }
+            }
+            float a = yaw / 57.29578f * 0.5f;
+            vr::editorGrab(squeezed, hand, xm::Quat{0.0f, sinf(a), 0.0f, cosf(a)}, 0.0f);
+        }
         float onEditor = vr::editorPointer(aimFrom, aimDir, aDown);
         if (onEditor > 0.0f) vr::setAimLength(onEditor);
         float onPanel = vr::settingsPointer(aimFrom, aimDir, aDown && !vr::editorOpen());

@@ -158,6 +158,7 @@ struct RigState {
     float fieldRadius = 0.0f;  // the planet's radius (a sphere's gravity, GameScene; 0: none)
     float easedRadius = 0.0f;  // fieldRadius eased from one planet's to the next (0: none)
     float viewTurn = 0.0f;     // RigParams::viewTurn this update (the axes turned by it)
+    bool pose = false;         // a view held as set (PORT_GX_CAMERA_POSE)
     float groundRadius = 1e9f;  // the ground's radius in use this update (1e9: flat)
     // The diorama tilted round the head (radians; positive: what is ahead
     // rises), on small planets.  The stage is tilt * (anchor + the world).
@@ -221,6 +222,9 @@ xm::Vec3 stageToWorld(const RigState& rig, const RigParams& params, xm::Vec3 p);
 xm::Vec3 stageDirToWorld(const RigState& rig, xm::Vec3 d);
 // Where Mario (the pivot) is in the stage: the anchor, tilted.
 xm::Vec3 pivotInStage(const RigState& rig);
+// The view as it is now, as a held view's 14 numbers (PORT_GX_CAMERA_POSE):
+// the pivot, the facing (turned), the up, the scale, the anchor, the tilt.
+void rigPose(const RigState& rig, float out[14]);
 
 // Row-major copy for gpu::EyeView.
 void toRowMajor(const xm::Mat4& m, float out[16]);

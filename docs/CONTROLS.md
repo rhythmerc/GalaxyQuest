@@ -168,6 +168,18 @@ Two panels stand either side of where you were looking:
 
 Changes ease in over about a second, as crossing into the place would.
 
+**Placing the diorama by hand:** squeeze the right grip with the laser off
+the panels and move your hand: the diorama moves with it (at a zone or an
+area being edited); twist your hand to turn it, push the left stick up or
+down to bring it nearer or send it further. It is written there (*Move*,
+*Turn left*, *Distance*) as you let go.
+
+**Fixed view:** Off, *Game's fixed eye* (the camera area's own fixed eye,
+as for Good Egg's walled room), or *This view*: the view exactly as you see
+it now, held still for the place (`fixed-pose`) while Mario moves about in
+it, in and out behind a blink. Set it up with the other rows and the grip
+first, then choose *This view*.
+
 ## VR settings
 
 While the pause menu is open (press the Menu button or X), a VR settings

@@ -1,6 +1,7 @@
 #include "vr_rig.h"
 
 #include <math.h>
+#include <string.h>
 
 namespace vr {
 
@@ -249,6 +250,10 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         flightFrameTurn = angleBetween(heldForward, sideOn) > params.flightAlignAngle;
     }
     bool fixedLeave = rig.valid && !fixedView && rig.fixedView;
+    // A view held as it was set (PORT_GX_CAMERA_POSE: the camera editor's
+    // "This view"): in and out behind a blink.
+    bool pose = rig.valid && (cam.flags & PORT_GX_CAMERA_POSE) != 0;
+    bool poseChange = rig.valid && pose != rig.pose;
     if (fixedEnter) {
         xm::Vec3 f = flatten(rig.forward, up);
         rig.fixedHome = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
@@ -282,7 +287,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     if (!(cam.flags & PORT_GX_CAMERA_TOWER)) rig.towerBias = 0.0f;
 
-    float moved = rig.valid && !rig.fixedView && !rig.span ? xm::length(target - rig.pivot) : 0.0f;
+    // (Not from a view held still: its pivot stays put while Mario moves.)
+    float moved = rig.valid && !rig.fixedView && !rig.span && !rig.pose && !pose ? xm::length(target - rig.pivot) : 0.0f;
 
     // Moved elsewhere at once (a pipe's exit): there behind a blink, facing
     // as the game camera does (below).
@@ -295,7 +301,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.flightAligned = true;
         flightAlign = flightOff > params.flightAlignAngle;
     }
-    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave || spanLeave || flightFrameTurn ||
+    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave || spanLeave || flightFrameTurn || poseChange ||
                moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
@@ -374,11 +380,12 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // swings his gravity 50-70 degrees at once, and the world is to turn
     // with him there (the up's smoothing can't turn through opposite ups).
     float snapAngle = levelZone ? 2.1f : params.gravitySnapAngle;
-    bool flip = rig.valid && !flight && !rig.landing && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > snapAngle;
+    // (Not in a view held still: it keeps its own up.)
+    bool flip = rig.valid && !flight && !rig.landing && !pose && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up)))) > snapAngle;
     // So does an up trailing Mario's very far (thrown round a small planet);
     // not in a level zone, where walking round a disc's rim turns it fast
     // and it is to turn with him, not blink (it catches up).
-    flip = flip || (rig.valid && !flight && !levelZone && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > (rig.landing ? params.landingMaxLag : params.maxUpLag));
+    flip = flip || (rig.valid && !flight && !levelZone && !pose && acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up)))) > (rig.landing ? params.landingMaxLag : params.maxUpLag));
     // The horizon lock's re-levelling, with a blink.
     float lockAngle = params.horizonLock + rig.curveAmount * 0.35f;  // wider on small planets
     bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink && !flight && !rig.landing &&
@@ -443,6 +450,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         : fixedLeave    ? "view"
                         : spanLeave     ? "span"
                         : flightFrameTurn ? "framed"
+                        : poseChange    ? "pose"
                                         : "moved";
         rig.snapAmount = shotCut ? shotJump : facing ? facingOff : home ? angleBetween(heldForward, homeNow) : flightAlign ? flightOff : flightFrameTurn ? angleBetween(heldForward, sideOn) : moved;
     } else if (flip) {
@@ -767,6 +775,21 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // facing is smoothed from itself).
     rig.viewTurn = params.viewTurn;
     rig.tilt += params.viewTilt;
+    // A view held as set: everything as it was (its facing already turned).
+    if (pose) {
+        const float* q = cam.pose;
+        rig.pivot = {q[0], q[1], q[2]};
+        xm::Vec3 f{q[3], q[4], q[5]}, u{q[6], q[7], q[8]};
+        rig.up = xm::length(u) > 0.5f ? xm::normalize(u) : up;
+        rig.forward = xm::length(f) > 0.5f ? xm::normalize(f) : rig.forward;
+        rig.scale = q[9] > 0.0f ? q[9] : rig.scale;
+        rig.anchor = {q[10], q[11], q[12]};
+        rig.tilt = q[13];
+        rig.viewTurn = 0.0f;
+        rig.lift = 0.0f;
+        rig.turnRate = 0.0f;
+    }
+    rig.pose = pose;
 
     // Stage-from-world: world axes (right, up, back) -> stage X, Y, Z, scaled,
     // with the pivot at the anchor.
@@ -818,6 +841,14 @@ xm::Vec3 stageToWorld(const RigState& rig, const RigParams& params, xm::Vec3 p) 
 }
 
 xm::Vec3 pivotInStage(const RigState& rig) { return tiltStage(rig, rig.anchor, 1.0f); }
+
+void rigPose(const RigState& rig, float out[14]) {
+    xm::Vec3 r, u, b;
+    rigAxes(rig, &r, &u, &b);
+    const float v[14] = {rig.pivot.x, rig.pivot.y, rig.pivot.z, -b.x, -b.y, -b.z, u.x, u.y, u.z, rig.scale, rig.anchor.x, rig.anchor.y, rig.anchor.z,
+                         rig.tilt};
+    memcpy(out, v, sizeof(v));
+}
 
 // A cone from the eye that is 3 cm wide at the eye and 20 cm at the player,
 // ending 25 cm short of the player's centre, plus a 12 cm sphere around the

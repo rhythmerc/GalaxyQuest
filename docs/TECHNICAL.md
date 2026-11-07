@@ -122,7 +122,17 @@ Technical notes for people working on the port. For playing, see the
   to come back (held repeats were faster than the game's frames).
   Headless: `PETARI_XRSIM_EDITOR="<time>:1;<time>:0"` opens and closes
   it, `PETARI_EDITORLOG=1` logs each control's stage point for
-  `PETARI_XRSIM_AIM`.
+  `PETARI_XRSIM_AIM` (again whenever they move: another scope or scroll),
+  `PETARI_XRSIM_GRAB="<range>:dx,dy,dz[,yaw]"` holds the right grip and
+  moves the hand along the range. The grab (`editorGrab`): the hand's
+  move divided by the world size is the offset's, its yaw turns the
+  facing the way the hand turns, the left stick scales the distance;
+  `editorPreview` hands vr_game the values while held (not eased) and
+  until the lines written on letting go come back. *This view* writes the
+  rig as it is (`rigPose`: pivot, turned facing, up, scale, anchor, tilt)
+  as `fixed-pose pose=` (14 numbers), camera words 59-72 with
+  `PORT_GX_CAMERA_POSE`; the rig holds it exactly, in and out behind a
+  blink (`pose`), with no jump or gravity blinks while Mario moves in it.
 - Per zone, the small planet view's settings (a `planet size= vantage=
   below= far= near=` tweak) go to the rig in the camera record (words
   47-51; 0: the global), over `RigParams` for that frame, and so does the

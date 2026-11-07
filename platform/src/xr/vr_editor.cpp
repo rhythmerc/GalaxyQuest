@@ -138,7 +138,7 @@ bool rowShown(int row) {
     if (sScope == kEverywhere) return kGlobalKey[row] != nullptr;
     if (row == kRowHeight) return false;  // (a place moves the diorama with the offsets)
     if (row == kRowTower) return towerHere();
-    if (row == kRowView) return sScope == kArea && sCtx.area >= 0;
+    if (row == kRowView) return sScope == kZone || sCtx.area >= 0;
     if (row >= kRowPlanetSize && row <= kRowPlanetNear) return strcmp(sCtx.planet, "planet-off") != 0;
     return true;
 }
@@ -191,12 +191,12 @@ int cycleOptions(int row, const char* const** names) {
     static const char* const horizon[] = {"Gravity", "Faces", "Entrance"};
     static const char* const planet[] = {"Auto", "Off", "Own settings"};
     static const char* const cut[] = {"Auto", "Off", "Always"};
-    static const char* const view[] = {"Off", "Game's fixed eye"};
+    static const char* const view[] = {"Off", "Game's fixed eye", "This view"};
     switch (row) {
     case kRowHorizon: *names = horizon; return 3;
     case kRowPlanet: *names = planet; return 3;
     case kRowCutaway: *names = sScope == kEverywhere ? onOff : cut; return sScope == kEverywhere ? 2 : 3;
-    case kRowView: *names = view; return 2;
+    case kRowView: *names = view; return 3;
     default: *names = onOff; return 2;
     }
 }
@@ -207,7 +207,7 @@ int cycleValue(int row) {
     case kRowHorizon: return strcmp(sCtx.level, "level-entrance") == 0 ? 2 : strcmp(sCtx.level, "level-faces") == 0 ? 1 : 0;
     case kRowPlanet: return strcmp(sCtx.planet, "planet-off") == 0 ? 1 : strcmp(sCtx.planet, "planet") == 0 ? 2 : 0;
     case kRowTower: return sCtx.tower[0] ? 1 : 0;
-    case kRowView: return sCtx.view[0] ? 1 : 0;
+    case kRowView: return strcmp(sCtx.view, "fixed-pose") == 0 ? 2 : sCtx.view[0] ? 1 : 0;
     case kRowCutaway: return strcmp(sCtx.cutaway, "cutaway-off") == 0 ? 1 : strcmp(sCtx.cutaway, "cutaway") == 0 ? 2 : 0;
     case kRowDemo: return sCtx.demo[0] ? 1 : 0;
     case kRowFlight: return sCtx.flight[0] ? 1 : 0;
@@ -275,7 +275,19 @@ void stepRow(int row, int dir) {
             }
             break;
         case kRowTower: writeTweak(next ? "tower" : "tower-off"); break;
-        case kRowView: writeTweak(next ? "fixed-view" : "view-off"); break;
+        case kRowView:
+            if (next == 2) {
+                // This view: held exactly as it is now.
+                float q[14];
+                if (!vr::currentRigPose(q)) break;
+                char pose[400];
+                int n = snprintf(pose, sizeof(pose), "fixed-pose pose=");
+                for (int k = 0; k < 14; k++) n += snprintf(pose + n, sizeof(pose) - n, k ? ",%.5g" : "%.5g", q[k]);
+                writeTweak(pose);
+            } else {
+                writeTweak(next ? "fixed-view" : "view-off");
+            }
+            break;
         case kRowCutaway: writeTweak(cut[next]); break;
         case kRowDemo: writeTweak(next ? "demo-shots" : "demo-off"); break;
         case kRowFlight: writeTweak(next ? "flight-follow" : "flight-auto"); break;
@@ -322,6 +334,48 @@ void stepRow(int row, int dir) {
 bool rowOwned(int row) {
     if (sScope == kEverywhere || kRows[row].value >= PORT_VR_VALUE_COUNT) return false;
     return scopeValues().has[kRows[row].value] == 2;
+}
+
+// ---------------------------------------------------------------------------
+// Grabbing the diorama (the right grip away from the panels)
+// ---------------------------------------------------------------------------
+struct Grab {
+    bool held = false;     // the grip is held on the diorama
+    bool showing = false;  // its values shown (held, or written and not back yet)
+    xm::Vec3 from{0, 0, 0};
+    float fromYaw = 0.0f;
+    float base[3] = {0, 0, 0}, baseTurn = 0.0f, baseZoom = 1.0f;
+    float offset[3] = {0, 0, 0}, turn = 0.0f, zoom = 1.0f;
+    int64_t lastNs = 0;
+} sGrab;
+
+float handYaw(xm::Quat q) {
+    xm::Vec3 f = xm::rotate(q, xm::Vec3{0, 0, -1});
+    return atan2f(-f.x, -f.z) * 57.29578f;  // degrees, counter-clockwise seen from above
+}
+
+void endGrab() {
+    sGrab.held = false;
+    char line[160];
+    bool moved = fabsf(sGrab.offset[0] - sGrab.base[0]) + fabsf(sGrab.offset[1] - sGrab.base[1]) + fabsf(sGrab.offset[2] - sGrab.base[2]) > 0.002f;
+    bool turned = fabsf(sGrab.turn - sGrab.baseTurn) > 0.2f;
+    bool zoomed = fabsf(sGrab.zoom - sGrab.baseZoom) > 0.002f;
+    port_log("vr editor: grab let go: moved %.3f %.3f %.3f, turned %.1f, distance %.3f", sGrab.offset[0] - sGrab.base[0], sGrab.offset[1] - sGrab.base[1],
+             sGrab.offset[2] - sGrab.base[2], sGrab.turn - sGrab.baseTurn, sGrab.zoom);
+    if (moved) {
+        snprintf(line, sizeof(line), "offset x=%.3f y=%.3f z=%.3f", sGrab.offset[0], sGrab.offset[1], sGrab.offset[2]);
+        writeTweak(line);
+    }
+    if (turned) {
+        snprintf(line, sizeof(line), "turn yaw=%.1f", sGrab.turn);
+        writeTweak(line);
+    }
+    if (zoomed) {
+        snprintf(line, sizeof(line), "zoom distance=%.3f", sGrab.zoom);
+        writeTweak(line);
+    }
+    // (Shown until the game has them: no jump back meanwhile.)
+    sGrab.showing = moved || turned || zoomed;
 }
 
 void clearRow(int row) {
@@ -566,6 +620,10 @@ void drawWhere() {
     c.text(32, y + 10, kFontSmall, "Chips: All = global, Zone, Area = a tweak there", kDim);
     y += 48.0f;
     c.text(32, y, kFontSmall, "Long-press the menu button or Resume to go on", kDim);
+    y += 40.0f;
+    c.text(32, y, kFontSmall, "Right grip, away from the panels: move the", kDim);
+    y += 34.0f;
+    c.text(32, y, kFontSmall, "diorama, twist to turn it; left stick: distance", kDim);
     // Resume.
     float y0 = p.h - 96.0f;
     c.roundRect(32, y0, p.w - 32, y0 + 64, 32.0f, fillFor(kWherePanel, kActResume, 0));
@@ -626,14 +684,19 @@ void panelRefresh(int i) {
     Panel& p = sPanels[i];
     std::string st = panelState(i);
     if (!p.dirty && st == p.state) return;
-    bool scopeWas = p.state.compare(0, 2, std::to_string(sScope) + "|") == 0;
     if (i == kListPanel) {
         drawList();
     } else {
         drawWhere();
     }
     panelUpload(p);
-    if (p.state.empty() || !scopeWas) logControls(i);
+    // (Logged again whenever the controls move: another scope or scroll.)
+    static int sLoggedLayout[kPanelCount] = {-1, -1};
+    int layout = sScope * 1000 + sFirstRow;
+    if (layout != sLoggedLayout[i]) {
+        sLoggedLayout[i] = layout;
+        logControls(i);
+    }
     p.state = st;
     p.dirty = false;
 }
@@ -799,6 +862,52 @@ float editorPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
 
 bool editorPointerOnPanel() { return editorOpen() && sPointerPanel >= 0; }
 
+void editorGrab(bool squeezed, xm::Vec3 position, xm::Quat orientation, float stickY) {
+    int64_t now = port_host_time_ns();
+    float dt = sGrab.lastNs ? fminf(0.1f, (now - sGrab.lastNs) / 1e9f) : 0.0f;
+    sGrab.lastNs = now;
+    if (sGrab.showing && !sGrab.held && !sWriteInFlight) sGrab.showing = false;  // the game has them
+    // (Not at Everywhere: these are a place's own.)
+    bool can = editorOpen() && sReady && sScope != kEverywhere && sCtxValid;
+    if (sGrab.held && (!squeezed || !can)) {
+        endGrab();
+        return;
+    }
+    if (!can) return;
+    if (squeezed && !sGrab.held && sPointerPanel < 0 && !sWriteInFlight) {
+        sGrab.held = sGrab.showing = true;
+        sGrab.from = position;
+        sGrab.fromYaw = handYaw(orientation);
+        sGrab.base[0] = sGrab.offset[0] = rowValue(kRowSide);
+        sGrab.base[1] = sGrab.offset[1] = rowValue(kRowUp);
+        sGrab.base[2] = sGrab.offset[2] = rowValue(kRowNear);
+        sGrab.baseTurn = sGrab.turn = rowValue(kRowTurn);
+        sGrab.baseZoom = sGrab.zoom = rowValue(kRowDistance);
+        port_log("vr editor: grab for %s", kScopeNames[sScope]);
+    }
+    if (!sGrab.held) return;
+    // The hand's move, in metres at world size 1 (the offset's), the
+    // world turned the way the hand turns, the stick pushed up zooming in.
+    float worldSize = globalValue("diorama_scale") * (sCtx.worldScale > 0.0f ? sCtx.worldScale : 1.0f);
+    xm::Vec3 d = (position - sGrab.from) * (1.0f / fmaxf(worldSize, 0.05f));
+    sGrab.offset[0] = sGrab.base[0] + d.x;
+    sGrab.offset[1] = sGrab.base[1] + d.y;
+    sGrab.offset[2] = sGrab.base[2] + d.z;
+    float twist = handYaw(orientation) - sGrab.fromYaw;
+    while (twist > 180.0f) twist -= 360.0f;
+    while (twist < -180.0f) twist += 360.0f;
+    sGrab.turn = sGrab.baseTurn - twist;
+    if (fabsf(stickY) > 0.2f) sGrab.zoom = fminf(4.0f, fmaxf(0.2f, sGrab.zoom * expf(-stickY * dt * 0.8f)));
+}
+
+bool editorPreview(float offset[3], float* turnDeg, float* zoom) {
+    if (!sGrab.showing) return false;
+    memcpy(offset, sGrab.offset, sizeof(sGrab.offset));
+    *turnDeg = sGrab.turn;
+    *zoom = sGrab.zoom;
+    return true;
+}
+
 void editorScroll(int dir) {
     if (!editorOpen() || sPointerPanel != kListPanel) return;
     editorAct(kListPanel, dir < 0 ? kActScrollUp : kActScrollDown, 0, false);
@@ -871,6 +980,8 @@ void editorHead(xm::Vec3, xm::Vec3) {}
 float editorPointer(xm::Vec3, xm::Vec3, bool) { return 0.0f; }
 bool editorPointerOnPanel() { return false; }
 void editorScroll(int) {}
+void editorGrab(bool, xm::Vec3, xm::Quat, float) {}
+bool editorPreview(float*, float*, float*) { return false; }
 void editorLayerSize(int, int* width, int* height) { *width = *height = 16; }
 UiLayer editorLayer(int) { return UiLayer(); }
 void editorDrawLayer(int) {}

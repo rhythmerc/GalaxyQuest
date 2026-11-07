@@ -119,7 +119,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 59
+#define PORT_GX_CAMERA_WORDS 73
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
@@ -186,6 +186,11 @@ void port_gx_balloon(const float* balloon);
 // (short enough to show whole): the diorama frames it, held still, side on;
 // without, it follows him facing the flight from the launch.
 #define PORT_GX_CAMERA_FLIGHT_PATH 134217728
+// A view held exactly as it was set (a "fixed-pose" camera tweak: the camera
+// editor's "This view"): words 59-61 the pivot (world), 62-64 the facing,
+// 65-67 the up, 68 the scale, 69-71 the anchor (stage metres), 72 the tilt
+// (radians).  In and out behind a blink.
+#define PORT_GX_CAMERA_POSE 268435456
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

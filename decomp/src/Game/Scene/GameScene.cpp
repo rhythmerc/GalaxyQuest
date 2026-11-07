@@ -1108,6 +1108,7 @@ void GameScene::draw3D() const {
             cam[47] = cam[48] = cam[49] = cam[50] = cam[51] = 0.0f;  // the planet view's own settings here (none)
             cam[52] = 0.0f;                                          // the diorama's own distance here (none)
             cam[53] = cam[54] = cam[55] = cam[56] = cam[57] = cam[58] = 0.0f;  // its offset, turn, tilt, world size here (none)
+            for (s32 k = 59; k < 73; k++) cam[k] = 0.0f;                    // no view held (PORT_GX_CAMERA_POSE)
         }
         {
             CameraDirector* director = MR::getCameraDirector();
@@ -1222,6 +1223,15 @@ void GameScene::draw3D() const {
             if (VrTweaks::isOn(turnTweak)) cam[56] = sContext.turnYaw = turnTweak->turnYaw;
             if (VrTweaks::isOn(tiltTweak)) cam[57] = sContext.tiltDeg = tiltTweak->tiltDeg;
             if (VrTweaks::isOn(worldTweak) && worldTweak->worldScale > 0.0f) cam[58] = sContext.worldScale = worldTweak->worldScale;
+            // A view held as it was set (the camera editor's "This view"):
+            // it holds every framing of its own, so the place's distance,
+            // offset, turn, tilt and world size don't go on top.
+            if (viewTweak != nullptr && strcmp(viewTweak->behaviour, "fixed-pose") == 0 && viewTweak->poseCount == 14 && room < 0) {
+                flags |= PORT_GX_CAMERA_POSE;
+                for (s32 k = 0; k < 14; k++) cam[59 + k] = viewTweak->pose[k];
+                cam[52] = cam[53] = cam[54] = cam[55] = cam[56] = cam[57] = cam[58] = 0.0f;
+                snprintf(sContext.view, sizeof(sContext.view), "fixed-pose");
+            }
             const VrTweaks::Entry* sourced[PORT_VR_VALUE_COUNT] = {zoomTweak, offsetTweak, turnTweak, tiltTweak, worldTweak, levelTweak,
                                                                     planetTweak, towerTweak, viewTweak, cutTweak, demoTweak, flightTweak};
             for (s32 v = 0; v < PORT_VR_VALUE_COUNT; v++) sContext.source[v] = (signed char)VrTweaks::scopeOf(sourced[v]);

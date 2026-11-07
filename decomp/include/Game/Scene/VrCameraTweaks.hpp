@@ -29,6 +29,9 @@ namespace VrTweaks {
         // its far side down); world: its size, of the global (scale=).
         f32 offsetX, offsetY, offsetZ, turnYaw, tiltDeg, worldScale;
         bool fromOverlay;  // a line of the overlay (vr_camera.txt beside the settings), not the built-in table
+        // fixed-pose: the view held (pose=, 14 numbers: PORT_GX_CAMERA_POSE).
+        f32 pose[14];
+        s32 poseCount;
     };
 
     // Parses the text again if it changed (each frame, game thread).

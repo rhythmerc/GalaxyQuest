@@ -12,6 +12,9 @@
 #     fixed-view      the room held still, from camera area `eye`'s fixed
 #                     eye (CAM_TYPE_EYEPOS_FIX), eye=c:000a; the areas are
 #                     the room's (Mario's camera area)
+#     fixed-pose      a view held exactly as set (the camera editor's "This
+#                     view"): pose= 14 numbers (pivot, facing, up, scale,
+#                     anchor, tilt)
 #     view-off
 #     level-faces     a horizon for each face (the zone's up and down),
 #                     turning with Mario round the edge

@@ -416,6 +416,16 @@ void editorLayerSize(int which, int* width, int* height);
 UiLayer editorLayer(int which);
 void editorDrawLayer(int which);
 void editorDraw(const xm::Mat4& viewProj);
+// The right grip each input update (squeezed, its pose in stage space) and
+// the left stick's y: squeezed away from the panels it grabs the diorama
+// (moving and twisting it; the stick zooms), written to the scope edited
+// as it is let go.  While it is held, editorPreview gives the values to
+// show (true), not eased.
+void editorGrab(bool squeezed, xm::Vec3 position, xm::Quat orientation, float stickY);
+bool editorPreview(float offset[3], float* turnDeg, float* zoom);
+// The diorama's view now, as a held view's 14 numbers (the editor's "This
+// view"; vr_rig.h rigPose).  False when there is none.
+bool currentRigPose(float out[14]);
 
 // The game's files: the folder chosen on the setup screen (game_path in
 // petari_vr.ini; empty until one is), and saving a new choice.

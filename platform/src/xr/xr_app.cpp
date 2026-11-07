@@ -1229,8 +1229,10 @@ void updateInput(App& a, XrTime time) {
         pad.pointerValid = 0;
         pad.buttons = 0;
     }
-    // The camera editor, while open, takes the pointer and every click; the
-    // game, held still, gets nothing.
+    // The camera editor, while open, takes the pointer and every click (and
+    // the right grip away from its panels grabs the diorama); the game,
+    // held still, gets nothing.
+    vr::editorGrab(hands[1].tracked && hands[1].squeeze > 0.6f, hands[1].position, hands[1].orientation, sticks[0].y);
     float onEditor = vr::editorPointer(aimFrom, aimDir, (pad.buttons & (W_A | W_B)) != 0);
     if (vr::editorOpen()) {
         if (onEditor > 0.0f) vr::setAimLength(onEditor);

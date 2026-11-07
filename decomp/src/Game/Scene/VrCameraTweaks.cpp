@@ -12,7 +12,9 @@ namespace {
 
     s32 groupOf(const char* behaviour) {
         if (strncmp(behaviour, "tower", 5) == 0) return VrTweaks::kTower;
-        if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "view", 4) == 0) return VrTweaks::kView;
+        if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "fixed-pose", 10) == 0 || strncmp(behaviour, "view", 4) == 0) {
+            return VrTweaks::kView;
+        }
         if (strncmp(behaviour, "level", 5) == 0) return VrTweaks::kLevel;
         if (strncmp(behaviour, "planet", 6) == 0) return VrTweaks::kPlanet;
         if (strncmp(behaviour, "demo", 4) == 0) return VrTweaks::kDemo;
@@ -92,7 +94,7 @@ namespace {
                 }
             }
             // key=value parameters.
-            char param[64];
+            char param[256];  // (a pose is 14 numbers)
             for (p = word(p, param, sizeof(param)); param[0]; p = word(p, param, sizeof(param))) {
                 if (strncmp(param, "eye=", 4) == 0) e.eye = areaNumber(param + 4);
                 if (strncmp(param, "size=", 5) == 0) e.planetSize = (f32)atof(param + 5);
@@ -107,6 +109,15 @@ namespace {
                 if (strncmp(param, "yaw=", 4) == 0) e.turnYaw = (f32)atof(param + 4);
                 if (strncmp(param, "deg=", 4) == 0) e.tiltDeg = (f32)atof(param + 4);
                 if (strncmp(param, "scale=", 6) == 0) e.worldScale = (f32)atof(param + 6);
+                if (strncmp(param, "pose=", 5) == 0) {
+                    const char* q = param + 5;
+                    while (*q && e.poseCount < 14) {
+                        char* next = nullptr;
+                        e.pose[e.poseCount++] = (f32)strtod(q, &next);
+                        if (next == q) break;
+                        q = *next == ',' ? next + 1 : next;
+                    }
+                }
             }
             if (e.group == VrTweaks::kView && strcmp(e.behaviour, "fixed-view") == 0 && e.eye < 0) {
                 e.eye = e.areaCount > 0 ? e.areas[0] : -1;

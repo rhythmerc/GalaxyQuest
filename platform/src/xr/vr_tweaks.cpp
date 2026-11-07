@@ -46,7 +46,7 @@ std::string overlayPath() {
 
 const char* groupOf(const char* behaviour) {
     if (strncmp(behaviour, "tower", 5) == 0) return "tower";
-    if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "view", 4) == 0) return "view";
+    if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "fixed-pose", 10) == 0 || strncmp(behaviour, "view", 4) == 0) return "view";
     if (strncmp(behaviour, "level", 5) == 0) return "level";
     if (strncmp(behaviour, "planet", 6) == 0) return "planet";
     if (strncmp(behaviour, "demo", 4) == 0) return "demo";

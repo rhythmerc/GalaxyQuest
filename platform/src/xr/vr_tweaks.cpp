@@ -49,6 +49,7 @@ const char* groupOf(const char* behaviour) {
     if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "view", 4) == 0) return "view";
     if (strncmp(behaviour, "level", 5) == 0) return "level";
     if (strncmp(behaviour, "planet", 6) == 0) return "planet";
+    if (strncmp(behaviour, "demo", 4) == 0) return "demo";
     return "";
 }
 
@@ -115,7 +116,7 @@ extern "C" void port_vr_context_text(char* out, int size) {
     char area[16] = "-";
     if (c.area >= 0) snprintf(area, sizeof(area), "c:%04x", c.area);
     char tweaks[96] = "";
-    const char* applied[] = {c.tower, c.view, c.level, c.planet};
+    const char* applied[] = {c.tower, c.view, c.level, c.planet, c.demo};
     for (const char* a : applied) {
         if (!a[0]) continue;
         size_t n = strlen(tweaks);

@@ -63,6 +63,7 @@ struct CameraInfo {
     float towerAxis[3] = {0, 1, 0};   // and the axis; with PORT_GX_CAMERA_FIXED_VIEW: the point to face
     float playerFront[3] = {0, 0, 0};  // Mario's facing (world), with PORT_GX_CAMERA_PLAYER
     float recentres = 0.0f;           // the player's requests for the view behind Mario so far (C)
+    float planet[5] = {0, 0, 0, 0, 0};  // the small planet view's settings here (words 47-51; 0: the global)
     float heldUp[3] = {0, 1, 0};      // with PORT_GX_CAMERA_FIXED_VIEW or _LEVEL: the up to hold (the room's or zone's, not Mario's)
 };
 

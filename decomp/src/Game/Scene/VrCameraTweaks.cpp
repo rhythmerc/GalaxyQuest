@@ -15,6 +15,7 @@ namespace {
         if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "view", 4) == 0) return VrTweaks::kView;
         if (strncmp(behaviour, "level", 5) == 0) return VrTweaks::kLevel;
         if (strncmp(behaviour, "planet", 6) == 0) return VrTweaks::kPlanet;
+        if (strncmp(behaviour, "demo", 4) == 0) return VrTweaks::kDemo;
         return -1;
     }
 
@@ -84,6 +85,11 @@ namespace {
             char param[64];
             for (p = word(p, param, sizeof(param)); param[0]; p = word(p, param, sizeof(param))) {
                 if (strncmp(param, "eye=", 4) == 0) e.eye = areaNumber(param + 4);
+                if (strncmp(param, "size=", 5) == 0) e.planetSize = (f32)atof(param + 5);
+                if (strncmp(param, "vantage=", 8) == 0) e.planetVantage = (f32)atof(param + 8);
+                if (strncmp(param, "below=", 6) == 0) e.planetBelow = (f32)atof(param + 6);
+                if (strncmp(param, "far=", 4) == 0) e.planetFar = (f32)atof(param + 4);
+                if (strncmp(param, "near=", 5) == 0) e.planetNear = (f32)atof(param + 5);
             }
             if (e.group == VrTweaks::kView && strcmp(e.behaviour, "fixed-view") == 0 && e.eye < 0) {
                 e.eye = e.areaCount > 0 ? e.areas[0] : -1;

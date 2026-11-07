@@ -2426,7 +2426,16 @@ void beginFrame(const FrameInfo& frame) {
         bool wasValid = sRig.valid;
         xm::Vec3 prevPivot = sRig.pivot;
         xm::Vec3 prevUp = sRig.up;
-        sStageFromView = updateRig(sRig, sRigParams, r.camera(), dt);
+        // The small planet view's own settings where Mario is (a "planet"
+        // camera tweak, the record's words 47-51; 0: the global one).
+        vr::RigParams rigParams = sRigParams;
+        const float* planet = r.camera().planet;
+        if (planet[0] > 0.0f) rigParams.curvePlanetRadius = planet[0];
+        if (planet[1] > 0.0f) rigParams.curveElevation = planet[1] / 57.29578f;
+        if (planet[2] != 0.0f) rigParams.curveCentreBelow = planet[2] / 57.29578f;
+        if (planet[3] > 0.0f) rigParams.curveFar = planet[3];
+        if (planet[4] > 0.0f) rigParams.curveNear = planet[4];
+        sStageFromView = updateRig(sRig, rigParams, r.camera(), dt);
         if (sRig.recentred) {
             port_log("vr event: behind Mario (%.0f deg, %s)", sRig.recentreAmount * 57.29578f, sRig.recentreBlink ? "a blink" : "smoothly");
         }

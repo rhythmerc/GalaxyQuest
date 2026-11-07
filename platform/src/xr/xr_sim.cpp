@@ -269,8 +269,8 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         for (const char* p = tweaks; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr, index++) {
             const char* rest = p;
             double t = port_test_spec_ms(p, &rest);
-            char behaviour[32];
-            if (t == -2.0 || sscanf(rest, ":%31[^;]", behaviour) != 1 || index < sTweaksDone) continue;
+            char behaviour[160];
+            if (t == -2.0 || sscanf(rest, ":%159[^;]", behaviour) != 1 || index < sTweaksDone) continue;
             if (t < 0.0 || now < t) break;
             port_vr_tweak_here(behaviour);
             sTweaksDone = index + 1;

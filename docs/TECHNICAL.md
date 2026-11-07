@@ -78,7 +78,19 @@ Technical notes for people working on the port. For playing, see the
   mark (`vr event: mark at ...`). The camera inspector (the Camera tab's
   top rows) shows it live and has switches for this place: the horizon
   (gravity, faces, entrance), the small planet view, turning round the
-  tower, a fixed view; each writes an overlay line (`vr tweak: ...`).
+  tower, a fixed view, demo shots, the zone's small planet settings; each
+  writes an overlay line (`vr tweak: ...`).
+- Per zone, the small planet view's settings (a `planet size= vantage=
+  below= far= near=` tweak) go to the rig in the camera record (words
+  47-51; 0: the global), over `RigParams` for that frame.
+- Demo shots (a `demo-shots` tweak, `PORT_GX_CAMERA_SHOTS`): in that zone
+  every demo camera sends the diorama away, as the far demos do, and the
+  rig frames each shot as the camera has it (on its watched point, facing
+  as it does, scaled to its distance, from its height with the stage
+  tilted as a fixed view's) and holds it still until the next cut, which
+  is the watched point, the camera's eye or its facing jumping. The Dino
+  Piranha's fight needs it: its demos move Mario and the boss about, which
+  the gameplay view showed.
   `tools/camera_survey.py` turns a session's log into per-stage tables of
   where it went and what applied there, and lists its marks with where
   each was made.
@@ -180,7 +192,12 @@ Technical notes for people working on the port. For playing, see the
   until it is about 1.4 m long, its up and facing held; then one blink to
   Mario once he has landed (`span`), the next planet's view at once.
   Following him up the vine (as a launch star's flight, or as before, his
-  gravity) swung the world round behind three blinks. It used to
+  gravity) swung the world round behind three blinks.
+- A pipe's exit (`PORT_GX_CAMERA_TELEPORT`, Mario moved elsewhere at
+  once) is a blink to him there, facing as the game camera does, as a new
+  area is. It used to keep the facing from before the pipe, which could be anything there: out of Good Egg's walled room it
+  was the one from before the room, behind a wall on the disc's underside
+  (replay 20261106-214956, mark 1). It used to
   be measured from how fast gravity turned across Mario, which made small
   planets of a disc's rim and the corners between flat faces: on Good
   Egg's first planet it switched on and off as he walked.

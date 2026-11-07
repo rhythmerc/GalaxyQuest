@@ -322,7 +322,7 @@ float hereLevelGet() {
 }
 void hereLevelSet(float v) { port_vr_tweak_here(v >= 1.5f ? "level-entrance" : v >= 0.5f ? "level-faces" : "level-off"); }
 void hereLevelText(float v, char* out, size_t size) { snprintf(out, size, "%s", v >= 1.5f ? "Entrance" : v >= 0.5f ? "Faces" : "Gravity"); }
-float herePlanetGet() { return hereContext().planet[0] ? 0.0f : 1.0f; }
+float herePlanetGet() { return strcmp(hereContext().planet, "planet-off") == 0 ? 0.0f : 1.0f; }
 void herePlanetSet(float v) { port_vr_tweak_here(v != 0.0f ? "planet-auto" : "planet-off"); }
 float hereTowerGet() { return hereContext().tower[0] ? 1.0f : 0.0f; }
 void hereTowerSet(float v) { port_vr_tweak_here(v != 0.0f ? "tower" : "tower-off"); }
@@ -331,6 +331,52 @@ float hereViewGet() { return hereContext().view[0] ? 1.0f : 0.0f; }
 void hereViewSet(float v) { port_vr_tweak_here(v != 0.0f ? "fixed-view" : "view-off"); }
 bool hereViewUsable() { return hereContext().area >= 0; }
 bool isHereKey(const char* key) { return strncmp(key, "here_", 5) == 0; }
+float hereDemoGet() { return hereContext().demo[0] ? 1.0f : 0.0f; }
+void hereDemoSet(float v) { port_vr_tweak_here(v != 0.0f ? "demo-shots" : "demo-off"); }
+
+// The small planet view's settings for this zone: the zone's own (a "planet"
+// tweak) or the global ones (the Dev Camera tab's), changed here as the
+// zone's own (all five written, so the zone is pinned).
+struct PlanetSetting {
+    const char* setting;  // the global one
+    const char* key;      // in the tweak line
+};
+const PlanetSetting kPlanetSettings[5] = {
+    {"dev_planet_size", "size"}, {"dev_planet_vantage", "vantage"}, {"dev_planet_below", "below"}, {"dev_planet_far", "far"}, {"dev_planet_near", "near"}};
+float hereZonePlanet(const PortVrContext& c, int k) {
+    const float v[5] = {c.planetSize, c.planetVantage, c.planetBelow, c.planetFar, c.planetNear};
+    return v[k];
+}
+float herePlanetValue(int k) {
+    PortVrContext c = hereContext();
+    float own = hereZonePlanet(c, k);
+    if (own != 0.0f) return own;
+    const vr::Setting* s = vr::findSetting(kPlanetSettings[k].setting);
+    return s ? s->get() : 0.0f;
+}
+void herePlanetWrite(int k, float value) {
+    char line[160] = "planet";
+    for (int i = 0; i < 5; i++) {
+        size_t n = strlen(line);
+        snprintf(line + n, sizeof(line) - n, " %s=%g", kPlanetSettings[i].key, i == k ? value : herePlanetValue(i));
+    }
+    port_vr_tweak_here(line);
+}
+void herePlanetText(int k, float value, const char* format, char* out, size_t size) {
+    char v[32];
+    snprintf(v, sizeof(v), format, value);
+    snprintf(out, size, "%s%s", v, hereZonePlanet(hereContext(), k) != 0.0f ? "" : " (all)");
+}
+#define HERE_PLANET(k, name, fmt)                                                                                           \
+    float herePlanetGet##name() { return herePlanetValue(k); }                                                               \
+    void herePlanetSet##name(float v) { herePlanetWrite(k, v); }                                                             \
+    void herePlanetText##name(float v, char* out, size_t size) { herePlanetText(k, v, fmt, out, size); }
+HERE_PLANET(0, Size, "%.2f")
+HERE_PLANET(1, Vantage, "%.0f deg")
+HERE_PLANET(2, Below, "%.0f deg")
+HERE_PLANET(3, Far, "%.0f")
+HERE_PLANET(4, Near, "%.0f")
+#undef HERE_PLANET
 
 const Item kPlanetItems[] = {
     {"here_where", "Here", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereWhere},
@@ -344,6 +390,18 @@ const Item kPlanetItems[] = {
      hereTowerGet, hereTowerSet},
     {"here_view", "Fixed view here", "This camera area, from its fixed eye", kSwitch, 0, 0, 0, nullptr, hereViewUsable, nullptr, nullptr, nullptr,
      hereViewGet, hereViewSet},
+    {"here_demo", "Demo shots here", "Demos as the camera's shots, each held", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr,
+     hereDemoGet, hereDemoSet},
+    {"here_planet_size", "Planet size here", "This zone's; off and on above: the global", kStepper, 0.1f, 1.0f, 0.02f, nullptr, nullptr, nullptr,
+     nullptr, herePlanetTextSize, herePlanetGetSize, herePlanetSetSize},
+    {"here_planet_vantage", "Vantage here", "Your view's height over Mario's horizon", kStepper, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
+     nullptr, herePlanetTextVantage, herePlanetGetVantage, herePlanetSetVantage},
+    {"here_planet_below", "Centre below here", "The planet's centre under straight ahead", kStepper, -10.0f, 45.0f, 1.0f, nullptr, nullptr, nullptr,
+     nullptr, herePlanetTextBelow, herePlanetGetBelow, herePlanetSetBelow},
+    {"here_planet_far", "Far radius here", "The view begins under this radius", kStepper, 500.0f, 20000.0f, 250.0f, nullptr, nullptr, nullptr,
+     nullptr, herePlanetTextFar, herePlanetGetFar, herePlanetSetFar},
+    {"here_planet_near", "Near radius here", "Fully in at this radius", kStepper, 0.0f, 20000.0f, 250.0f, nullptr, nullptr, nullptr, nullptr,
+     herePlanetTextNear, herePlanetGetNear, herePlanetSetNear},
     {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
     {"dev_planet_size", "Planet size", "Its radius, of Mario's distance from you", kSlider, 0.1f, 1.0f, 0.02f, "%.2f"},
     {"dev_planet_vantage", "Vantage", "Your view's height over Mario's horizon", kSlider, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
@@ -359,7 +417,7 @@ struct Tab {
     const Item* items;
     int count;
 };
-const int kMaxItems = 16;  // on a tab (more than fit scroll: see layoutRows)
+const int kMaxItems = 24;  // on a tab (more than fit scroll: see layoutRows)
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),

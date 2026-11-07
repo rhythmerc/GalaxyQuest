@@ -194,6 +194,13 @@ struct RigState {
     // out round the path's middle (eased there from where it was), its up
     // and facing held from the start.
     bool span = false;
+    // A demo as the game camera's shots (PORT_GX_CAMERA_SHOTS): each shot's
+    // framing, set at its blink and held (shotValid), and the camera's eye
+    // and facing last update (a cut: either jumping).
+    bool shotValid = false;
+    xm::Vec3 shotPivot{0, 0, 0}, shotUp{0, 1, 0}, shotForward{0, 0, -1}, shotAnchor{0, -0.8f, -1.5f};
+    float shotTilt = 0.0f;
+    xm::Vec3 lastCamPos{0, 0, 0}, lastCamBack{0, 0, 1};
     xm::Vec3 spanPivot{0, 0, 0}, spanUp{0, 1, 0}, spanForward{0, 0, -1};
     float spanScale = 1.0f / 500.0f, spanGoal = 1.0f / 500.0f;
 };

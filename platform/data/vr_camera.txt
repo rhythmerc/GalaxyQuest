@@ -17,9 +17,15 @@
 #     level-entrance  the up Mario had on first landing in the zone, held
 #     level-off
 #     planet-off      no small planet view here (the zone at Mario)
-#     planet-auto
+#     planet          the small planet view with settings of its own here:
+#                     size= vantage= below= far= near= (as the Dev Camera
+#                     tab's planet settings; those not given: the global)
+#     planet-auto     the small planet view as everywhere
+#     demo-shots      demos as the game camera's shots, each held still
+#                     (blinks at its cuts), not in the gameplay view
+#     demo-off
 # Later lines win over earlier ones in the same group (tower, view,
-# level, planet): the overlay written by the Dev tab's inspector
+# level, planet, demo): the overlay written by the Dev tab's inspector
 # (vr_camera.txt beside petari_vr.ini) comes after this file.  The zone
 # and area names are as `vr context` lines log them (and PETARI_CUBEDUMP).
 
@@ -35,3 +41,6 @@ EggStarGalaxy DiskGardenZone - level-faces
 EggStarGalaxy SoramameZone - level-faces
 # The flip panels' bent walkway: level to its entrance (mark 13).
 EggStarGalaxy EggStarFlipPanelZone - level-entrance
+# The Dino Piranha's arena: its demos teleport Mario and the boss about, which
+# the gameplay view showed (replay 20261106-214956): vanilla's shots, held.
+EggStarGalaxy DinoPackunBattleZone - demo-shots

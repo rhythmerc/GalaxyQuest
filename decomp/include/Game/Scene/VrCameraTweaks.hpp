@@ -7,7 +7,7 @@
 #include <revolution/types.h>
 
 namespace VrTweaks {
-    enum Group { kTower, kView, kLevel, kPlanet };
+    enum Group { kTower, kView, kLevel, kPlanet, kDemo };
 
     struct Entry {
         char stage[48];
@@ -17,6 +17,10 @@ namespace VrTweaks {
         s32 group;
         char behaviour[24];  // as in the table: "level-faces", "tower-off"...
         s32 eye;             // fixed-view: the camera area whose fixed eye it takes (-1: none)
+        // planet: the small planet view's settings here (0: the global one):
+        // size (of Mario's distance), vantage and centre below (degrees),
+        // far and near radius (game units).
+        f32 planetSize, planetVantage, planetBelow, planetFar, planetNear;
     };
 
     // Parses the text again if it changed (each frame, game thread).
@@ -25,8 +29,8 @@ namespace VrTweaks {
     // none), or null.  It may be one switching the group off ("level-off").
     const Entry* find(s32 group, const char* stage, const char* zone, s32 area);
     // Whether `entry` turns its group's behaviour on (not "...-off" or
-    // "planet-auto"; for the planet group, whose behaviour is switching the
-    // view off, check for "planet-off" itself).
+    // "planet-auto"; for the planet group, check "planet-off" and "planet"
+    // themselves).
     bool isOn(const Entry* entry);
 }  // namespace VrTweaks
 #endif

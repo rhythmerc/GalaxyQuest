@@ -314,8 +314,14 @@ or down while pointing at the panel.
 gravity he stands in) and switches for the camera tweaks there: *Horizon
 here* (Gravity: following his; Faces: a horizon for each side of a disc;
 Entrance: the up he landed in the zone with), *Small planet view here*,
-*Turn round the tower here* (in a tower camera's area) and *Fixed view
-here*. Each writes a line to `vr_camera.txt` beside `petari_vr.ini`, which
+*Turn round the tower here* (in a tower camera's area), *Fixed view
+here*, *Demo shots here* (demos shown as the game camera's shots, each
+held still, blinking at its cuts, instead of in the gameplay view: for
+demos that move Mario and others about off-camera, as the Dino Piranha's
+do), and this zone's small planet view settings (*Planet size here*,
+*Vantage here*, *Centre below here*, *Far radius here*, *Near radius
+here*; "(all)" while the zone uses the global ones on the rows below;
+switching *Small planet view here* off and on again goes back to them). Each writes a line to `vr_camera.txt` beside `petari_vr.ini`, which
 applies within a second and comes back with the session's replay; lines
 worth keeping move into `platform/data/vr_camera.txt` in the repository.
 

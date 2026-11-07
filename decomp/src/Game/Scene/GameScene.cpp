@@ -1073,6 +1073,7 @@ void GameScene::draw3D() const {
         static s32 sLevelZoneId = -1;
         static bool sLevelEntered = false;  // just came into it (the entrance's up is taken)
         static bool sPlanetOff = false;     // no small planet view where Mario is (planet-off)
+        static bool sDemoShots = false;     // demos as the game camera's shots where Mario is (demo-shots)
         // Where Mario is and what applies there (port_vr_set_context): the
         // inspector, marks and the "vr context" log lines.
         static PortVrContext sContext;
@@ -1102,6 +1103,7 @@ void GameScene::draw3D() const {
                 if (MR::getPlayerTriggerC()) sRecentres++;
             }
             cam[46] = (f32)sRecentres;
+            cam[47] = cam[48] = cam[49] = cam[50] = cam[51] = 0.0f;  // the planet view's own settings here (none)
         }
         {
             CameraDirector* director = MR::getCameraDirector();
@@ -1178,6 +1180,17 @@ void GameScene::draw3D() const {
             bool level = VrTweaks::isOn(levelTweak);
             if (level) sLevelMode = strcmp(levelTweak->behaviour, "level-entrance") == 0 ? kLevelEntrance : kLevelFaces;
             sPlanetOff = planetTweak != nullptr && strcmp(planetTweak->behaviour, "planet-off") == 0;
+            if (planetTweak != nullptr && strcmp(planetTweak->behaviour, "planet") == 0) {
+                cam[47] = sContext.planetSize = planetTweak->planetSize;
+                cam[48] = sContext.planetVantage = planetTweak->planetVantage;
+                cam[49] = sContext.planetBelow = planetTweak->planetBelow;
+                cam[50] = sContext.planetFar = planetTweak->planetFar;
+                cam[51] = sContext.planetNear = planetTweak->planetNear;
+                snprintf(sContext.planet, sizeof(sContext.planet), "planet");
+            }
+            const VrTweaks::Entry* demoTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kDemo, stage, zone, atId) : nullptr;
+            sDemoShots = VrTweaks::isOn(demoTweak);
+            if (sDemoShots) snprintf(sContext.demo, sizeof(sContext.demo), "demo-shots");
             snprintf(sContext.stage, sizeof(sContext.stage), "%s", stage != nullptr ? stage : "-");
             snprintf(sContext.zone, sizeof(sContext.zone), "%s", zone != nullptr ? zone : "-");
             sContext.area = atId;
@@ -1435,7 +1448,13 @@ void GameScene::draw3D() const {
             // while that camera may still be on.)
             static bool sAfterCarried = false;
             sAfterCarried = carried || (sAfterCarried && !MR::isOnGroundPlayer());
-            sShowingElsewhere = eventCamera && !sAfterCarried && watchDistance > (sShowingElsewhere ? 6000.0f : 8000.0f);
+            // (Where demos are the game camera's shots, held still: every
+            // demo camera, there.)
+            // (Also a demo starting as he lands there after a launch star,
+            // the Dino Piranha's opening; not the flight's own camera.)
+            bool demoShots = sDemoShots && eventCamera && !carried && (!sAfterCarried || MR::isDemoActive());
+            sShowingElsewhere = eventCamera && (demoShots || (!sAfterCarried && watchDistance > (sShowingElsewhere ? 6000.0f : 8000.0f)));
+            if (demoShots) flags |= PORT_GX_CAMERA_SHOTS;
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }

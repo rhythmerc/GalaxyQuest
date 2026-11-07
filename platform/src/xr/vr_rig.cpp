@@ -93,6 +93,19 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool shotCut = rig.valid && away && rig.away && xm::length(watch - rig.lastWatch) > cutDistance;
     float shotJump = rig.valid ? xm::length(watch - rig.lastWatch) : 0.0f;
     rig.lastWatch = watch;
+    // Demos as the game camera's shots (PORT_GX_CAMERA_SHOTS): a cut is also
+    // the camera's eye or its facing jumping (a new angle on the same point).
+    bool shots = away && (cam.flags & PORT_GX_CAMERA_SHOTS) != 0;
+    {
+        xm::Vec3 camPos = vec(cam.pos);
+        if (shots && rig.valid && rig.away && !shotCut &&
+            (xm::length(camPos - rig.lastCamPos) > cutDistance || angleBetween(xm::normalize(camBack), rig.lastCamBack) > 0.35f)) {
+            shotCut = true;
+            shotJump = xm::length(camPos - rig.lastCamPos);
+        }
+        rig.lastCamPos = camPos;
+        rig.lastCamBack = xm::normalize(camBack);
+    }
     if (away) {
         if (rig.away && !shotCut) {
             up = rig.up;
@@ -222,8 +235,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (!(cam.flags & PORT_GX_CAMERA_TOWER)) rig.towerBias = 0.0f;
 
     float moved = rig.valid && !rig.fixedView && !rig.span ? xm::length(target - rig.pivot) : 0.0f;
-    // Moved elsewhere at once (a pipe's exit): there behind a blink, the
-    // world keeping its facing.
+
+    // Moved elsewhere at once (a pipe's exit): there behind a blink, facing
+    // as the game camera does (below).
     bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
     bool flightAlign = rig.valid && flight && flightHeading && !rig.flightAligned;
     float flightOff = 0.0f;
@@ -421,9 +435,11 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             xm::Vec3 f = flatten(rig.spanForward, up);
             rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
         } else if (teleport && !returning) {
-            // The facing carried over to the new up, as for a gravity flip.
-            xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
-            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+            // The game camera's yaw, as for a new area.  The facing from
+            // before the pipe carried over (as it was) can be anything there:
+            // out of Good Egg's walled room it was the one from before the
+            // room, and put the view behind a wall on the disc's underside.
+            rig.forward = fwd;
         } else {
             rig.forward = fwd;  // a new area: the game camera's yaw
         }
@@ -647,6 +663,37 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.turnRate = 0.0f;
     }
     rig.span = span;
+
+    // A demo as the game camera's shots: each shot framed as the camera has
+    // it (on the point it watches, facing as it does, scaled to its distance
+    // above, and from its height: the stage tilted so the point stays
+    // ahead, as a fixed view's), set at its blink and held still through
+    // it, however the camera moves within the shot.
+    if (shots) {
+        if (rig.snapped || !rig.shotValid) {
+            xm::Vec3 a = params.anchor * (params.scale * 500.0f);
+            float d0 = sqrtf(a.y * a.y + a.z * a.z);
+            float e0 = atan2f(-a.y, -a.z);
+            xm::Vec3 d = vec(cam.pos) - watch;
+            float across = xm::length(flatten(d, rig.up));
+            float ev = fminf(1.2f, fmaxf(0.0f, atan2f(xm::dot(d, rig.up), fmaxf(across, 1e-3f))));
+            rig.shotPivot = watch;
+            rig.shotUp = rig.up;
+            rig.shotForward = rig.forward;
+            rig.shotAnchor = {a.x, -d0 * sinf(ev), -d0 * cosf(ev)};
+            rig.shotTilt = ev - e0;
+            rig.shotValid = true;
+        }
+        rig.pivot = rig.shotPivot;
+        rig.up = rig.shotUp;
+        rig.forward = rig.shotForward;
+        rig.anchor = rig.shotAnchor;
+        rig.tilt = rig.shotTilt;
+        rig.lift = 0.0f;
+        rig.turnRate = 0.0f;
+    } else {
+        rig.shotValid = false;
+    }
 
     // Stage-from-world: world axes (right, up, back) -> stage X, Y, Z, scaled,
     // with the pivot at the anchor.

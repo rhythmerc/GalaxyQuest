@@ -334,6 +334,10 @@ bool hereViewUsable() { return hereContext().area >= 0; }
 bool isHereKey(const char* key) { return strncmp(key, "here_", 5) == 0; }
 float hereDemoGet() { return hereContext().demo[0] ? 1.0f : 0.0f; }
 void hereDemoSet(float v) { port_vr_tweak_here(v != 0.0f ? "demo-shots" : "demo-off"); }
+// Launch star flights from this zone followed, not shown whole
+// ("flight-follow"; off: "flight-auto", as everywhere).
+float hereFlightGet() { return hereContext().flight[0] ? 1.0f : 0.0f; }
+void hereFlightSet(float v) { port_vr_tweak_here(v != 0.0f ? "flight-follow" : "flight-auto"); }
 // Seeing through scenery here (a "cutaway" tweak, Mario's camera area):
 // Auto (where the game's own camera sees him), Off, Always.
 float hereCutGet() {
@@ -414,6 +418,8 @@ const Item kPlanetItems[] = {
      hereViewGet, hereViewSet},
     {"here_demo", "Demo shots here", "Demos as the camera's shots, each held", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr,
      hereDemoGet, hereDemoSet},
+    {"here_flight", "Follow flights from here", "Off: a launch star's flight shown whole", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
+     nullptr, hereFlightGet, hereFlightSet},
     {"here_cutaway", "See through here", "Auto: only where the game's camera sees Mario", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr,
      nullptr, hereCutText, hereCutGet, hereCutSet},
     {"here_zoom", "Distance here", "The diorama's distance in this zone, of the usual", kStepper, 0.5f, 3.0f, 0.05f, nullptr, nullptr, nullptr,
@@ -429,6 +435,7 @@ const Item kPlanetItems[] = {
     {"here_planet_near", "Near radius here", "Fully in at this radius", kStepper, 0.0f, 20000.0f, 250.0f, nullptr, nullptr, nullptr, nullptr,
      herePlanetTextNear, herePlanetGetNear, herePlanetSetNear},
     {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
+    {"dev_flight_follow", "Follow every flight", "Launch star flights followed, never shown whole", kSwitch},
     {"dev_planet_size", "Planet size", "Its radius, of Mario's distance from you", kSlider, 0.1f, 1.0f, 0.02f, "%.2f"},
     {"dev_planet_vantage", "Vantage", "Your view's height over Mario's horizon", kSlider, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
      nullptr, degreesText},
@@ -446,8 +453,14 @@ struct Tab {
 const int kMaxItems = 24;  // on a tab (more than fit scroll: see layoutRows)
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
+// (The developer tabs only with the developer tooling: GQ_DEV_TOOLS.)
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
-                     TAB("Game", kGameItems), TAB("Dev", kDevItems), TAB("Camera", kPlanetItems)};
+                     TAB("Game", kGameItems)
+#ifdef GQ_DEV_TOOLS
+                     ,
+                     TAB("Dev", kDevItems), TAB("Camera", kPlanetItems)
+#endif
+};
 FITS(kScreenItems);
 FITS(kDioramaItems);
 FITS(kComfortItems);
@@ -505,8 +518,14 @@ const float kDefaultsX0 = 460.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDe
 // The developer tabs (Dev, Camera) have no room in the row: their buttons
 // are in the title's, between it and Defaults.
 const int kRowTabs = 5;
+#ifdef GQ_DEV_TOOLS
 const float kTitleTabX0[] = {268.0f, 348.0f}, kTitleTabX1[] = {340.0f, 452.0f};
-static_assert(kTabCount - kRowTabs == sizeof(kTitleTabX0) / sizeof(kTitleTabX0[0]), "a title-row button for each developer tab");
+const int kDevTabs = 2;
+#else
+const float kTitleTabX0[] = {0.0f}, kTitleTabX1[] = {0.0f};
+const int kDevTabs = 0;
+#endif
+static_assert(kTabCount - kRowTabs == kDevTabs, "a title-row button for each developer tab");
 const float kTabsY0 = 92.0f, kTabsY1 = 148.0f, kTabsX0 = 24.0f, kTabW = (kTexW - 48.0f) / kRowTabs;
 const float kRowsTop = 172.0f, kRowH = 124.0f;
 const float kControlY = 42.0f;  // a row's control, below the row's top

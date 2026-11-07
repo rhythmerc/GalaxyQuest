@@ -50,6 +50,29 @@ void SpinDriverShootPath::calcPosition(TVec3f* pOutPosition, f32 a2) const {
     pOutPosition->add(mStartPosition * MR::getEaseOutValue(MR::normalize(a2, 0.0f, 0.5f), 1.0f, 0.0f, 1.0f));
 }
 
+#ifdef TARGET_PC
+void SpinDriverShootPath::calcVrFraming(TVec3f* pFrom, TVec3f* pTo) const {
+    TVec3f lo, hi, start, end;
+    calcPosition(&start, 0.0f);
+    calcPosition(&end, 1.0f);
+    lo = start;
+    hi = start;
+    for (s32 i = 1; i <= 32; i++) {
+        TVec3f p;
+        calcPosition(&p, i / 32.0f);
+        lo.set(lo.x < p.x ? lo.x : p.x, lo.y < p.y ? lo.y : p.y, lo.z < p.z ? lo.z : p.z);
+        hi.set(hi.x > p.x ? hi.x : p.x, hi.y > p.y ? hi.y : p.y, hi.z > p.z ? hi.z : p.z);
+    }
+    TVec3f centre = (lo + hi) * 0.5f;
+    f32 size = (hi - lo).length();
+    TVec3f along = end - start;
+    if (along.length() < 1.0f) along.set(0.0f, 0.0f, 1.0f);
+    along.normalize();
+    *pFrom = centre - along * (size * 0.5f);
+    *pTo = centre + along * (size * 0.5f);
+}
+#endif
+
 namespace {
     inline void calcInitialDirection(const SpinDriverShootPath* pPath, TVec3f* pOutDirection, f32 sampleStep) {
         f32 startTime = 0.0f;

@@ -176,6 +176,12 @@ void port_gx_balloon(const float* balloon);
 // (CAM_TYPE_TRUNDLE), its axis level: the game camera looks along Mario's
 // way round it (his up crossed with the axis), not at the axis.
 #define PORT_GX_CAMERA_TOWER_TRUNDLE 67108864
+// A launch star's flight whose path is known (port_vr_transit_flight_path),
+// until Mario is on the ground after it: words 34-36 and 37-39 its bounds as
+// a line along the flight (start to end).  With PORT_GX_CAMERA_SPAN too
+// (short enough to show whole): the diorama frames it, held still, side on;
+// without, it follows him facing the flight from the launch.
+#define PORT_GX_CAMERA_FLIGHT_PATH 134217728
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the
@@ -271,6 +277,15 @@ void port_vr_transit_begin_free_flight(const void* host);
 // held still, then cuts back to Mario once he has landed.  Ends as the
 // other transits do; port_vr_transit_span gives the path while it lasts.
 void port_vr_transit_begin_span(const void* host, const float* from, const float* to);
+// A launch star's flight (after port_vr_transit_begin_flight), framed: its
+// path's bounds as a line along the flight (SpinDriverShootPath::
+// calcVrFraming).  port_vr_transit_flight_path gives it while that flight
+// lasts.
+void port_vr_transit_flight_framing(const void* host, const float* from, const float* to);
+int port_vr_transit_flight_path(float* from, float* to);
+// Launch star flights always followed, never shown whole (the Dev tab's
+// dev_flight_follow; a zone's "flight-follow" camera tweak does it there).
+int port_vr_flight_follow(void);
 
 // The VR camera tweaks (docs/TECHNICAL.md, "Camera tweaks"): the built-in
 // table (platform/data/vr_camera.txt) followed by the overlay the Dev tab's
@@ -293,7 +308,7 @@ typedef struct PortVrContext {
     char cameraType[40];
     char gravity[16];      // the kind of gravity Mario stands in (none, point, disk...)
     float planetRadius;    // the small planet view's radius (0: none)
-    char tower[16], view[16], level[16], planet[16], demo[16], zoom[16], cutaway[16];  // the behaviours applied (empty: none)
+    char tower[16], view[16], level[16], planet[16], demo[16], zoom[16], cutaway[16], flight[16];  // the behaviours applied (empty: none)
     // The small planet view's settings of Mario's zone (a "planet" tweak; 0:
     // the global one), as in the camera record's words 47-51.
     float planetSize, planetVantage, planetBelow, planetFar, planetNear;

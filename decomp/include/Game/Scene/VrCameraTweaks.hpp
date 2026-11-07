@@ -7,7 +7,7 @@
 #include <revolution/types.h>
 
 namespace VrTweaks {
-    enum Group { kTower, kView, kLevel, kPlanet, kDemo, kZoom, kCutaway };
+    enum Group { kTower, kView, kLevel, kPlanet, kDemo, kZoom, kCutaway, kFlight };
 
     struct Entry {
         char stage[48];

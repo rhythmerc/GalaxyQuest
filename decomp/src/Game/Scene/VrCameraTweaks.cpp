@@ -18,6 +18,7 @@ namespace {
         if (strncmp(behaviour, "demo", 4) == 0) return VrTweaks::kDemo;
         if (strncmp(behaviour, "zoom", 4) == 0) return VrTweaks::kZoom;
         if (strncmp(behaviour, "cutaway", 7) == 0) return VrTweaks::kCutaway;
+        if (strncmp(behaviour, "flight", 6) == 0) return VrTweaks::kFlight;
         return -1;
     }
 
@@ -132,7 +133,7 @@ namespace VrTweaks {
         if (entry == nullptr) return false;
         size_t n = strlen(entry->behaviour);
         return !(n > 4 && strcmp(entry->behaviour + n - 4, "-off") == 0) && strcmp(entry->behaviour, "planet-auto") != 0 &&
-               strcmp(entry->behaviour, "cutaway-auto") != 0;
+               strcmp(entry->behaviour, "cutaway-auto") != 0 && strcmp(entry->behaviour, "flight-auto") != 0;
     }
 }  // namespace VrTweaks
 #endif

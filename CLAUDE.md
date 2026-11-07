@@ -13,6 +13,10 @@ Builds run in the `melee-xr` distrobox (`distrobox enter melee-xr -- ...`):
 - `ninja -C build-linux -j6`: desktop `libgame.so` and `petari_headless`
 - `ninja -C build-android -j6 game`: the headset's `libgame.so`
 
+The developer tooling (the panel's Dev and Camera tabs, the camera editor)
+is behind the `GQ_DEV_TOOLS` CMake option, on by default; our builds keep
+it on.
+
 ## Testing
 
 Read [docs/TESTING.md](docs/TESTING.md) before running the game. In short:

@@ -173,6 +173,18 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     xm::Vec3 flightAlong = flatten(rig.flightVel, rig.valid ? rig.up : up);
     bool flightHeading = flying && centre && rig.flightPrevValid && xm::length(flightAlong) > params.flightAlignSpeed;
     xm::Vec3 flightDir = flightHeading ? xm::normalize(flightAlong) : fwd;
+    // A launch star's path known at the launch (PORT_GX_CAMERA_FLIGHT_PATH,
+    // words 34-39 a line along it): its heading from the start, not measured
+    // from his speed once he is going (that blinked mid-flight).
+    bool flightPath = flying && centre && (cam.flags & PORT_GX_CAMERA_FLIGHT_PATH) != 0;
+    xm::Vec3 pathAlong = vec(cam.towerAxis) - vec(cam.towerPoint);
+    if (flightPath) {
+        xm::Vec3 f = flatten(pathAlong, rig.valid ? rig.up : up);
+        if (xm::length(f) > 1.0f) {
+            flightDir = xm::normalize(f);
+            flightHeading = true;
+        }
+    }
 
     // A demo's camera facing far from the diorama (Mario posing with a star
     // towards it while the player sees his back): turned to its facing
@@ -208,6 +220,20 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool span = rig.valid && player && (cam.flags & PORT_GX_CAMERA_SPAN) != 0;
     bool spanEnter = span && !rig.span;
     bool spanLeave = rig.valid && !span && rig.span;
+    // A launch star's flight shown whole (a span with its path): faced side
+    // on, so its arc runs across the view, not away into it; turned there
+    // behind one blink at the launch if it is far off (not mid-flight).
+    bool flightFrame = span && (cam.flags & PORT_GX_CAMERA_FLIGHT_PATH) != 0;
+    xm::Vec3 sideOn = heldForward;
+    bool flightFrameTurn = false;
+    if (flightFrame && spanEnter) {
+        xm::Vec3 s = flatten(xm::cross(up, pathAlong), up);
+        if (xm::length(s) > 1e-3f) {
+            sideOn = xm::normalize(s);
+            if (xm::dot(sideOn, heldForward) < 0.0f) sideOn = sideOn * -1.0f;
+        }
+        flightFrameTurn = angleBetween(heldForward, sideOn) > params.flightAlignAngle;
+    }
     bool fixedLeave = rig.valid && !fixedView && rig.fixedView;
     if (fixedEnter) {
         xm::Vec3 f = flatten(rig.forward, up);
@@ -247,7 +273,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // Moved elsewhere at once (a pipe's exit): there behind a blink, facing
     // as the game camera does (below).
     bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
-    bool flightAlign = rig.valid && flight && flightHeading && !rig.flightAligned;
+    bool flightAlign = rig.valid && flight && flightHeading && !rig.flightAligned && !span;
     float flightOff = 0.0f;
     if (flightAlign) {
         xm::Vec3 f = flatten(rig.forward, rig.up);
@@ -255,7 +281,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.flightAligned = true;
         flightAlign = flightOff > params.flightAlignAngle;
     }
-    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave || spanLeave ||
+    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave || spanLeave || flightFrameTurn ||
                moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
@@ -271,16 +297,20 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     if (centre) rig.fieldRadius = cam.groundRadius;
     float ramp = fmaxf(params.curveFar - params.curveNear, 1.0f);
     bool curveNow = leaving || returning || spanLeave || (rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0);
-    // From one radius to another (stepping up a planetoid's tiers, each a
-    // sphere of its own: Good Egg's c:00ca, replay 20261107-125608 marks
-    // 8-11), eased: taken at once, the planet's tilt and framing jumped at
-    // each tier.  Onto and off a planet the view's amount eases instead.
-    if (rig.fieldRadius <= 0.0f || rig.easedRadius <= 0.0f || curveNow || !rig.valid) {
+    // The planet's shape (its fit, the tilt putting its centre ahead) from
+    // one radius to another, eased (stepping up a planetoid's tiers, one
+    // sphere at growing distances: Good Egg's c:00ca, replay 20261107-125608
+    // marks 8-11; taken at once, the planet dropped in the view at each
+    // tier), and off a planet the last one's kept while the view's amount
+    // eases out (dropped at once, the horizon tilted in a frame as a launch
+    // star took Mario out of its reach: marks 3-4).
+    if (curveNow || !rig.valid) {
         rig.easedRadius = rig.fieldRadius;
-    } else {
-        rig.easedRadius += (rig.fieldRadius - rig.easedRadius) * blend(dt, 0.4f);
+    } else if (rig.fieldRadius > 0.0f) {
+        rig.easedRadius = rig.easedRadius > 0.0f ? rig.easedRadius + (rig.fieldRadius - rig.easedRadius) * blend(dt, 0.4f) : rig.fieldRadius;
     }
-    float radius = rig.easedRadius > 0.0f ? rig.easedRadius : 1e9f;
+    float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : 1e9f;  // the view's amount
+    float shapeRadius = rig.easedRadius > 0.0f ? rig.easedRadius : 1e9f;
     rig.groundRadius = radius;
     // (Not while away on a point the camera shows elsewhere: a star's grab
     // far from the planet was framed as if on it.  Going there and back is a
@@ -300,7 +330,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         float d0 = sqrtf(a.y * a.y + a.z * a.z);
         // The planet's radius in the view at the usual scale is radius *
         // scale; shrunk to curvePlanetRadius * d0.
-        float planetFit = fminf(1.0f, params.curvePlanetRadius * d0 / fmaxf(radius * params.scale, 1e-6f));
+        float planetFit = fminf(1.0f, params.curvePlanetRadius * d0 / fmaxf(shapeRadius * params.scale, 1e-6f));
         rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * (curveNow ? 1.0f : blend(dt, 0.8f));
         float e0 = atan2f(-a.y, -a.z);
         float e = e0 + rig.curveAmount * (params.curveElevation - e0);
@@ -309,8 +339,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         // The planet's centre is its radius under Mario: tilt until it is
         // curveCentreBelow under straight ahead.
         float below = 0.0f;
-        if (radius < params.curveFar) {
-            float rs = radius * rig.scale;
+        if (shapeRadius < params.curveFar) {
+            float rs = shapeRadius * rig.scale;
             below = fmaxf(0.0f, atan2f(-(rig.anchor.y - rs), -rig.anchor.z) - params.curveCentreBelow);
         }
         rig.tilt = rig.curveAmount * below;
@@ -398,8 +428,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         : flightAlign   ? "flight"
                         : fixedLeave    ? "view"
                         : spanLeave     ? "span"
+                        : flightFrameTurn ? "framed"
                                         : "moved";
-        rig.snapAmount = shotCut ? shotJump : facing ? facingOff : home ? angleBetween(heldForward, homeNow) : flightAlign ? flightOff : moved;
+        rig.snapAmount = shotCut ? shotJump : facing ? facingOff : home ? angleBetween(heldForward, homeNow) : flightAlign ? flightOff : flightFrameTurn ? angleBetween(heldForward, sideOn) : moved;
     } else if (flip) {
         float jump = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.recentUp, up))));
         float lag = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up))));
@@ -664,8 +695,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.spanPivot = rig.pivot;
             rig.spanScale = rig.scale;
             rig.spanUp = rig.up;
-            rig.spanForward = rig.forward;
-            rig.spanGoal = fminf(rig.scale, 1.4f / fmaxf(len, 1.0f));
+            rig.spanForward = flightFrame ? sideOn : rig.forward;
+            // (A flight's arc about 2 m across; a vine's path 1.4 m long.)
+            rig.spanGoal = fminf(rig.scale, (flightFrame ? 2.0f : 1.4f) / fmaxf(len, 1.0f));
+            if (flightFrameTurn) {
+                // Behind the launch's blink: framed at once.
+                rig.spanPivot = (from + to) * 0.5f;
+                rig.spanScale = rig.spanGoal;
+            }
         }
         float k = blend(dt, 0.35f);
         rig.spanPivot = rig.spanPivot + ((from + to) * 0.5f - rig.spanPivot) * k;

@@ -45,6 +45,13 @@ set(DECOMP_INCLUDES
 )
 
 set(PORT_DEFS TARGET_PC=1 NDEBUG=1 VERSION=0)
+# Developer tooling in the headset: the settings panel's Dev and Camera
+# tabs, the camera editor (its pause and overrides) and the inspector's
+# overlay.  On for our builds; -DGQ_DEV_TOOLS=OFF leaves it all out.
+option(GQ_DEV_TOOLS "Developer tooling (Dev and Camera tabs, camera editor)" ON)
+if(GQ_DEV_TOOLS)
+  list(APPEND PORT_DEFS GQ_DEV_TOOLS=1)
+endif()
 
 # Paths in the binaries (__FILE__, debug info) relative to the repository
 # and the NDK, not the machine that built them.

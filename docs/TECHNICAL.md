@@ -27,6 +27,22 @@ Technical notes for people working on the port. For playing, see the
   reads as a model in front of you), its facing and up held through the
   shot. Mario's flight into the galaxy is treated as a launch star's
   flight: the diorama follows him, shrunk, until he lands.
+- A launch star's flight is shown whole where it is short enough
+  (`SpinDriverShootPath::calcVrFraming`: the path's bounds at the launch,
+  `port_vr_transit_flight_framing`; GameScene's `PORT_GX_CAMERA_FLIGHT_PATH`
+  with `PORT_GX_CAMERA_SPAN`, up to 10000 units across): the world held
+  still, shrunk until the arc is about 2 m across, faced side on so it runs
+  across the view, Mario flying over it; turned there behind one blink at
+  the launch when the facing was over 30 degrees off (`framed` in the rig's
+  log), and back on him behind a blink once he is down, as a vine's path.
+  Longer flights are followed as below, but facing the flight from the
+  launch (its path's heading), not measured once he is going: that blinked
+  mid-flight, and the small planet view, dropped as he left the planet's
+  reach, tilted the horizon in a frame (replay 20261107-125608, marks 3-4;
+  now its shape stays the last planet's while the view eases out). Forced
+  everywhere by the Dev tab's *Follow every flight* (`dev_flight_follow`),
+  for one zone's launches by a `flight-follow` camera tweak (the
+  inspector's *Follow flights from here*).
 - Through a flight (a launch star's, or the flight into a galaxy) the
   world faces the way Mario flies, measured from his movement along the
   ground: as he gets going (over 600 units/s) a blink puts the view behind

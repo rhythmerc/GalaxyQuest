@@ -473,6 +473,7 @@ bool sDevFoveaCorner = false;
 // of view (setEyeOwnFov), goes to the renderer in the eye's clip space
 // (gpu::setEyeMask) so nothing is shaded there.
 bool sDevVisibilityMask = false;
+bool sDevFlightFollow = false;  // launch star flights always followed, never shown whole (port_vr_flight_follow)
 std::vector<float> sMaskTangent[2];  // x, y per vertex, three a triangle
 bool sOwnFovKnown[2] = {false, false};
 float sOwnFov[2][4];  // tangents: left, right, down, up
@@ -1202,6 +1203,22 @@ extern "C" void port_vr_transit_begin_span(const void* host, const float* from, 
     sTransitHost.store(host);
 }
 
+extern "C" void port_vr_transit_flight_framing(const void* host, const float* from, const float* to) {
+    if (sTransitHost.load() != host || sTransitFlight.load() != 1) return;
+    memcpy(sTransitFrom, from, sizeof(sTransitFrom));
+    memcpy(sTransitTo, to, sizeof(sTransitTo));
+    sTransitFlight.store(4);
+}
+
+extern "C" int port_vr_transit_flight_path(float* from, float* to) {
+    if (sTransitHost.load() == nullptr || sTransitFlight.load() != 4) return 0;
+    memcpy(from, sTransitFrom, sizeof(sTransitFrom));
+    memcpy(to, sTransitTo, sizeof(sTransitTo));
+    return 1;
+}
+
+extern "C" int port_vr_flight_follow(void) { return sDevFlightFollow ? 1 : 0; }
+
 extern "C" int port_vr_transit_span(float* from, float* to) {
     if (sTransitHost.load() == nullptr || sTransitFlight.load() != 3) return 0;
     memcpy(from, sTransitFrom, sizeof(sTransitFrom));
@@ -1211,7 +1228,7 @@ extern "C" int port_vr_transit_span(float* from, float* to) {
 
 extern "C" int port_vr_transit_is_flight(void) {
     int f = sTransitFlight.load();
-    return sTransitHost.load() != nullptr && (f == 1 || f == 2);
+    return sTransitHost.load() != nullptr && (f == 1 || f == 2 || f == 4);
 }
 
 extern "C" int port_vr_transit_is_free(void) { return sTransitHost.load() != nullptr && sTransitFlight.load() == 2; }
@@ -1408,6 +1425,7 @@ vr::Setting sSettings[] = {
      }},
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
     {"dev_visibility_mask", 0.0f, 1.0f, 0.0f, FLAG(sDevVisibilityMask)},
+    {"dev_flight_follow", 0.0f, 1.0f, 0.0f, FLAG(sDevFlightFollow)},
     {"dev_vanilla_camera", 0.0f, 1.0f, 0.0f, FLAG(sDevVanilla)},
     {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
     {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},

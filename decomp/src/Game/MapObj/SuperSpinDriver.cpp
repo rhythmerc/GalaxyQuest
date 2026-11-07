@@ -722,6 +722,11 @@ void SuperSpinDriver::exeShootStart() {
         updateBindActorPoseToShoot(1.0f);
 #ifdef TARGET_PC
         port_vr_transit_begin_flight(this);
+        {
+            TVec3f from, to;
+            mShootPath->calcVrFraming(&from, &to);
+            port_vr_transit_flight_framing(this, &from.x, &to.x);
+        }
 #endif
     }
 

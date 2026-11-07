@@ -1075,6 +1075,7 @@ void GameScene::draw3D() const {
         static bool sPlanetOff = false;     // no small planet view where Mario is (planet-off)
         static bool sDemoShots = false;     // demos as the game camera's shots where Mario is (demo-shots)
         static s32 sCutawayMode = 0;        // seeing through scenery where Mario is: 0 auto, 1 off, 2 always (cutaway-*)
+        static bool sFlightFollow = false;  // launch star flights followed, not shown whole, where Mario is (flight-follow)
         // Where Mario is and what applies there (port_vr_set_context): the
         // inspector, marks and the "vr context" log lines.
         static PortVrContext sContext;
@@ -1199,6 +1200,9 @@ void GameScene::draw3D() const {
             const VrTweaks::Entry* cutTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kCutaway, stage, zone, atId) : nullptr;
             sCutawayMode = cutTweak == nullptr ? 0 : strcmp(cutTweak->behaviour, "cutaway-off") == 0 ? 1 : strcmp(cutTweak->behaviour, "cutaway") == 0 ? 2 : 0;
             if (sCutawayMode != 0) snprintf(sContext.cutaway, sizeof(sContext.cutaway), "%s", cutTweak->behaviour);
+            const VrTweaks::Entry* flightTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kFlight, stage, zone, atId) : nullptr;
+            sFlightFollow = VrTweaks::isOn(flightTweak) && strcmp(flightTweak->behaviour, "flight-follow") == 0;
+            if (sFlightFollow) snprintf(sContext.flight, sizeof(sContext.flight), "flight-follow");
             const VrTweaks::Entry* demoTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kDemo, stage, zone, atId) : nullptr;
             sDemoShots = VrTweaks::isOn(demoTweak);
             if (sDemoShots) snprintf(sContext.demo, sizeof(sContext.demo), "demo-shots");
@@ -1279,6 +1283,40 @@ void GameScene::draw3D() const {
                 flags |= PORT_GX_CAMERA_SPAN;
                 memcpy(&cam[34], sSpanFrom, sizeof(sSpanFrom));
                 memcpy(&cam[37], sSpanTo, sizeof(sSpanTo));
+            }
+            // A launch star's flight, its path known at the launch
+            // (SpinDriverShootPath::calcVrFraming), until Mario is down:
+            // shown whole, the world held still, where it is short enough
+            // for him to stay readable (10000 units: the world at a fifth of
+            // its size at most), else followed facing the flight from the
+            // launch.  Either way no blinks mid-flight, which measuring his
+            // heading from his speed made (replay 20261107-125608, marks
+            // 3-4).
+            // (Followed only, a zone's "flight-follow" tweak, or everywhere:
+            // the Dev tab's dev_flight_follow; the zone is the launch's,
+            // held through the flight.)
+            static bool sFlightPath = false, sFlightFollowed = false;
+            static f32 sFlightFrom[3], sFlightTo[3];
+            if (MR::isExistMario() && port_vr_transit_flight_path(from, to)) {
+                if (!sFlightPath) sFlightFollowed = sFlightFollow || port_vr_flight_follow() != 0;
+                if (!sFlightPath) {
+                    port_log("vr event: launch star flight, its path %.0f units across",
+                             TVec3f(to[0] - from[0], to[1] - from[1], to[2] - from[2]).length());
+                }
+                sFlightPath = true;
+                memcpy(sFlightFrom, from, sizeof(from));
+                memcpy(sFlightTo, to, sizeof(to));
+            } else if (sFlightPath && (!MR::isExistMario() || MR::isOnGroundPlayer())) {
+                sFlightPath = false;
+            }
+            if (sFlightPath && !sSpan) {
+                flags |= PORT_GX_CAMERA_FLIGHT_PATH;
+                TVec3f a(sFlightFrom[0], sFlightFrom[1], sFlightFrom[2]), b(sFlightTo[0], sFlightTo[1], sFlightTo[2]);
+                // (PETARI_FLIGHT_FRAME_MAX=<units>: another limit, to try it.)
+                static const f32 sFrameMax = getenv("PETARI_FLIGHT_FRAME_MAX") != nullptr ? (f32)atof(getenv("PETARI_FLIGHT_FRAME_MAX")) : 10000.0f;
+                if (a.distance(b) <= sFrameMax && !sFlightFollowed) flags |= PORT_GX_CAMERA_SPAN;
+                memcpy(&cam[34], sFlightFrom, sizeof(sFlightFrom));
+                memcpy(&cam[37], sFlightTo, sizeof(sFlightTo));
             }
         }
         // (The file select stage has a Mario of its own, hidden: not the

@@ -32,8 +32,11 @@
 #                     camera area, or - for the zone)
 #     cutaway         always, even where the game camera has him hidden
 #     cutaway-auto    only where the game camera sees him (as everywhere)
+#     flight-follow   launch star flights from here followed, not shown
+#                     whole (the zone at Mario as the star fires)
+#     flight-auto
 # Later lines win over earlier ones in the same group (tower, view,
-# level, planet, demo, zoom, cutaway): the overlay written by the Dev tab's inspector
+# level, planet, demo, zoom, cutaway, flight): the overlay written by the Dev tab's inspector
 # (vr_camera.txt beside petari_vr.ini) comes after this file.  The zone
 # and area names are as `vr context` lines log them (and PETARI_CUBEDUMP).
 

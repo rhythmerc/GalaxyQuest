@@ -221,12 +221,13 @@ enum {
     kSetupLayer,
     kScreenRightLayer,
     kBalloonLayer,
-    kUiLayerCount = kBalloonLayer + kBalloonLayerCount
+    kEditorLayer = kBalloonLayer + kBalloonLayerCount,  // the camera editor's panels (two)
+    kUiLayerCount = kEditorLayer + 2
 };
 // The UI layers from the bottom one to the top one.
 const int kUiLayerOrder[kUiLayerCount] = {kScreenLayer,      kScreenRightLayer, kBalloonLayer,     kBalloonLayer + 1, kBalloonLayer + 2, kBalloonLayer + 3,
                                           kBalloonLayer + 4, kBalloonLayer + 5, kBalloonLayer + 6, kBalloonLayer + 7, kHudLayer,         kSettingsLayer,
-                                          kSetupLayer};
+                                          kSetupLayer,       kEditorLayer,      kEditorLayer + 1};
 void setUiLayers(bool on);
 bool uiLayers();
 // Image size of a UI layer (its swapchain).
@@ -398,6 +399,23 @@ void drawReticle2d(float x, float y, float rx, float ry);
 // e.g. the pointer's colour (dev_pointer_* settings).
 void hsvColor(float hue, float saturation, float value, float* rgb);
 void settingsDraw(const xm::Mat4& viewProj);
+
+// The camera editor (vr_editor.cpp; GQ_DEV_TOOLS): open (the game held
+// still) or closed; the head each frame (its panels stand round where it
+// faced as it opened); the controller's ray each input update (returns the
+// distance to the panel it is on, 0 for none; while open the game gets no
+// input); its two panels as UI layers (kEditorLayer + 0, 1) or drawn into
+// the eye images.
+bool editorOpen();
+void editorSetOpen(bool open);
+void editorHead(xm::Vec3 position, xm::Vec3 forward);
+float editorPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown);
+bool editorPointerOnPanel();
+void editorScroll(int dir);
+void editorLayerSize(int which, int* width, int* height);
+UiLayer editorLayer(int which);
+void editorDrawLayer(int which);
+void editorDraw(const xm::Mat4& viewProj);
 
 // The game's files: the folder chosen on the setup screen (game_path in
 // petari_vr.ini; empty until one is), and saving a new choice.

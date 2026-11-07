@@ -78,11 +78,12 @@ FILE* sWav = nullptr;
 u32 sWavFrames = 0;
 
 // Output gain: silent while a cutscene is fast-forwarded (its sounds would
-// come out in a jumble), with 30 ms ramps.
+// come out in a jumble) and while the camera editor holds the game still
+// (its voices would hang on), with 30 ms ramps.
 float sGain = 1.0f;
 
 void applySkipGain(s16* lr, u32 frames, u32 rate) {
-    float target = port_skip_fast_forwarding() ? 0.0f : 1.0f;
+    float target = port_skip_fast_forwarding() || port_vr_editor_frozen() ? 0.0f : 1.0f;
     if (sGain == target && target == 1.0f) {
         return;
     }

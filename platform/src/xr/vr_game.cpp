@@ -2298,6 +2298,8 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
 
 void beginFrame(const FrameInfo& frame) {
     decideMultiview();
+    // The head, for the camera editor's panels.
+    editorHead((frame.eyes[0].position + frame.eyes[1].position) * 0.5f, xm::rotate(frame.eyes[0].orientation, xm::Vec3{0, 0, -1}));
     int64_t frameStartNs = port_host_time_ns();
     static double lastTime = 0;
     double now = frame.time;
@@ -2459,22 +2461,33 @@ void beginFrame(const FrameInfo& frame) {
         // The diorama's distance here (a "zoom" tweak, word 52: of the
         // global one), its height with it so the view keeps its angle.
         float zoom = r.camera().zoom > 0.0f ? r.camera().zoom : 1.0f;
+        // Its own offset (metres), turn and tilt (degrees) and world size
+        // there (words 53-58: "offset", "turn", "tilt", "world" tweaks; the
+        // camera editor).
+        float offX = r.camera().offset[0], offY = r.camera().offset[1], offZ = r.camera().offset[2];
+        float turnDeg = r.camera().turn, tiltDeg = r.camera().tilt;
+        float world = r.camera().world > 0.0f ? r.camera().world : 1.0f;
         // Eased, not taken at once: one planet can lie across two zones
         // (Good Egg's planetoid between StarEggRoadZone and
         // ReverseGravityTowerZone, only one with its own vantage), and each
         // crossing swung the eye round Mario in a frame.  Taken at once when
         // the diorama starts afresh.
         {
-            static float sEased[6];
-            float* goal[6] = {&rigParams.curvePlanetRadius, &rigParams.curveElevation, &rigParams.curveCentreBelow, &rigParams.curveFar,
-                              &rigParams.curveNear, &zoom};
+            static float sEased[12];
+            float* goal[12] = {&rigParams.curvePlanetRadius, &rigParams.curveElevation, &rigParams.curveCentreBelow, &rigParams.curveFar,
+                               &rigParams.curveNear, &zoom, &offX, &offY, &offZ, &turnDeg, &tiltDeg, &world};
             float k = wasValid ? 1.0f - expf(-dt / 0.35f) : 1.0f;
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 12; i++) {
                 sEased[i] += (*goal[i] - sEased[i]) * k;
                 *goal[i] = sEased[i];
             }
         }
-        rigParams.anchor = rigParams.anchor * zoom;
+        // (The anchor and the offset are metres at world size 1: the rig
+        // scales both with the world size.)
+        rigParams.anchor = rigParams.anchor * zoom + xm::Vec3{offX, offY, offZ};
+        rigParams.scale *= world;
+        rigParams.viewTurn = turnDeg / 57.29578f;
+        rigParams.viewTilt = tiltDeg / 57.29578f;
         sStageFromView = updateRig(sRig, rigParams, r.camera(), dt);
         if (sRig.recentred) {
             port_log("vr event: behind Mario (%.0f deg, %s)", sRig.recentreAmount * 57.29578f, sRig.recentreBlink ? "a blink" : "smoothly");
@@ -2987,6 +3000,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
     if (!sUiLayers) {
         settingsDraw(viewProj);
         setupDraw(viewProj);
+        editorDraw(viewProj);
     }
     if (sControllerStyle == 1) {
         drawControllers(viewProj, ei.position, kControllersSolid);
@@ -3339,6 +3353,8 @@ void uiLayerSize(int which, int* width, int* height) {
         *height = sFlat.height;
     } else if (which == kSetupLayer) {
         setupLayerSize(width, height);
+    } else if (which >= kEditorLayer && which < kEditorLayer + 2) {
+        editorLayerSize(which - kEditorLayer, width, height);
     } else {
         settingsLayerSize(width, height);
     }
@@ -3387,7 +3403,11 @@ UiLayer uiLayer(int which) {
         l.height = screenWidth() * (float)sFlat.height / (float)sFlat.width;
         return l;
     }
-    l = which == kSetupLayer ? setupLayer() : settingsLayer();
+    if (which >= kEditorLayer && which < kEditorLayer + 2) {
+        l = editorLayer(which - kEditorLayer);
+    } else {
+        l = which == kSetupLayer ? setupLayer() : settingsLayer();
+    }
     l.visible = l.visible && sUiLayers;
     return l;
 }
@@ -3428,6 +3448,8 @@ void drawUiLayer(int which, GLuint fbo) {
         sFlatRightFresh = false;
     } else if (which == kSetupLayer) {
         setupDrawLayer();
+    } else if (which >= kEditorLayer && which < kEditorLayer + 2) {
+        editorDrawLayer(which - kEditorLayer);
     } else {
         settingsDrawLayer();
     }

@@ -58,6 +58,11 @@ struct RigParams {
     float curveElevation = 0.44f;            // radians (25 deg)
     float curveCentreBelow = 0.14f;          // radians (8 deg)
     float curveFar = 4500.0f, curveNear = 2200.0f;
+    // A place's own framing (camera tweaks "turn" and "tilt", the camera
+    // editor): the facing turned round the up (radians, to the left) and the
+    // stage tilted round the head (radians, its far side down), on top of
+    // everything else.
+    float viewTurn = 0.0f, viewTilt = 0.0f;
     // A launch star's flight (PORT_GX_CAMERA_FLIGHT): the world's up holds,
     // the pivot follows Mario closely (flightFollow, no dead zone) and the
     // world shrinks to flightScale.  After it, until he is down and level
@@ -152,6 +157,7 @@ struct RigState {
     float curveScale = 1.0f;  // the world's size on it, relative to the usual (eased)
     float fieldRadius = 0.0f;  // the planet's radius (a sphere's gravity, GameScene; 0: none)
     float easedRadius = 0.0f;  // fieldRadius eased from one planet's to the next (0: none)
+    float viewTurn = 0.0f;     // RigParams::viewTurn this update (the axes turned by it)
     float groundRadius = 1e9f;  // the ground's radius in use this update (1e9: flat)
     // The diorama tilted round the head (radians; positive: what is ahead
     // rises), on small planets.  The stage is tilt * (anchor + the world).

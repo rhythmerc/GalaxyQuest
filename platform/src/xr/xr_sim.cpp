@@ -276,6 +276,22 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             sTweaksDone = index + 1;
         }
     }
+    // PETARI_XRSIM_EDITOR="<time>:1;<time>:0": the camera editor opened (1)
+    // or closed (0) at a time, as the menu button's long press does.
+    if (const char* editor = getenv("PETARI_XRSIM_EDITOR")) {
+        static int sEditorDone = 0;
+        double now = port_test_now_ms();
+        int index = 0;
+        for (const char* p = editor; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr, index++) {
+            const char* rest = p;
+            double t = port_test_spec_ms(p, &rest);
+            int open;
+            if (t == -2.0 || sscanf(rest, ":%d", &open) != 1 || index < sEditorDone) continue;
+            if (t < 0.0 || now < t) break;
+            vr::editorSetOpen(open != 0);
+            sEditorDone = index + 1;
+        }
+    }
     // The right grip, which the pointer needs in play: held unless
     // PETARI_XRSIM_GRIP="<squeeze>" or "t0-t1:<squeeze>;..." (from t0 to t1 s
     // after boot; 0 outside those).
@@ -304,7 +320,9 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         float px, py;
         xm::Vec3 aimDir = xm::normalize(aimAt - aimFrom);  // unit, like the controller's
         vr::pointerFromRay(aimFrom, aimDir, &px, &py);
-        float onPanel = vr::settingsPointer(aimFrom, aimDir, aDown);
+        float onEditor = vr::editorPointer(aimFrom, aimDir, aDown);
+        if (onEditor > 0.0f) vr::setAimLength(onEditor);
+        float onPanel = vr::settingsPointer(aimFrom, aimDir, aDown && !vr::editorOpen());
         if (onPanel > 0.0f) {
             vr::setAimLength(onPanel);
         }

@@ -19,6 +19,10 @@ namespace {
         if (strncmp(behaviour, "zoom", 4) == 0) return VrTweaks::kZoom;
         if (strncmp(behaviour, "cutaway", 7) == 0) return VrTweaks::kCutaway;
         if (strncmp(behaviour, "flight", 6) == 0) return VrTweaks::kFlight;
+        if (strncmp(behaviour, "offset", 6) == 0) return VrTweaks::kOffset;
+        if (strncmp(behaviour, "turn", 4) == 0) return VrTweaks::kTurn;
+        if (strncmp(behaviour, "tilt", 4) == 0) return VrTweaks::kTilt;
+        if (strncmp(behaviour, "world", 5) == 0) return VrTweaks::kWorld;
         return -1;
     }
 
@@ -45,6 +49,7 @@ namespace {
     void parse(const char* text) {
         sCount = 0;
         s32 lineNo = 0;
+        bool overlay = false;  // past the "# overlay:" line (port_vr_tweaks_version)
         while (text && *text) {
             const char* end = strchr(text, '\n');
             s32 len = end ? (s32)(end - text) : (s32)strlen(text);
@@ -54,6 +59,7 @@ namespace {
             line[len] = 0;
             text = end ? end + 1 : nullptr;
             lineNo++;
+            if (strncmp(line, "# overlay:", 10) == 0) overlay = true;
             char* hash = strchr(line, '#');
             if (hash) *hash = 0;
             char stage[48], zone[48], areas[128], behaviour[24];
@@ -74,6 +80,7 @@ namespace {
             strcpy(e.behaviour, behaviour);
             e.group = group;
             e.eye = -1;
+            e.fromOverlay = overlay;
             if (strcmp(areas, "-") != 0) {
                 char* save = areas;
                 while (save && *save && e.areaCount < 8) {
@@ -94,6 +101,12 @@ namespace {
                 if (strncmp(param, "far=", 4) == 0) e.planetFar = (f32)atof(param + 4);
                 if (strncmp(param, "near=", 5) == 0) e.planetNear = (f32)atof(param + 5);
                 if (strncmp(param, "distance=", 9) == 0) e.zoomDistance = (f32)atof(param + 9);
+                if (strncmp(param, "x=", 2) == 0) e.offsetX = (f32)atof(param + 2);
+                if (strncmp(param, "y=", 2) == 0) e.offsetY = (f32)atof(param + 2);
+                if (strncmp(param, "z=", 2) == 0) e.offsetZ = (f32)atof(param + 2);
+                if (strncmp(param, "yaw=", 4) == 0) e.turnYaw = (f32)atof(param + 4);
+                if (strncmp(param, "deg=", 4) == 0) e.tiltDeg = (f32)atof(param + 4);
+                if (strncmp(param, "scale=", 6) == 0) e.worldScale = (f32)atof(param + 6);
             }
             if (e.group == VrTweaks::kView && strcmp(e.behaviour, "fixed-view") == 0 && e.eye < 0) {
                 e.eye = e.areaCount > 0 ? e.areas[0] : -1;
@@ -114,6 +127,7 @@ namespace VrTweaks {
 
     const Entry* find(s32 group, const char* stage, const char* zone, s32 area) {
         const Entry* found = nullptr;
+        s32 best = -1;
         for (s32 i = 0; i < sCount; i++) {
             const Entry& e = sEntries[i];
             if (e.group != group) continue;
@@ -124,10 +138,18 @@ namespace VrTweaks {
                 for (s32 k = 0; k < e.areaCount; k++) in = in || e.areas[k] == area;
                 if (!in) continue;
             }
-            found = &e;
+            // The most specific wins, then the last: a camera area's line
+            // over its zone's (whichever file or order), a zone's over "*".
+            s32 specific = (e.areaCount > 0 ? 2 : 0) + (strcmp(e.zone, "*") != 0 ? 1 : 0);
+            if (specific >= best) {
+                best = specific;
+                found = &e;
+            }
         }
         return found;
     }
+
+    s32 scopeOf(const Entry* entry) { return entry == nullptr ? 0 : entry->areaCount > 0 ? 2 : 1; }
 
     bool isOn(const Entry* entry) {
         if (entry == nullptr) return false;

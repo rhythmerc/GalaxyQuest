@@ -96,6 +96,33 @@ Technical notes for people working on the port. For playing, see the
   (gravity, faces, entrance), the small planet view, turning round the
   tower, a fixed view, demo shots, the zone's small planet settings; each
   writes an overlay line (`vr tweak: ...`).
+- The camera editor (`vr_editor.cpp`, `GQ_DEV_TOOLS`; docs/CONTROLS.md):
+  a long press of Menu (`xr_app.cpp`, + held back until the button is let
+  go) opens it and `port_vr_editor_frozen` holds the game still:
+  `GameSystem::frameLoop` draws but runs neither update nor calcAnim, so
+  demos, bosses and the camera stop where they are, the controllers are
+  not read, a replay's tape gets no frame (and no values from the frozen
+  frames' draws: `port_replay_get`/`put` skip them), and the output is
+  silent (`applySkipGain`). The game re-reads the tweaks as it draws, so a
+  change shows on the frozen scene at once. Its panels are compositor
+  layers (`kEditorLayer`, two). Changes go to the overlay at a scope
+  (`port_vr_tweak_at`/`port_vr_tweak_clear`, `PORT_VR_SCOPE_ZONE` or
+  `_AREA`), or to the global settings. `VrTweaks::find` takes the most
+  specific line (a camera area's over its zone's over a `*` zone's), then
+  the last; GameScene publishes where each value comes from
+  (`PortVrContext::source`) and each scope's own lines (`scoped`, with
+  `fromOverlay`) so the editor changes one parameter and keeps the
+  others. New per-place values: `offset x= y= z=` (the anchor moved,
+  metres at world size 1), `turn yaw=` (`RigParams::viewTurn`, applied in
+  `rigAxes`, so the stick and the pointer follow it), `tilt deg=`
+  (`viewTilt`, added to the rig's tilt) and `world scale=`, camera record
+  words 53-58, eased with the others. A writer forces the overlay to be
+  read again whatever its stamp (two edits in one second of the same size
+  kept the first), and the editor's next step waits for the last change
+  to come back (held repeats were faster than the game's frames).
+  Headless: `PETARI_XRSIM_EDITOR="<time>:1;<time>:0"` opens and closes
+  it, `PETARI_EDITORLOG=1` logs each control's stage point for
+  `PETARI_XRSIM_AIM`.
 - Per zone, the small planet view's settings (a `planet size= vantage=
   below= far= near=` tweak) go to the rig in the camera record (words
   47-51; 0: the global), over `RigParams` for that frame, and so does the

@@ -46,6 +46,20 @@ float eyeElevation(const RigState& rig, xm::Vec3 up) {
 
 }  // namespace
 
+// World axes of the rig: right, up, back map to stage X, Y, Z (the facing
+// turned by the place's own turn).
+static void rigAxes(const RigState& rig, xm::Vec3* r, xm::Vec3* u, xm::Vec3* b) {
+    xm::Vec3 f = rig.forward;
+    if (rig.viewTurn != 0.0f) {
+        float c = cosf(rig.viewTurn), s = sinf(rig.viewTurn);
+        xm::Vec3 side = xm::cross(rig.up, rig.forward);  // to the left
+        f = rig.forward * c + side * s;
+    }
+    *r = xm::normalize(xm::cross(f, rig.up));
+    *u = rig.up;
+    *b = xm::normalize(f) * -1.0f;
+}
+
 xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo& cam, float dt) {
     // Camera basis in world space: the view matrix rows are the camera's
     // right / up / back axes.
@@ -749,11 +763,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.shotValid = false;
     }
 
+    // A place's own turn and tilt, on top (not kept in the state: the
+    // facing is smoothed from itself).
+    rig.viewTurn = params.viewTurn;
+    rig.tilt += params.viewTilt;
+
     // Stage-from-world: world axes (right, up, back) -> stage X, Y, Z, scaled,
     // with the pivot at the anchor.
-    xm::Vec3 r = xm::normalize(xm::cross(rig.forward, rig.up));
-    xm::Vec3 u = rig.up;
-    xm::Vec3 b = rig.forward * -1.0f;
+    xm::Vec3 r, u, b;
+    rigAxes(rig, &r, &u, &b);
     xm::Mat4 rot = xm::Mat4::identity();
     rot.at(0, 0) = r.x, rot.at(0, 1) = r.y, rot.at(0, 2) = r.z;
     rot.at(1, 0) = u.x, rot.at(1, 1) = u.y, rot.at(1, 2) = u.z;
@@ -778,12 +796,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     return stageFromWorld * worldFromView;
 }
 
-// World axes of the rig: right, up, back map to stage X, Y, Z.
-static void rigAxes(const RigState& rig, xm::Vec3* r, xm::Vec3* u, xm::Vec3* b) {
-    *r = xm::normalize(xm::cross(rig.forward, rig.up));
-    *u = rig.up;
-    *b = rig.forward * -1.0f;
-}
 
 // The stage's tilt round the head (rig.tilt), or back (sign -1).
 static xm::Vec3 tiltStage(const RigState& rig, xm::Vec3 v, float sign) {

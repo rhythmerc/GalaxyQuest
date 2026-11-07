@@ -119,7 +119,7 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 53
+#define PORT_GX_CAMERA_WORDS 59
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
@@ -168,7 +168,11 @@ void port_gx_balloon(const float* balloon);
 // settings where Mario is (a "planet" camera tweak; 0: the global one): size
 // (of Mario's distance), vantage and centre below (degrees), far and near
 // radius (game units).  Word 52: the diorama's distance where Mario is, of
-// the global one (a "zoom" camera tweak; 0: the global).
+// the global one (a "zoom" camera tweak; 0: the global).  Words 53-55: the
+// diorama moved there, metres at world size 1 (right, up, towards the
+// player; an "offset" tweak), 56: its facing turned, degrees ("turn"), 57:
+// tilted, degrees ("tilt"), 58: its world size, of the global one ("world";
+// 0: the global).
 // Demos as the game camera's shots, each held still (a "demo-shots" camera
 // tweak where Mario is), while a demo's camera is on.
 #define PORT_GX_CAMERA_SHOTS 33554432
@@ -297,6 +301,30 @@ unsigned int port_vr_tweaks_version(void);
 const char* port_vr_tweaks_text(void);
 // Where Mario is, for the inspector, marks and the log (GameScene, every
 // frame), and the tweaks applied there.
+// The camera values the editor shows (PortVrContext::source).
+enum {
+    PORT_VR_VALUE_DISTANCE,  // zoom
+    PORT_VR_VALUE_OFFSET,    // offset
+    PORT_VR_VALUE_TURN,      // turn
+    PORT_VR_VALUE_TILT,      // tilt
+    PORT_VR_VALUE_WORLD,     // world
+    PORT_VR_VALUE_HORIZON,   // level-*
+    PORT_VR_VALUE_PLANET,    // planet*
+    PORT_VR_VALUE_TOWER,     // tower*
+    PORT_VR_VALUE_VIEW,      // fixed-view, view-off
+    PORT_VR_VALUE_CUTAWAY,   // cutaway*
+    PORT_VR_VALUE_DEMO,      // demo-*
+    PORT_VR_VALUE_FLIGHT,    // flight-*
+    PORT_VR_VALUE_COUNT
+};
+// The tweaks of one scope (a zone's, or a camera area's) for the place, as
+// the camera editor needs them to change one value and keep the others.
+typedef struct PortVrScopeValues {
+    signed char has[PORT_VR_VALUE_COUNT];          // a line of the value's group there: 1 built in, 2 the overlay's
+    char behaviour[PORT_VR_VALUE_COUNT][16];       // its behaviour ("zoom", "level-faces"...)
+    float zoom, offset[3], turn, tilt, world;      // its parameters
+    float planet[5];                               // size, vantage, below, far, near
+} PortVrScopeValues;
 typedef struct PortVrContext {
     int valid;
     unsigned int frame;    // game frames drawn
@@ -315,7 +343,19 @@ typedef struct PortVrContext {
     // The diorama's distance here, of the global one (a "zoom" tweak; 0:
     // none), as in the camera record's word 52.
     float zoomDistance;
+    // As in words 53-58: the diorama's offset (metres), turn and tilt
+    // (degrees), world size (of the global; 0: none).
+    float offset[3], turnYaw, tiltDeg, worldScale;
+    // Where each camera value here comes from (PORT_VR_VALUE_*): 0 the
+    // global setting (no tweak), 1 a zone's tweak, 2 a camera area's.
+    signed char source[16];
+    // The camera tweaks' text version they were taken from.
+    unsigned int tweaksVersion;
+    // Each scope's own lines: [PORT_VR_SCOPE_ZONE] and [PORT_VR_SCOPE_AREA]
+    // ([0] unused).
+    PortVrScopeValues scoped[3];
 } PortVrContext;
+
 void port_vr_set_context(const PortVrContext* context);
 int port_vr_get_context(PortVrContext* out);
 void port_vr_context_text(char* out, int size);
@@ -324,6 +364,16 @@ void port_vr_context_text(char* out, int size);
 // Mario's camera area, the others for his zone.  Takes effect at the next
 // version.
 void port_vr_tweak_here(const char* behaviour);
+// The camera editor: `behaviour` for this place at a scope (a zone, or a
+// camera area: Mario's, or for a tower the game camera's own), replacing
+// that place's line of the same group; port_vr_tweak_clear removes it (the
+// value then comes from the wider scope).  0 if there is no such place.
+enum { PORT_VR_SCOPE_DEFAULT, PORT_VR_SCOPE_ZONE, PORT_VR_SCOPE_AREA };
+int port_vr_tweak_at(int scope, const char* behaviour);
+// The camera editor is open: the game is held still (GameSystem::frameLoop
+// draws but runs nothing), the sound silent (vr_editor.cpp).
+int port_vr_editor_frozen(void);
+int port_vr_tweak_clear(int scope, const char* group);
 int port_vr_transit_span(float* from, float* to);
 int port_vr_transit_is_free(void);
 // Mario was moved somewhere else at once (a pipe's exit): the diorama goes

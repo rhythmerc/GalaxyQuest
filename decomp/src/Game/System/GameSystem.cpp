@@ -224,6 +224,19 @@ void GameSystem::frameLoop() {
         MainLoopFramework::sManager->waitForRetrace();
         return;
     }
+    if (port_vr_editor_frozen() && !mSceneController->isChangingScene()) {
+        // The camera editor holds the game still (demos, bosses and the
+        // camera included): drawn each frame, so its camera overrides show
+        // at once, but nothing moves, reads the controllers or advances a
+        // replay's tape.
+        MainLoopFramework::sManager->beginRender();
+        draw();
+        MainLoopFramework::sManager->endRender();
+        MainLoopFramework::sManager->endFrame();
+        port_perf_frame_work_done();
+        MainLoopFramework::sManager->waitForRetrace();
+        return;
+    }
 #endif
     MainLoopFramework::sManager->beginRender();
     draw();

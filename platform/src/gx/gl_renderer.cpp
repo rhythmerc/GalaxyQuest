@@ -1836,6 +1836,10 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 memcpy(&cam.recentres, c + 46, 4);
                 memcpy(cam.planet, c + 47, 5 * 4);
                 memcpy(&cam.zoom, c + 52, 4);
+                memcpy(cam.offset, c + 53, 3 * 4);
+                memcpy(&cam.turn, c + 56, 4);
+                memcpy(&cam.tilt, c + 57, 4);
+                memcpy(&cam.world, c + 58, 4);
             }
             c += kCameraWords;
             break;

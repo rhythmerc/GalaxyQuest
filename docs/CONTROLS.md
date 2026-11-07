@@ -134,6 +134,40 @@ open, as on the Wii.
 Opening the system menu or taking the headset off pauses the game. When you
 come back during play, the game's pause menu is open.
 
+## Camera editor
+
+(Developer builds: the `GQ_DEV_TOOLS` CMake option, on in ours.) Hold the
+Menu button for half a second, anywhere (in play, in a cutscene, in a boss
+fight's demo), to hold the game still and open the camera editor; hold it
+again, press it briefly, or click *Resume* to go on. (In these builds a
+short press of Menu opens the pause menu as you let go of it.) Nothing
+moves and the sound is off while it is open, but the scene is still drawn
+from the diorama's camera, so every change shows at once; look round
+freely.
+
+Two panels stand either side of where you were looking:
+
+- **Camera** (left): every camera value of the diorama here in one list.
+  *Edit for* says where changes go: **Everywhere** (the global settings,
+  saved in `petari_vr.ini`: distance, height, tilt, world size, the small
+  planet view and its tuning, seeing through scenery, following flights),
+  this **Zone**, or this camera **Area** (lines in `vr_camera.txt` beside
+  the settings file, as the inspector writes them). At a zone or an area
+  the rows are: distance (a share of the global one), move up, right and
+  nearer (metres at world size 1), turn left and tilt (degrees), world size
+  (a share of the global one), the horizon, the small planet view (Auto,
+  Off, or its own settings, with their five rows), turning round the tower
+  (in a tower camera's area), the fixed view (an area only), seeing through
+  scenery, demos as held shots and following flights. Each row's chip says
+  where the value in use comes from: *All* (the global settings), *Zone* or
+  *Area*. A chip of the scope you are editing, from your own overlay, is
+  solid: tap it to remove that line and take the wider one's value again.
+  A camera area's line wins over its zone's, whichever came first.
+- **Where** (right): the stage, zone and camera area Mario is in, the game
+  camera's area and type, the gravity he stands in, and *Resume*.
+
+Changes ease in over about a second, as crossing into the place would.
+
 ## VR settings
 
 While the pause menu is open (press the Menu button or X), a VR settings

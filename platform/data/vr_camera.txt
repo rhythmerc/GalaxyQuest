@@ -35,8 +35,14 @@
 #     flight-follow   launch star flights from here followed, not shown
 #                     whole (the zone at Mario as the star fires)
 #     flight-auto
-# Later lines win over earlier ones in the same group (tower, view,
-# level, planet, demo, zoom, cutaway, flight): the overlay written by the Dev tab's inspector
+#     offset          the diorama moved here: x= right, y= up, z= nearer
+#                     (metres at world size 1; the camera editor)
+#     turn            its facing turned here: yaw= degrees to the left
+#     tilt            tilted here: deg= degrees, its far side down
+#     world           its world size here: scale= (of the global one)
+# The most specific line of a group wins (a camera area's over its zone's,
+# a zone's over *), then the later one (tower, view, level, planet, demo,
+# zoom, cutaway, flight, offset, turn, tilt, world): the overlay written by the Dev tab's inspector
 # (vr_camera.txt beside petari_vr.ini) comes after this file.  The zone
 # and area names are as `vr context` lines log them (and PETARI_CUBEDUMP).
 

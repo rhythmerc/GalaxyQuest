@@ -1047,7 +1047,44 @@ void updateInput(App& a, XrTime time) {
     // menu (port_input_set), which the game opens at once or as soon as it
     // allows it: on the Wii + or - had to be held for 12 frames, with no A,
     // B or shake.
+#ifdef GQ_DEV_TOOLS
+    // With the developer tooling, a long press (half a second) opens or
+    // closes the camera editor instead: + goes to the game as the button is
+    // let go, for a few frames, when it was a short press.  (A short press
+    // while the editor is open closes it.)
+    {
+        static bool menuHeld = false, menuLong = false;
+        static int64_t menuDownNs = 0;
+        static int plusFrames = 0;
+        bool menu = getBool(a, a.menuAction);
+        int64_t now = port_host_time_ns();
+        if (menu && !menuHeld) {
+            menuHeld = true;
+            menuLong = false;
+            menuDownNs = now;
+        }
+        if (menu && !menuLong && now - menuDownNs > 500000000) {
+            menuLong = true;
+            vr::editorSetOpen(!vr::editorOpen());
+        }
+        if (!menu && menuHeld) {
+            menuHeld = false;
+            if (!menuLong) {
+                if (vr::editorOpen()) {
+                    vr::editorSetOpen(false);
+                } else {
+                    plusFrames = 3;
+                }
+            }
+        }
+        if (plusFrames > 0) {
+            pad.buttons |= W_PLUS;
+            plusFrames--;
+        }
+    }
+#else
     if (getBool(a, a.menuAction)) pad.buttons |= W_PLUS;
+#endif
     if (getBool(a, a.xAction)) pad.buttons |= W_MINUS;
     // Right grip: in play the pointer (the laser, and the game's pointer)
     // only exists while it is squeezed; menus always have it.  Set before
@@ -1063,7 +1100,12 @@ void updateInput(App& a, XrTime time) {
     XrVector2f look = getVec2(a, a.lookAction);
     float lx = fabsf(look.x), ly = fabsf(look.y);
     if (a.dpad == 0) {
-        if (ly > 0.7f && ly > lx && vr::settingsPointerOnPanel()) {
+        if (ly > 0.7f && ly > lx && vr::editorPointerOnPanel()) {
+            // Pointing at the camera editor's list: up and down scroll it.
+            a.dpad = look.y > 0.0f ? W_UP : W_DOWN;
+            a.dpadTurned = true;
+            vr::editorScroll(look.y > 0.0f ? -1 : 1);
+        } else if (ly > 0.7f && ly > lx && vr::settingsPointerOnPanel()) {
             // Pointing at the VR settings panel: up and down scroll its tab.
             a.dpad = look.y > 0.0f ? W_UP : W_DOWN;
             a.dpadTurned = true;  // (not the game's D-pad)
@@ -1186,6 +1228,15 @@ void updateInput(App& a, XrTime time) {
         }
         pad.pointerValid = 0;
         pad.buttons = 0;
+    }
+    // The camera editor, while open, takes the pointer and every click; the
+    // game, held still, gets nothing.
+    float onEditor = vr::editorPointer(aimFrom, aimDir, (pad.buttons & (W_A | W_B)) != 0);
+    if (vr::editorOpen()) {
+        if (onEditor > 0.0f) vr::setAimLength(onEditor);
+        pad.pointerValid = 0;
+        pad.buttons = 0;
+        pad.stickX = pad.stickY = 0.0f;
     }
     // The settings panel takes clicks made with A or the trigger (B).
     float onPanel = vr::settingsPointer(aimFrom, aimDir, (pad.buttons & (W_A | W_B)) != 0);

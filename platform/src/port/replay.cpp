@@ -378,7 +378,7 @@ void port_replay_frame(void) {
 
 int port_replay_get(int id, void* out, int size, int* ret) {
     PortHostAllocScope hostHeap;  // the tape is no game memory (heap_routing.h)
-    if (sMode != kPlaying || sEnded || !onGameThread()) return 0;
+    if (sMode != kPlaying || sEnded || !onGameThread() || port_vr_editor_frozen()) return 0;
     std::lock_guard<std::mutex> lock(sLock);
     TapeFrame& f = sTape[sCur];
     for (size_t i = sCursor; i < f.values.size(); i++) {
@@ -406,7 +406,9 @@ int port_replay_get(int id, void* out, int size, int* ret) {
 
 void port_replay_put(int id, const void* data, int size, int ret) {
     PortHostAllocScope hostHeap;  // the tape is no game memory (heap_routing.h)
-    if (sMode != kRecording || !onGameThread()) return;
+    // (Not the camera editor's frozen frames: drawn only, the game not
+    // running, they read no controller and start no tape frame.)
+    if (sMode != kRecording || !onGameThread() || port_vr_editor_frozen()) return;
     std::lock_guard<std::mutex> lock(sLock);
     writeValueLocked(id, data, size, ret);
 }

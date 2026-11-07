@@ -1107,6 +1107,7 @@ void GameScene::draw3D() const {
             cam[46] = (f32)sRecentres;
             cam[47] = cam[48] = cam[49] = cam[50] = cam[51] = 0.0f;  // the planet view's own settings here (none)
             cam[52] = 0.0f;                                          // the diorama's own distance here (none)
+            cam[53] = cam[54] = cam[55] = cam[56] = cam[57] = cam[58] = 0.0f;  // its offset, turn, tilt, world size here (none)
         }
         {
             CameraDirector* director = MR::getCameraDirector();
@@ -1206,6 +1207,65 @@ void GameScene::draw3D() const {
             const VrTweaks::Entry* demoTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kDemo, stage, zone, atId) : nullptr;
             sDemoShots = VrTweaks::isOn(demoTweak);
             if (sDemoShots) snprintf(sContext.demo, sizeof(sContext.demo), "demo-shots");
+            // The diorama's framing here (the camera editor's offset, turn,
+            // tilt and world size; words 53-58), and where each camera value
+            // comes from, for the editor.
+            const VrTweaks::Entry* offsetTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kOffset, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* turnTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kTurn, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* tiltTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kTilt, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* worldTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kWorld, stage, zone, atId) : nullptr;
+            if (VrTweaks::isOn(offsetTweak)) {
+                cam[53] = sContext.offset[0] = offsetTweak->offsetX;
+                cam[54] = sContext.offset[1] = offsetTweak->offsetY;
+                cam[55] = sContext.offset[2] = offsetTweak->offsetZ;
+            }
+            if (VrTweaks::isOn(turnTweak)) cam[56] = sContext.turnYaw = turnTweak->turnYaw;
+            if (VrTweaks::isOn(tiltTweak)) cam[57] = sContext.tiltDeg = tiltTweak->tiltDeg;
+            if (VrTweaks::isOn(worldTweak) && worldTweak->worldScale > 0.0f) cam[58] = sContext.worldScale = worldTweak->worldScale;
+            const VrTweaks::Entry* sourced[PORT_VR_VALUE_COUNT] = {zoomTweak, offsetTweak, turnTweak, tiltTweak, worldTweak, levelTweak,
+                                                                    planetTweak, towerTweak, viewTweak, cutTweak, demoTweak, flightTweak};
+            for (s32 v = 0; v < PORT_VR_VALUE_COUNT; v++) sContext.source[v] = (signed char)VrTweaks::scopeOf(sourced[v]);
+            sContext.tweaksVersion = port_vr_tweaks_version();
+            // Each scope's own lines (the zone's, the camera area's), for the
+            // camera editor to change one value and keep the rest.
+            static const s32 kValueGroup[PORT_VR_VALUE_COUNT] = {VrTweaks::kZoom,   VrTweaks::kOffset, VrTweaks::kTurn,  VrTweaks::kTilt,
+                                                                  VrTweaks::kWorld,  VrTweaks::kLevel,  VrTweaks::kPlanet, VrTweaks::kTower,
+                                                                  VrTweaks::kView,   VrTweaks::kCutaway, VrTweaks::kDemo,  VrTweaks::kFlight};
+            for (s32 v = 0; v < PORT_VR_VALUE_COUNT; v++) {
+                bool tower = kValueGroup[v] == VrTweaks::kTower;
+                const char* z = tower ? cameraZone : zone;
+                s32 a = tower ? cameraAreaId : atId;
+                const VrTweaks::Entry* zoneLine = z != nullptr ? VrTweaks::find(kValueGroup[v], stage, z, -1) : nullptr;
+                const VrTweaks::Entry* areaLine = z != nullptr && a >= 0 ? VrTweaks::find(kValueGroup[v], stage, z, a) : nullptr;
+                if (areaLine != nullptr && areaLine->areaCount == 0) areaLine = nullptr;
+                const VrTweaks::Entry* lines[2] = {zoneLine, areaLine};
+                for (s32 k = 0; k < 2; k++) {
+                    PortVrScopeValues& s = sContext.scoped[k == 0 ? PORT_VR_SCOPE_ZONE : PORT_VR_SCOPE_AREA];
+                    const VrTweaks::Entry* e = lines[k];
+                    s.has[v] = e == nullptr ? 0 : e->fromOverlay ? 2 : 1;
+                    if (e == nullptr) continue;
+                    snprintf(s.behaviour[v], sizeof(s.behaviour[v]), "%s", e->behaviour);
+                    switch (v) {
+                    case PORT_VR_VALUE_DISTANCE: s.zoom = e->zoomDistance; break;
+                    case PORT_VR_VALUE_OFFSET:
+                        s.offset[0] = e->offsetX;
+                        s.offset[1] = e->offsetY;
+                        s.offset[2] = e->offsetZ;
+                        break;
+                    case PORT_VR_VALUE_TURN: s.turn = e->turnYaw; break;
+                    case PORT_VR_VALUE_TILT: s.tilt = e->tiltDeg; break;
+                    case PORT_VR_VALUE_WORLD: s.world = e->worldScale; break;
+                    case PORT_VR_VALUE_PLANET:
+                        s.planet[0] = e->planetSize;
+                        s.planet[1] = e->planetVantage;
+                        s.planet[2] = e->planetBelow;
+                        s.planet[3] = e->planetFar;
+                        s.planet[4] = e->planetNear;
+                        break;
+                    default: break;
+                    }
+                }
+            }
             snprintf(sContext.stage, sizeof(sContext.stage), "%s", stage != nullptr ? stage : "-");
             snprintf(sContext.zone, sizeof(sContext.zone), "%s", zone != nullptr ? zone : "-");
             sContext.area = atId;

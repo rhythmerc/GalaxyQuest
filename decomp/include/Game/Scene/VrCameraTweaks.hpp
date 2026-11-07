@@ -7,7 +7,7 @@
 #include <revolution/types.h>
 
 namespace VrTweaks {
-    enum Group { kTower, kView, kLevel, kPlanet, kDemo, kZoom, kCutaway, kFlight };
+    enum Group { kTower, kView, kLevel, kPlanet, kDemo, kZoom, kCutaway, kFlight, kOffset, kTurn, kTilt, kWorld, kGroupCount };
 
     struct Entry {
         char stage[48];
@@ -23,13 +23,23 @@ namespace VrTweaks {
         f32 planetSize, planetVantage, planetBelow, planetFar, planetNear;
         // zoom: the diorama's distance here, of the global one (distance=).
         f32 zoomDistance;
+        // offset: the diorama moved from where it would be, metres at world
+        // size 1 (x= right, y= up, z= towards the player); turn: its facing
+        // turned, degrees (yaw=, to the left); tilt: tilted, degrees (deg=,
+        // its far side down); world: its size, of the global (scale=).
+        f32 offsetX, offsetY, offsetZ, turnYaw, tiltDeg, worldScale;
+        bool fromOverlay;  // a line of the overlay (vr_camera.txt beside the settings), not the built-in table
     };
 
     // Parses the text again if it changed (each frame, game thread).
     void update();
-    // The last entry of `group` for the place (a camera area number, or -1:
-    // none), or null.  It may be one switching the group off ("level-off").
+    // The entry of `group` for the place (a camera area number, or -1: none),
+    // or null: the most specific one (a camera area's over its zone's over a
+    // wildcard zone's), the last of those.  It may be one switching the group
+    // off ("level-off").
     const Entry* find(s32 group, const char* stage, const char* zone, s32 area);
+    // Where `entry` applies: 1 a zone (or any), 2 camera areas (0: none).
+    s32 scopeOf(const Entry* entry);
     // Whether `entry` turns its group's behaviour on (not "...-off" or
     // "planet-auto"; for the planet group, check "planet-off" and "planet"
     // themselves).

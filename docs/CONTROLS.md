@@ -207,12 +207,19 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   gap; more is gentler), 0.12 s and 0.35 s by default.
 - **Turn vignette**: how much the edges of the view darken while the world
   turns, from 0 (not at all) to 1 (the default).
+- **Blink on snap turns** (on by default): a snap turn (the right stick)
+  is done at once behind a blink. Off, the view turns there at the turn
+  speed instead.
+- **Turn speed** (180°/s by default, 30 to 720): how fast the view turns
+  for your own turns: snap turns without a blink and recentring. A
+  constant speed, no easing in or out.
 - **Recentre smoothly up to** (45° by default, 0 to 180° in steps of 15):
   the left grip turns the view behind Mario, to face the way he faces.
-  A turn up to this angle is smooth (with the turn vignette); a larger one
-  is done at once behind a blink, as a snap turn is. 0: always a blink;
-  180: never. Snap turns move in fixed 45° steps, so this is how to line
-  the view up with a hallway or a path.
+  A turn up to this angle turns at the turn speed (with the turn
+  vignette); a larger one is done as a snap turn is (behind a blink, or
+  turned too with *Blink on snap turns* off). 0: always as a snap turn;
+  180: always turned. Snap turns move in fixed 45° steps, so this is how
+  to line the view up with a hallway or a path.
 - **See through scenery** (on by default): scenery that hides Mario from
   you fades away between you and him.
 - **Menu distance** (1.0 m, 0.6 to 4 m): how far away the panel with the
@@ -298,6 +305,10 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   last 10 kept, in the app's internal files; from the next start). Press
   **both thumbsticks in together** to mark a moment worth looking at; both
   controllers buzz. See TESTING.md, Replays.
+
+A tab with more settings than fit scrolls: a bar with a chevron above or
+below the rows shows there are more; click it, or push the right stick up
+or down while pointing at the panel.
 
 **Dev** (the button beside *Defaults*): switches for comparing ways of
 rendering, saved like the rest (`dev_*` lines).

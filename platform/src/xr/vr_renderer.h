@@ -375,6 +375,10 @@ float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown);
 // True while the panel keeps the click buttons from the game (a click made
 // on it).
 bool settingsOwnsClick();
+// Whether the pointer is on the shown panel, and scrolling its tab a row
+// (dir 1 down, -1 up; the right stick while pointing at it).
+bool settingsPointerOnPanel();
+void settingsScroll(int dir);
 // True once each time the pointer moves onto one of the panel's controls.
 bool settingsTakeTick();
 // True while the panel is on screen (fading in or out included).

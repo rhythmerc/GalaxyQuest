@@ -77,10 +77,12 @@ Technical notes for people working on the port. For playing, see the
 - The view behind Mario on request: the C button (the left grip) as the
   game's own camera answers it, counted in the camera record (word 46,
   so a press survives a skipped frame; words 43-45 his facing). The rig
-  turns the facing to his along the ground: smoothly when it is within
-  `RigParams::recentreSmoothMax` (the Comfort tab's *Recentre smoothly
-  up to*, 45 degrees), eased and at most 150 degrees a second, else as a
-  snap turn behind a blink; round a structure, as an offset of its facing.
+  turns the facing to his along the ground: turned at `RigParams::
+  turnSpeed` (constant, no easing) when it is within `recentreSmoothMax`
+  (the Comfort tab's *Recentre smoothly up to*, 45 degrees), else as a
+  snap turn is; round a structure, as an offset of its facing. Snap turns
+  are behind a blink, or with `snapTurnBlink` off turned at `turnSpeed`
+  too (`RigState::turnLeft`).
   Not in a fixed room, on a vine's path, in a flight or away on a far
   point (`vr event: behind Mario` logs each). The pad is on the replay
   tape, so replays turn the same way.

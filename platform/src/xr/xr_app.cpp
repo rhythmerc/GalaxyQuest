@@ -1063,7 +1063,12 @@ void updateInput(App& a, XrTime time) {
     XrVector2f look = getVec2(a, a.lookAction);
     float lx = fabsf(look.x), ly = fabsf(look.y);
     if (a.dpad == 0) {
-        if (lx > 0.7f && lx >= ly) {
+        if (ly > 0.7f && ly > lx && vr::settingsPointerOnPanel()) {
+            // Pointing at the VR settings panel: up and down scroll its tab.
+            a.dpad = look.y > 0.0f ? W_UP : W_DOWN;
+            a.dpadTurned = true;  // (not the game's D-pad)
+            vr::settingsScroll(look.y > 0.0f ? -1 : 1);
+        } else if (lx > 0.7f && lx >= ly) {
             a.dpad = look.x < 0.0f ? W_LEFT : W_RIGHT;
             a.dpadTurned = vr::snapTurn((look.x < 0.0f ? -1 : 1) * (vr::invertCamera() ? -1 : 1));
         } else if (ly > 0.7f) {

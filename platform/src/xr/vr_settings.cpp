@@ -207,7 +207,9 @@ const Item kComfortItems[] = {
     {"relevel_blink", "Level with a blink", "Instead of turning the world smoothly", kSwitch},
     {"relevel_speed", "Levelling speed", "How fast the world turns level", kStepper, 10.0f, 120.0f, 5.0f, "%.0f deg/s"},
     {"small_planet_view", "Small planet view", "Small planets shrink to sit ahead of you", kStepper, 0.0f, 1.0f, 0.25f, "%.2f"},
-    {"recentre_smooth", "Recentre smoothly up to", "Left grip: behind Mario; a blink past this", kStepper, 0.0f, 180.0f, 15.0f, "%.0f deg"},
+    {"snap_turn_blink", "Blink on snap turns", "Off: the view turns at the turn speed", kSwitch},
+    {"turn_speed", "Turn speed", "Snap turns without a blink, recentring", kStepper, 30.0f, 720.0f, 30.0f, "%.0f deg/s"},
+    {"recentre_smooth", "Recentre smoothly up to", "Left grip: behind Mario; past this, as a snap turn", kStepper, 0.0f, 180.0f, 15.0f, "%.0f deg"},
 };
 const Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},
@@ -295,7 +297,7 @@ struct Tab {
     const Item* items;
     int count;
 };
-const int kMaxItems = 9;  // on a tab
+const int kMaxItems = 16;  // on a tab (more than fit scroll: see layoutRows)
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
@@ -367,8 +369,14 @@ const float kStepMinusX = 388.0f, kStepPlusX = 580.0f;
 const float kSwitchX0 = 520.0f, kSwitchX1 = 608.0f, kSwitchR = 22.0f;
 const float kSliderY = 166.0f, kSliderMinusX = 60.0f, kSliderPlusX = 580.0f, kTrackX0 = 116.0f, kTrackX1 = 524.0f;
 
+// The rows' area ends here; a tab with more rows than fit scrolls a row at
+// a time, with a bar above the rows when some are scrolled off the top and
+// one below them when more follow (click them, or push the right stick up
+// or down while pointing at the panel).
+const float kListBottom = kTexH - 8.0f, kBarH = 60.0f;
+
 // What the pointer is on.
-enum Part { kNone, kDefaults, kTabButton, kToggle, kMinus, kPlus, kTrack };
+enum Part { kNone, kDefaults, kTabButton, kToggle, kMinus, kPlus, kTrack, kScrollUp, kScrollDown };
 struct Hit {
     Part part = kNone;
     int index = 0;  // the tab, or the item on the current tab
@@ -388,6 +396,9 @@ xm::Vec3 sRight, sUp, sNormal;
 xm::Mat4 sModel;
 
 int sTab = 0;
+int sFirst[kTabCount] = {};    // each tab's first row shown (scrolled)
+float sRowTops[kMaxItems];     // the current tab's rows' tops (-1: scrolled off), layoutRows
+bool sMoreAbove = false, sMoreBelow = false;
 float sAlpha = 0.0f;
 bool sShown = false;
 int64_t sLastUpdateNs = 0;
@@ -420,13 +431,41 @@ void setupPose() {
     sModel = m;
 }
 
-// The top of item `index`'s row on the current tab.
-float rowTop(int index) {
-    float y = kRowsTop;
-    for (int i = 0; i < index; i++) {
-        y += kTabs[sTab].items[i].kind == kSlider ? 2.0f * kRowH : kRowH;
+float rowHeight(const Item& item) { return item.kind == kSlider ? 2.0f * kRowH : kRowH; }
+
+// The current tab's rows from its first shown: where each is (sRowTops), and
+// whether rows are scrolled off above or left over below.
+void layoutRows() {
+    const Tab& tab = kTabs[sTab];
+    int& first = sFirst[sTab];
+    if (first > tab.count - 1) first = tab.count > 0 ? tab.count - 1 : 0;
+    if (first < 0) first = 0;
+    sMoreAbove = first > 0;
+    float y = kRowsTop + (sMoreAbove ? kBarH : 0.0f);
+    float rest = 0.0f;
+    for (int i = first; i < tab.count; i++) rest += rowHeight(tab.items[i]);
+    sMoreBelow = y + rest > kListBottom;
+    float limit = sMoreBelow ? kListBottom - kBarH : kListBottom;
+    for (int i = 0; i < kMaxItems; i++) sRowTops[i] = -1.0f;
+    for (int i = first; i < tab.count; i++) {
+        float h = rowHeight(tab.items[i]);
+        if (y + h > limit) break;
+        sRowTops[i] = y;
+        y += h;
     }
-    return y;
+}
+
+// The top of item `index`'s row on the current tab (-1: scrolled off).
+float rowTop(int index) { return sRowTops[index]; }
+
+void scrollTab(int dir) {
+    layoutRows();
+    if (dir > 0 && !sMoreBelow) return;
+    if (dir < 0 && !sMoreAbove) return;
+    sFirst[sTab] += dir > 0 ? 1 : -1;
+    layoutRows();
+    sDirty = true;
+    port_log("vr settings: %s tab scrolled to row %d", kTabs[sTab].name, sFirst[sTab] + 1);
 }
 
 // The parts that never change: background and title.
@@ -442,7 +481,7 @@ float sliderX(const Item& item, float value) { return kTrackX0 + (kTrackX1 - kTr
 
 // The values and hints the picture shows: it is drawn again when they differ.
 std::string shownState() {
-    std::string state;
+    std::string state = std::to_string(sFirst[sTab]) + ":";
     char text[96];
     const Tab& tab = kTabs[sTab];
     for (int i = 0; i < tab.count; i++) {
@@ -493,12 +532,25 @@ void drawPanel() {
     };
 
     char text[96];
+    layoutRows();
+    // The scroll bars: a chevron in a pill, above or below the rows.
+    auto drawBar = [&](const Hit& h, float y0, bool up) {
+        c.roundRect(32, y0 + 8.0f, kTexW - 32, y0 + kBarH - 8.0f, 20.0f, fill(h));
+        float cx = kTexW * 0.5f, cy = y0 + kBarH * 0.5f;
+        for (int k = 0; k < 9; k++) {  // a chevron of dots
+            float dx = (k - 4) * 6.0f, dy = (4 - fabsf((float)(k - 4))) * 3.5f * (up ? -1.0f : 1.0f);
+            c.circle(cx + dx, cy + dy - (up ? -6.0f : 6.0f), 3.2f, bright);
+        }
+    };
+    if (sMoreAbove) drawBar({kScrollUp, 0}, kRowsTop, true);
+    if (sMoreBelow) drawBar({kScrollDown, 0}, kListBottom - kBarH, false);
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
         float top = rowTop(i);
+        if (top < 0.0f) continue;
         float value = itemValue(item);
         bool live = itemEnabled(item);
-        if (i > 0) {
+        if (i > sFirst[sTab]) {
             c.roundRect(32, top - 1.0f, kTexW - 32, top + 1.0f, 1.0f, line);
         }
         c.text(32, top + kControlY + 10.0f, kFontSmall, item.label, live ? bright : dim);
@@ -723,6 +775,10 @@ void describe(const Hit& h, char* out, size_t size) {
     case kTrack:
         snprintf(out, size, "the %s slider", tab.items[h.index].label);
         break;
+    case kScrollUp:
+    case kScrollDown:
+        snprintf(out, size, "scroll %s", h.part == kScrollUp ? "up" : "down");
+        break;
     default:
         snprintf(out, size, "nothing");
         break;
@@ -740,9 +796,13 @@ Hit hitAt(float x, float y) {
         return {kTabButton, (int)((x - kTabsX0) / kTabW)};
     }
     const Tab& tab = kTabs[sTab];
+    layoutRows();
+    if (sMoreAbove && x >= 24.0f && x <= kTexW - 24.0f && y >= kRowsTop && y <= kRowsTop + kBarH) return {kScrollUp, 0};
+    if (sMoreBelow && x >= 24.0f && x <= kTexW - 24.0f && y >= kListBottom - kBarH && y <= kListBottom) return {kScrollDown, 0};
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
         float top = rowTop(i);
+        if (top < 0.0f) continue;
         float cy = top + kControlY;
         if (item.kind == kSwitch) {
             if (x >= 24.0f && x <= kTexW - 16.0f && y >= top + 4.0f && y <= top + kRowH - 4.0f) return {kToggle, i};  // the whole row
@@ -780,9 +840,12 @@ void logControls() {
             log("any", kTabs[t].name, (kTitleTabX0[t - kRowTabs] + kTitleTabX1[t - kRowTabs]) * 0.5f, (kDefaultsY0 + kDefaultsY1) * 0.5f);
         }
         sTab = t;
+        layoutRows();
+        if (sMoreBelow) log(kTabs[t].name, "scroll down", kTexW * 0.5f, kListBottom - kBarH * 0.5f);
         for (int i = 0; i < kTabs[t].count; i++) {
             const Item& item = kTabs[t].items[i];
             float top = rowTop(i);
+            if (top < 0.0f) continue;  // (scrolled off: only those shown)
             char what[64];
             if (item.kind == kSwitch) {
                 log(kTabs[t].name, item.key, (kSwitchX0 + kSwitchX1) * 0.5f, top + kControlY);
@@ -796,6 +859,7 @@ void logControls() {
         }
     }
     sTab = tabWas;
+    layoutRows();
 }
 
 }  // namespace
@@ -831,6 +895,16 @@ void settingsInit(const char* iniPath) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     // The panel opens on the tab of the way the game is shown.
     sTab = giantOn() ? 0 : 1;
+    // Tests: PETARI_PANEL_TAB=<tab name>[:<first row shown, from 1>].
+    if (const char* want = getenv("PETARI_PANEL_TAB")) {
+        for (int t = 0; t < kTabCount; t++) {
+            size_t n = strlen(kTabs[t].name);
+            if (strncmp(want, kTabs[t].name, n) == 0 && (want[n] == 0 || want[n] == ':')) {
+                sTab = t;
+                if (want[n] == ':') sFirst[t] = atoi(want + n + 1) - 1;
+            }
+        }
+    }
     if (getenv("PETARI_PANELLOG")) {
         logControls();
     }
@@ -902,6 +976,8 @@ float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
         if (over.part == kToggle) setItem(over.index, itemValue(kTabs[sTab].items[over.index]) != 0.0f ? 0.0f : 1.0f);
         if (over.part == kMinus) stepItem(over.index, -1);
         if (over.part == kPlus) stepItem(over.index, 1);
+        if (over.part == kScrollUp) scrollTab(-1);
+        if (over.part == kScrollDown) scrollTab(1);
         sDirty = true;
     }
     if (sOwnsClick && clickDown) {
@@ -925,6 +1001,12 @@ float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
 }
 
 bool settingsOwnsClick() { return sOwnsClick; }
+
+bool settingsPointerOnPanel() { return settingsShown() && sPointerOnPanel; }
+
+void settingsScroll(int dir) {
+    if (sReady && dir != 0) scrollTab(dir);
+}
 
 bool settingsShown() { return sReady && sAlpha > 0.0f; }
 

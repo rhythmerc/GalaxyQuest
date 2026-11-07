@@ -324,15 +324,25 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             float off = atan2f(xm::dot(xm::cross(fl, want), rig.up), xm::dot(fl, want));
             rig.recentred = true;
             rig.recentreAmount = off;
-            rig.recentreBlink = fabsf(off) > params.recentreSmoothMax;
+            rig.recentreBlink = fabsf(off) > params.recentreSmoothMax && params.snapTurnBlink;
             if (rig.recentreBlink) {
                 rig.pendingTurn += off;  // as a snap turn (round a structure, its offset too)
             } else if (cam.flags & PORT_GX_CAMERA_TOWER) {
                 rig.towerBias += off;  // the structure's facing turns there smoothly
             } else {
-                rig.recentreLeft = off;
+                rig.turnLeft = off;
             }
         }
+    }
+    // Snap turns without a blink (snapTurnBlink off): turned at turnSpeed
+    // (round a structure, as its facing's offset).
+    if (!params.snapTurnBlink && rig.valid && rig.pendingTurn != 0.0f && !fixedView && !span) {
+        if (cam.flags & PORT_GX_CAMERA_TOWER) {
+            rig.towerBias += rig.pendingTurn;
+        } else {
+            rig.turnLeft += rig.pendingTurn;
+        }
+        rig.pendingTurn = 0.0f;
     }
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     if (fixedView || span) {
@@ -372,7 +382,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
     if (rig.snapped) {
-        rig.recentreLeft = 0.0f;
+        rig.turnLeft = 0.0f;
         rig.relevelling = false;
         rig.relevelSpeed = 0.0f;
         if (cut) rig.landing = false;
@@ -541,15 +551,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                 xm::Vec3 axis = xm::cross(fl, want);
                 if (xm::length(axis) > 1e-6f) f = turn(fl, xm::normalize(axis), step);
             }
-        } else if (rig.recentreLeft != 0.0f) {
-            // Behind Mario, smoothly (asked for): eased, at most recentreRate.
-            float left = rig.recentreLeft;
-            float step = fminf(fabsf(left) * blend(dt, params.recentreHalfLife) + 0.1f * params.recentreRate * dt, params.recentreRate * dt);
-            step = fminf(step, fabsf(left));
+        } else if (rig.turnLeft != 0.0f) {
+            // The player's own turn (a snap turn without a blink, the view
+            // behind Mario): at turnSpeed, constant, no easing.
+            float left = rig.turnLeft;
+            float step = fminf(params.turnSpeed * dt, fabsf(left));
             if (left < 0.0f) step = -step;
             xm::Vec3 fl = flatten(f, rig.up);
             if (xm::length(fl) > 1e-3f) f = turn(xm::normalize(fl), rig.up, step);
-            rig.recentreLeft = fabsf(left - step) < 1e-3f ? 0.0f : left - step;
+            rig.turnLeft = fabsf(left - step) < 1e-4f ? 0.0f : left - step;
         } else if (flight && rig.flightAligned && flightHeading) {
             // Loosely after the way he flies: only the part past the dead
             // zone, eased, and not faster than flightTrackRate.

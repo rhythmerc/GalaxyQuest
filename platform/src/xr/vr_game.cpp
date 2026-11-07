@@ -1355,6 +1355,8 @@ vr::Setting sSettings[] = {
     {"relevel_speed", 5.0f, 180.0f, 0.0f, [] { return sRigParams.relevelRate * 57.29578f; }, [](float x) { sRigParams.relevelRate = x / 57.29578f; }},
     {"recentre_smooth", 0.0f, 180.0f, 0.0f, [] { return sRigParams.recentreSmoothMax * 57.29578f; },
      [](float x) { sRigParams.recentreSmoothMax = x / 57.29578f; }},
+    {"snap_turn_blink", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.snapTurnBlink)},
+    {"turn_speed", 30.0f, 720.0f, 0.0f, [] { return sRigParams.turnSpeed * 57.29578f; }, [](float x) { sRigParams.turnSpeed = x / 57.29578f; }},
     {"small_planet_view", 0.0f, 1.0f, 0.0f, NUMBER(sRigParams.smallPlanetView)},
     {"diorama_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sDioramaTilt)},
     {"skip_hold", 0.0f, 10.0f, 0.0f, [] { return sSkipHold; },

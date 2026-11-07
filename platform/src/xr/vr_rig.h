@@ -99,13 +99,15 @@ struct RigParams {
     // turn in one is kept as an offset from the facing it keeps.
     float towerHalfLife = 0.5f;              // seconds
     float towerTurnRate = 0.79f;             // radians per second (45 deg)
-    // The view behind Mario on request (C: the left grip; the record's
-    // recentres count): turned smoothly when it is within recentreSmoothMax
-    // of where the view faces (eased, recentreHalfLife, at most
-    // recentreRate), else at once behind a blink, as a snap turn.
+    // The player's own turns: snap turns (pendingTurn), behind a blink, or
+    // with snapTurnBlink off turned at turnSpeed; and the view behind Mario
+    // on request (C: the left grip; the record's recentres count), turned
+    // at turnSpeed when it is within recentreSmoothMax of where the view
+    // faces, else as a snap turn is.  Turned at a constant speed, no easing
+    // in or out (the user found ease-in uncomfortable for these).
+    bool snapTurnBlink = true;               // the Comfort tab's "Snap turns"
+    float turnSpeed = 3.1416f;               // radians per second (180 deg); "Turn speed"
     float recentreSmoothMax = 0.785f;        // radians (45 deg); the Comfort tab's "Recentre smoothly up to"
-    float recentreHalfLife = 0.15f;          // seconds
-    float recentreRate = 2.6f;               // radians per second (150 deg)
 };
 
 struct RigState {
@@ -176,10 +178,11 @@ struct RigState {
     // the facing kept is the structure's turned by this; cleared out of one.
     float towerBias = 0.0f;
     // The player's requests for the view behind Mario seen so far (-1: none
-    // yet), the smooth turn still to go to it (radians about up), and this
-    // update's request (for the log; radians, and whether it blinks).
+    // yet), the player's turn still to go (radians about up: a snap turn
+    // without a blink, the view behind Mario), and this update's request
+    // (for the log; radians, and whether it blinks).
     float recentres = -1.0f;
-    float recentreLeft = 0.0f;
+    float turnLeft = 0.0f;
     bool recentred = false, recentreBlink = false;
     float recentreAmount = 0.0f;
     // In a fixed view (PORT_GX_CAMERA_FIXED_VIEW): a room held still, its

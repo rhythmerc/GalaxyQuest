@@ -103,7 +103,7 @@ struct RigParams {
     // with snapTurnBlink off turned at turnSpeed; and the view behind Mario
     // on request (C: the left grip; the record's recentres count), turned
     // at turnSpeed when it is within recentreSmoothMax of where the view
-    // faces, else as a snap turn is.  Turned at a constant speed, no easing
+    // faces, else behind a blink (even with snapTurnBlink off).  Turned at a constant speed, no easing
     // in or out (the user found ease-in uncomfortable for these).
     bool snapTurnBlink = true;               // the Comfort tab's "Snap turns"
     float turnSpeed = 3.1416f;               // radians per second (180 deg); "Turn speed"

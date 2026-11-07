@@ -103,8 +103,9 @@ Technical notes for people working on the port. For playing, see the
   so a press survives a skipped frame; words 43-45 his facing). The rig
   turns the facing to his along the ground: turned at `RigParams::
   turnSpeed` (constant, no easing) when it is within `recentreSmoothMax`
-  (the Comfort tab's *Recentre smoothly up to*, 45 degrees), else as a
-  snap turn is; round a structure, as an offset of its facing. Snap turns
+  (the Comfort tab's *Recentre smoothly up to*, 45 degrees), else behind
+  a blink, whatever snap turns do; round a structure, as an offset of its
+  facing. Snap turns
   are behind a blink, or with `snapTurnBlink` off turned at `turnSpeed`
   too (`RigState::turnLeft`).
   Not in a fixed room, on a vine's path, in a flight or away on a far

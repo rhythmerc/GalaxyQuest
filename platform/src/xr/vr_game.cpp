@@ -1389,6 +1389,15 @@ vr::Setting sSettings[] = {
          sDevShadowFetch = x != 0.0f;
          gpu::setShadowFetch(sDevShadowFetch);
      }},
+    // A button: the next frame's copies dumped beside the settings file.
+    {"dev_shadow_dump", 0.0f, 1.0f, 0.0f, [] { return 0.0f; },
+     [](float x) {
+         if (x == 0.0f) return;
+         std::string dir = sSettingsPath;
+         size_t slash = dir.find_last_of('/');
+         dir = slash == std::string::npos ? std::string(".") : dir.substr(0, slash);
+         gpu::requestEyeCopyDump(dir.c_str());
+     }},
     {"dev_shadow_strip_full", 0.0f, 1.0f, 0.0f, [] { return sDevShadowStripFull ? 1.0f : 0.0f; },
      [](float x) {
          sDevShadowStripFull = x != 0.0f;

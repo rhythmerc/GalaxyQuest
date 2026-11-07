@@ -35,6 +35,10 @@ bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
 std::atomic<bool> gShadowPrepass{false}, gShadowFetch{true}, gShadowStripFull{false};
+// requestEyeCopyDump: the next VR render dumps its copies into this folder.
+std::atomic<bool> gEyeDumpRequested{false};
+std::mutex gEyeDumpLock;
+std::string gEyeDumpDir;
 std::atomic<bool> gEyeMask{false};  // setEyeMaskOn
 bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
 bool gCopiesAsRecorded = false;
@@ -464,6 +468,9 @@ struct Renderer::Impl {
     int balloonTargetCount = 0;
     int balloonDraws[kMaxBalloons] = {};  // draws the last execute() sent to each
     bool dumpingCopies = false;    // PETARI_COPYDUMP, this replay
+    bool eyeDumping = false;       // requestEyeCopyDump: this VR render
+    int eyeDumpCount = 0;
+    void dumpLayer(GLuint tex, bool layered, int w, int h, const char* what);
     u64 copyDumpFrame = ~0ull;     // last frame dumped
 };
 
@@ -2252,6 +2259,44 @@ void logItems(const Prepared& p) {
 // ---------------------------------------------------------------------------
 // Execute
 // ---------------------------------------------------------------------------
+// requestEyeCopyDump: layer 0 of a texture as two PNGs, its colour and its
+// alpha (as grey), named <n>-<what>-<w>x<h>-{rgb,alpha}.png.  Leaves the
+// draw framebuffer unbound (the caller binds its own next).
+void Renderer::Impl::dumpLayer(GLuint tex, bool layered, int w, int h, const char* what) {
+    PortHostAllocScope host;
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lock(gEyeDumpLock);
+        dir = gEyeDumpDir;
+    }
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    if (layered) {
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex, 0, 0);
+    } else {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    }
+    std::vector<u8> px((size_t)w * h * 4), alpha((size_t)w * h * 4);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    int lit = 0;
+    for (size_t i = 0; i < px.size(); i += 4) {
+        alpha[i] = alpha[i + 1] = alpha[i + 2] = px[i + 3];
+        alpha[i + 3] = 255;
+        if (px[i + 3]) lit++;
+        px[i + 3] = 255;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    int n = eyeDumpCount++;
+    char path[512];
+    snprintf(path, sizeof(path), "%s/shadowdump-%02d-%s-%dx%d-rgb.png", dir.c_str(), n, what, w, h);
+    port_headless_write_png(path, px.data(), w, h);
+    snprintf(path, sizeof(path), "%s/shadowdump-%02d-%s-%dx%d-alpha.png", dir.c_str(), n, what, w, h);
+    port_headless_write_png(path, alpha.data(), w, h);
+    port_log("gl: dumped %s (%dx%d, %d pixels with alpha) to %s (rows bottom up)", what, w, h, lit, dir.c_str());
+}
+
 void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr) {
     u32 nativeW = cur->nativeW, nativeH = cur->nativeH;
     const u32* cp = it.copy;
@@ -2365,6 +2410,11 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         glBindSampler(1, 0);
         glBindVertexArray(copyVao);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (eyeDumping) {
+            char what[96];
+            snprintf(what, sizeof(what), "copy-%x-fmt%x%s", id, fmt, &src == &stripTarget ? "-from-outline" : "");
+            dumpLayer(dst.tex, layered, dw, dh, what);
+        }
         if (dumpingCopies) {
             // PETARI_COPYDUMP=<dir>: the copies of each frame's first flat
             // replay as <dir>/copy_<frame>_<id>_fmt<f>_<w>x<h>.png (rows
@@ -2594,6 +2644,8 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // PETARI_COPYDUMP_EYE=1: the left eye's copies instead of the flat replay's.
     static const bool sDumpEye = debugEnv("PETARI_COPYDUMP_EYE") != nullptr;
     dumpingCopies = !multiview && (sDumpEye ? (eye && eye->index == 0) : !eye) && debugEnv("PETARI_COPYDUMP") && copyDumpFrame != this->cur->number;
+    eyeDumping = vrEye && gEyeDumpRequested.exchange(false);
+    eyeDumpCount = 0;
     if (dumpingCopies) {
         copyDumpFrame = this->cur->number;
     }
@@ -2921,6 +2973,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         int index = order.empty() ? (int)oi : order[oi];
         if (index < 0) {
             // The outline is done: on to the eyes.
+            if (eyeDumping && strip) dumpLayer(strip->color, strip->layers > 1, strip->texWidth(), strip->texHeight(), "outline-target");
             clearTarget(efb, false);
             maskPending = vrEye && gEyeMask.load();
             cur = &efb;
@@ -3210,6 +3263,15 @@ static Renderer::Impl* sImpl;
 void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
 void setShadowFetch(bool on) { gShadowFetch.store(on); }
 void setShadowStripFull(bool on) { gShadowStripFull.store(on); }
+
+void requestEyeCopyDump(const char* dir) {
+    PortHostAllocScope host;
+    {
+        std::lock_guard<std::mutex> lock(gEyeDumpLock);
+        gEyeDumpDir = dir ? dir : ".";
+    }
+    gEyeDumpRequested.store(true);
+}
 bool shadowFetchSupported() { return gHasFetch; }
 void setEyeMaskOn(bool on) { gEyeMask.store(on); }
 void setEyeMask(int eye, const float* xy, int count) {

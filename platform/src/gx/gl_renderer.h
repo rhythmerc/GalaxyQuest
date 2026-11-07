@@ -140,6 +140,10 @@ void setShadowFetch(bool on);
 // whole frame from its lower left corner instead of just what it copies: no
 // draw of it then has a negative viewport origin (a headset diagnosis).
 void setShadowStripFull(bool on);
+// The next VR eye render dumps its EFB copies and Mario's shadow outline
+// target (layer 0 of each, colour and alpha apart) as PNGs into `dir`
+// (the Dev tab's "Dump the shadow's copies", for a headset diagnosis).
+void requestEyeCopyDump(const char* dir);
 bool shadowFetchSupported();
 // The headset's visibility mask (XR_KHR_visibility_mask): `count` vertices
 // (x, y in the eye's clip space, three a triangle) the lenses hide in eye

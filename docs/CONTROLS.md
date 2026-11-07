@@ -15,7 +15,7 @@ controllers are mapped onto them like this. The mapping lives in
 | Right trigger | B | Shoot star bits, back/cancel in menus |
 | Right controller aim | Pointer | Collect star bits, grab Pull Stars, point at menus (in play: while the right grip is held) |
 | Left trigger | Z | Crouch, ground pound, long / backflip jumps (with A) |
-| Left grip | C | Put the camera behind Mario: in the diorama, the view turns to face the way he does (smoothly up to *Recentre smoothly up to*, else behind a blink, as a snap turn) |
+| Left grip | C | Put the camera behind Mario: in the diorama, the view turns to face the way he does (smoothly up to *Recentre smoothly up to*, else behind a blink) |
 | Menu (left) | + | Pause menu (one press) |
 | X | − | Pause menu (one press) |
 | Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
@@ -216,9 +216,8 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Recentre smoothly up to** (45° by default, 0 to 180° in steps of 15):
   the left grip turns the view behind Mario, to face the way he faces.
   A turn up to this angle turns at the turn speed (with the turn
-  vignette); a larger one is done as a snap turn is (behind a blink, or
-  turned too with *Blink on snap turns* off). 0: always as a snap turn;
-  180: always turned. Snap turns move in fixed 45° steps, so this is how
+  vignette); a larger one is done behind a blink, even with *Blink on snap
+  turns* off. 0: always a blink; 180: always turned. Snap turns move in fixed 45° steps, so this is how
   to line the view up with a hallway or a path.
 - **See through scenery** (on by default): scenery that hides Mario from
   you fades away between you and him.
@@ -340,6 +339,11 @@ rendering, saved like the rest (`dev_*` lines).
   left of and below the small target). A diagnosis switch: if Mario's
   shadow comes back with it, the headset's driver mishandles those
   viewports; it costs the small target's saving.
+- **Dump the shadow's copies** (a button: it turns itself off): the next
+  frame's EFB copies (Mario's shadow outline among them) and the outline
+  target, layer 0 of each, are written beside `petari_vr.ini` as
+  `shadowdump-*.png`, colour and alpha apart (rows bottom up). For telling
+  on the headset where the shadow is lost; delete them afterwards.
 - **Foveation on the corner** (off): with dynamic resolution the eye is
   drawn in the lower left of the headset's eye image, while the runtime
   centres its foveation on the whole image. On, each frame centres it on

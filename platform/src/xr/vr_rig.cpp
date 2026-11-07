@@ -309,6 +309,16 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink && !flight && !rig.landing &&
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
+    // Snap turns without a blink (snapTurnBlink off): turned at turnSpeed
+    // (round a structure, as its facing's offset).
+    if (!params.snapTurnBlink && rig.valid && rig.pendingTurn != 0.0f && !fixedView && !span) {
+        if (cam.flags & PORT_GX_CAMERA_TOWER) {
+            rig.towerBias += rig.pendingTurn;
+        } else {
+            rig.turnLeft += rig.pendingTurn;
+        }
+        rig.pendingTurn = 0.0f;
+    }
     // The view behind Mario, asked for (RigParams::recentreSmoothMax): his
     // facing along the ground.  Not where the facing isn't the player's (a
     // fixed room, a vine's path, a flight, a far point the camera shows).
@@ -324,25 +334,17 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             float off = atan2f(xm::dot(xm::cross(fl, want), rig.up), xm::dot(fl, want));
             rig.recentred = true;
             rig.recentreAmount = off;
-            rig.recentreBlink = fabsf(off) > params.recentreSmoothMax && params.snapTurnBlink;
+            // (Past the angle always a blink, whatever snap turns do: the
+            // snap turns' own setting is converted above, before this.)
+            rig.recentreBlink = fabsf(off) > params.recentreSmoothMax;
             if (rig.recentreBlink) {
-                rig.pendingTurn += off;  // as a snap turn (round a structure, its offset too)
+                rig.pendingTurn += off;  // a blink, as a snap turn's (round a structure, its offset too)
             } else if (cam.flags & PORT_GX_CAMERA_TOWER) {
                 rig.towerBias += off;  // the structure's facing turns there smoothly
             } else {
                 rig.turnLeft = off;
             }
         }
-    }
-    // Snap turns without a blink (snapTurnBlink off): turned at turnSpeed
-    // (round a structure, as its facing's offset).
-    if (!params.snapTurnBlink && rig.valid && rig.pendingTurn != 0.0f && !fixedView && !span) {
-        if (cam.flags & PORT_GX_CAMERA_TOWER) {
-            rig.towerBias += rig.pendingTurn;
-        } else {
-            rig.turnLeft += rig.pendingTurn;
-        }
-        rig.pendingTurn = 0.0f;
     }
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     if (fixedView || span) {

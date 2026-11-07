@@ -336,7 +336,10 @@ void currentWipe(int* kind, float* closed, unsigned int* rgb) {
     uint64_t shown = gpu::renderer().frameNumber();
     std::lock_guard<std::mutex> lock(sWipeLock);
     bool fresh = shown <= sWipeFrame;
-    *kind = sWipeKind;
+    // A wipe no longer drawn is none at all: the last ring's kind kept the
+    // composite's ring on (closed 0, round Mario), black past it once he was
+    // well off to the side of the view (the head turned).
+    *kind = fresh ? sWipeKind : 0;
     *closed = fresh ? sWipeClosed : 0.0f;
     *rgb = sWipeRgb;
 }
@@ -2837,7 +2840,17 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         }
         auto lin = [](unsigned int c) { float f = c / 255.0f; return f * f; };  // near enough for black / white
         float brightness = (1.0f - sFade) * (1.0f - sSkipDim);
-        float wipeU[4] = {wipeClosed, wipeKind == 0 ? 0.0f : 1.0f, cx, cy};
+        // A ring's radius (the shaders': (1 - closed) * 1.6 eye heights) from
+        // the view's farthest corner, so open it clears the whole view and it
+        // closes on its centre even when that is well off to the side.
+        float aspect = (float)used.width / (float)used.height;
+        float reach = 0.0f;
+        for (int k = 0; k < 4; k++) {
+            float dx = ((k & 1) - cx) * aspect, dy = (float)(k >> 1) - cy;
+            reach = fmaxf(reach, sqrtf(dx * dx + dy * dy));
+        }
+        float ringClosed = 1.0f - (1.0f - wipeClosed) * (reach + 0.02f) / 1.6f;
+        float wipeU[4] = {wipeKind == 0 ? wipeClosed : ringClosed, wipeKind == 0 ? 0.0f : 1.0f, cx, cy};
         float wipeColorU[4] = {lin((wipeRgb >> 16) & 255), lin((wipeRgb >> 8) & 255), lin(wipeRgb & 255), (float)used.width / (float)used.height};
         if (direct) {
             // The picture is in place: only its dimming goes over it.

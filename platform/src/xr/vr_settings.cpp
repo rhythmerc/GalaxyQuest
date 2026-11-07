@@ -259,6 +259,7 @@ void hueText(float value, char* out, size_t size) { snprintf(out, size, "%.0f", 
 const Item kDevItems[] = {
     {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
     {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
+    {"dev_shadow_strip_full", "Outline apart: from the corner", "No negative viewports in it (diagnosis)", kSwitch},
     {"dev_fovea_corner", "Foveation on the corner", "Centred on the part drawn, at low res", kSwitch},
     {"dev_pointer_tint", "Pointer colour", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintPointerTint},
     {"dev_pointer_hue", "Pointer hue", "Red 0, green 120, blue 240", kSlider, 0.0f, 360.0f, 5.0f, nullptr, pointerTinted, nullptr, nullptr,

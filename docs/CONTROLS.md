@@ -333,6 +333,13 @@ rendering, saved like the rest (`dev_*` lines).
   target used at another scale than it was made at).
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
+- **Outline apart: from the corner** (off): with *Shadow outline apart*
+  on, its target covers the whole frame from the lower left corner instead
+  of just the part copied, so none of its draws has a negative viewport
+  origin (the circle mask's full-screen viewport starts about 1,100 pixels
+  left of and below the small target). A diagnosis switch: if Mario's
+  shadow comes back with it, the headset's driver mishandles those
+  viewports; it costs the small target's saving.
 - **Foveation on the corner** (off): with dynamic resolution the eye is
   drawn in the lower left of the headset's eye image, while the runtime
   centres its foveation on the whole image. On, each frame centres it on

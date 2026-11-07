@@ -34,7 +34,7 @@ int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLS
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
-std::atomic<bool> gShadowPrepass{false}, gShadowFetch{true};
+std::atomic<bool> gShadowPrepass{false}, gShadowFetch{true}, gShadowStripFull{false};
 std::atomic<bool> gEyeMask{false};  // setEyeMaskOn
 bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
 bool gCopiesAsRecorded = false;
@@ -2519,6 +2519,13 @@ EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* fir
     float fx = (float)efb.width / (float)nw, fy = (float)efb.height / (float)nh;
     int px0 = std::max(0, (int)floorf(x0 * fx) - 1), px1 = std::min(efb.width, (int)ceilf(x1 * fx) + 1);
     int py0 = std::max(0, efb.height - (int)ceilf(y1 * fy) - 1), py1 = std::min(efb.height, efb.height - (int)floorf(y0 * fy) + 1);
+    if (gShadowStripFull.load()) {
+        // From the frame's lower left corner (setShadowStripFull): the
+        // circle mask's full-screen viewport, the silhouette's 32-pixel
+        // margins, start at or past the target's origin.
+        px0 = 0;
+        py0 = 0;
+    }
     int w = px1 - px0, h = py1 - py0;
     if (w <= 0 || h <= 0) return nullptr;
     int layers = multiview ? 2 : 1;
@@ -3202,6 +3209,7 @@ static Renderer::Impl* sImpl;
 
 void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
 void setShadowFetch(bool on) { gShadowFetch.store(on); }
+void setShadowStripFull(bool on) { gShadowStripFull.store(on); }
 bool shadowFetchSupported() { return gHasFetch; }
 void setEyeMaskOn(bool on) { gEyeMask.store(on); }
 void setEyeMask(int eye, const float* xy, int count) {

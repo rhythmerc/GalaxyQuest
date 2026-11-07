@@ -136,6 +136,10 @@ struct EyeView {
 //    (GL_EXT_shader_framebuffer_fetch, where the GPU has it).
 void setShadowPrepass(bool on);
 void setShadowFetch(bool on);
+// Mario's shadow outline apart (setShadowPrepass) in a target covering the
+// whole frame from its lower left corner instead of just what it copies: no
+// draw of it then has a negative viewport origin (a headset diagnosis).
+void setShadowStripFull(bool on);
 bool shadowFetchSupported();
 // The headset's visibility mask (XR_KHR_visibility_mask): `count` vertices
 // (x, y in the eye's clip space, three a triangle) the lenses hide in eye

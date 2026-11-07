@@ -457,7 +457,7 @@ bool sScreenEffects = false;  // the depth of field blur and heat haze in the di
 // Dev panel switches (see gpu::setShadowPrepass and the others).
 // (The shadow outline apart is off by default: with it on, Mario's shadow
 // went missing on the Quest, not on the desktop; see docs/CONTROLS.md.)
-bool sDevShadowPrepass = false, sDevShadowFetch = true;
+bool sDevShadowPrepass = false, sDevShadowFetch = true, sDevShadowStripFull = false;
 // Dev: the runtime's foveation (XR_FB_foveation) centres on the whole eye
 // image, but with dynamic resolution the eye is drawn in its lower left
 // corner, so the full-detail area sits up and to the right of the lens
@@ -1388,6 +1388,11 @@ vr::Setting sSettings[] = {
      [](float x) {
          sDevShadowFetch = x != 0.0f;
          gpu::setShadowFetch(sDevShadowFetch);
+     }},
+    {"dev_shadow_strip_full", 0.0f, 1.0f, 0.0f, [] { return sDevShadowStripFull ? 1.0f : 0.0f; },
+     [](float x) {
+         sDevShadowStripFull = x != 0.0f;
+         gpu::setShadowStripFull(sDevShadowStripFull);
      }},
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
     {"dev_visibility_mask", 0.0f, 1.0f, 0.0f, FLAG(sDevVisibilityMask)},

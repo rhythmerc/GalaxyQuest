@@ -88,8 +88,12 @@ namespace {
                 while (save && *save && e.areaCount < 8) {
                     char* comma = strchr(save, ',');
                     if (comma) *comma = 0;
-                    s32 n = areaNumber(save);
-                    if (n >= 0) e.areas[e.areaCount++] = (u16)n;
+                    if (save[0] == 's' && save[1] == ':') {
+                        if (e.shotCount < 4) e.shots[e.shotCount++] = (u32)strtoul(save + 2, nullptr, 16);
+                    } else {
+                        s32 n = areaNumber(save);
+                        if (n >= 0) e.areas[e.areaCount++] = (u16)n;
+                    }
                     save = comma ? comma + 1 : nullptr;
                 }
             }
@@ -136,7 +140,13 @@ namespace VrTweaks {
         }
     }
 
-    const Entry* find(s32 group, const char* stage, const char* zone, s32 area) {
+    u32 shotId(const char* name) {
+        u32 h = 2166136261u;
+        for (const unsigned char* p = (const unsigned char*)(name != nullptr ? name : ""); *p; p++) h = (h ^ *p) * 16777619u;
+        return h != 0 ? h : 1;
+    }
+
+    const Entry* find(s32 group, const char* stage, const char* zone, s32 area, u32 shot) {
         const Entry* found = nullptr;
         s32 best = -1;
         for (s32 i = 0; i < sCount; i++) {
@@ -149,9 +159,15 @@ namespace VrTweaks {
                 for (s32 k = 0; k < e.areaCount; k++) in = in || e.areas[k] == area;
                 if (!in) continue;
             }
-            // The most specific wins, then the last: a camera area's line
-            // over its zone's (whichever file or order), a zone's over "*".
-            s32 specific = (e.areaCount > 0 ? 2 : 0) + (strcmp(e.zone, "*") != 0 ? 1 : 0);
+            if (e.shotCount > 0) {
+                bool in = false;
+                for (s32 k = 0; k < e.shotCount; k++) in = in || (shot != 0 && e.shots[k] == shot);
+                if (!in) continue;
+            }
+            // The most specific wins, then the last: a shot's line over a
+            // camera area's over its zone's (whichever file or order), a
+            // zone's over "*".
+            s32 specific = (e.shotCount > 0 ? 4 : 0) + (e.areaCount > 0 ? 2 : 0) + (strcmp(e.zone, "*") != 0 ? 1 : 0);
             if (specific >= best) {
                 best = specific;
                 found = &e;
@@ -160,7 +176,7 @@ namespace VrTweaks {
         return found;
     }
 
-    s32 scopeOf(const Entry* entry) { return entry == nullptr ? 0 : entry->areaCount > 0 ? 2 : 1; }
+    s32 scopeOf(const Entry* entry) { return entry == nullptr ? 0 : entry->shotCount > 0 ? 3 : entry->areaCount > 0 ? 2 : 1; }
 
     bool isOn(const Entry* entry) {
         if (entry == nullptr) return false;

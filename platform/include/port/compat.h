@@ -352,13 +352,18 @@ typedef struct PortVrContext {
     // (degrees), world size (of the global; 0: none).
     float offset[3], turnYaw, tiltDeg, worldScale;
     // Where each camera value here comes from (PORT_VR_VALUE_*): 0 the
-    // global setting (no tweak), 1 a zone's tweak, 2 a camera area's.
+    // global setting (no tweak), 1 a zone's tweak, 2 a camera area's, 3 an
+    // event camera's shot's.
     signed char source[16];
     // The camera tweaks' text version they were taken from.
     unsigned int tweaksVersion;
-    // Each scope's own lines: [PORT_VR_SCOPE_ZONE] and [PORT_VR_SCOPE_AREA]
-    // ([0] unused).
-    PortVrScopeValues scoped[3];
+    // Each scope's own lines: [PORT_VR_SCOPE_ZONE], [_AREA] and [_SHOT] ([0]
+    // unused).
+    PortVrScopeValues scoped[4];
+    // The event camera's shot on now (VrTweaks::shotId of its camera chunk's
+    // name; 0: none) and its name, escaped.
+    unsigned int shot;
+    char shotName[48];
 } PortVrContext;
 
 void port_vr_set_context(const PortVrContext* context);
@@ -373,7 +378,7 @@ void port_vr_tweak_here(const char* behaviour);
 // camera area: Mario's, or for a tower the game camera's own), replacing
 // that place's line of the same group; port_vr_tweak_clear removes it (the
 // value then comes from the wider scope).  0 if there is no such place.
-enum { PORT_VR_SCOPE_DEFAULT, PORT_VR_SCOPE_ZONE, PORT_VR_SCOPE_AREA };
+enum { PORT_VR_SCOPE_DEFAULT, PORT_VR_SCOPE_ZONE, PORT_VR_SCOPE_AREA, PORT_VR_SCOPE_SHOT };
 int port_vr_tweak_at(int scope, const char* behaviour);
 // The camera editor is open: the game is held still (GameSystem::frameLoop
 // draws but runs nothing), the sound silent (vr_editor.cpp).

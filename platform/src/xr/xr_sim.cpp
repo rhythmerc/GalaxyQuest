@@ -278,7 +278,15 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     }
     // PETARI_XRSIM_EDITOR="<time>:1;<time>:0": the camera editor opened (1)
     // or closed (0) at a time, as the menu button's long press does.
-    if (const char* editor = getenv("PETARI_XRSIM_EDITOR")) {
+    // (="shot": opened as the first event camera's shot comes on.)
+    if (const char* editor = getenv("PETARI_XRSIM_EDITOR"); editor && strcmp(editor, "shot") == 0) {
+        static bool sOpened = false;
+        PortVrContext c;
+        if (!sOpened && port_vr_get_context(&c) && c.shot != 0) {
+            sOpened = true;
+            vr::editorSetOpen(true);
+        }
+    } else if (editor) {
         static int sEditorDone = 0;
         double now = port_test_now_ms();
         int index = 0;

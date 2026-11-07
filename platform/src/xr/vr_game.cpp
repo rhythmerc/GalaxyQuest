@@ -2497,8 +2497,10 @@ void beginFrame(const FrameInfo& frame) {
             }
         }
         // (The anchor and the offset are metres at world size 1: the rig
-        // scales both with the world size.)
-        rigParams.anchor = rigParams.anchor * zoom + xm::Vec3{offX, offY, offZ};
+        // scales both with the world size; the offset goes on last, in every
+        // mode.)
+        rigParams.anchor = rigParams.anchor * zoom;
+        rigParams.viewOffset = xm::Vec3{offX, offY, offZ};
         rigParams.scale *= world;
         rigParams.viewTurn = turnDeg / 57.29578f;
         rigParams.viewTilt = tiltDeg / 57.29578f;

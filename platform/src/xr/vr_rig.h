@@ -63,6 +63,9 @@ struct RigParams {
     // stage tilted round the head (radians, its far side down), on top of
     // everything else.
     float viewTurn = 0.0f, viewTilt = 0.0f;
+    // and the diorama moved (metres at world size 1, stage axes: right, up,
+    // towards the player), in every mode but a view held as set.
+    xm::Vec3 viewOffset{0.0f, 0.0f, 0.0f};
     // A launch star's flight (PORT_GX_CAMERA_FLIGHT): the world's up holds,
     // the pivot follows Mario closely (flightFollow, no dead zone) and the
     // world shrinks to flightScale.  After it, until he is down and level
@@ -208,6 +211,7 @@ struct RigState {
     bool shotValid = false;
     xm::Vec3 shotPivot{0, 0, 0}, shotUp{0, 1, 0}, shotForward{0, 0, -1}, shotAnchor{0, -0.8f, -1.5f};
     float shotTilt = 0.0f;
+    float shotElevation = 0.0f;  // the shot's height taken at its cut (radians)
     xm::Vec3 lastCamPos{0, 0, 0}, lastCamBack{0, 0, 1};
     xm::Vec3 spanPivot{0, 0, 0}, spanUp{0, 1, 0}, spanForward{0, 0, -1};
     float spanScale = 1.0f / 500.0f, spanGoal = 1.0f / 500.0f;

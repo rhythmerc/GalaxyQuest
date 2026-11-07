@@ -1193,8 +1193,19 @@ void GameScene::draw3D() const {
                 cam[51] = sContext.planetNear = planetTweak->planetNear;
                 snprintf(sContext.planet, sizeof(sContext.planet), "planet");
             }
+            // The event camera's shot on now (its camera chunk's name): its
+            // own framing (the camera editor's Shot scope) goes over the
+            // place's.
+            u32 shot = 0;
+            if (director->getCurrentCameraMan() == director->mCameraManEvent && director->mCameraManEvent->mChunk != nullptr &&
+                director->mCameraManEvent->mChunk->mParamChunkID != nullptr) {
+                const char* shotName = director->mCameraManEvent->mChunk->mParamChunkID->mName;
+                shot = VrTweaks::shotId(shotName);
+                sContext.shot = shot;
+                escapeName(shotName, sContext.shotName, sizeof(sContext.shotName));
+            }
             // The diorama's distance here, of the global one (a "zoom" tweak).
-            const VrTweaks::Entry* zoomTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kZoom, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* zoomTweak = VrTweaks::find(VrTweaks::kZoom, stage, zone, atId, shot);
             if (VrTweaks::isOn(zoomTweak) && zoomTweak->zoomDistance > 0.0f) {
                 cam[52] = sContext.zoomDistance = zoomTweak->zoomDistance;
                 snprintf(sContext.zoom, sizeof(sContext.zoom), "zoom");
@@ -1211,10 +1222,10 @@ void GameScene::draw3D() const {
             // The diorama's framing here (the camera editor's offset, turn,
             // tilt and world size; words 53-58), and where each camera value
             // comes from, for the editor.
-            const VrTweaks::Entry* offsetTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kOffset, stage, zone, atId) : nullptr;
-            const VrTweaks::Entry* turnTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kTurn, stage, zone, atId) : nullptr;
-            const VrTweaks::Entry* tiltTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kTilt, stage, zone, atId) : nullptr;
-            const VrTweaks::Entry* worldTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kWorld, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* offsetTweak = VrTweaks::find(VrTweaks::kOffset, stage, zone, atId, shot);
+            const VrTweaks::Entry* turnTweak = VrTweaks::find(VrTweaks::kTurn, stage, zone, atId, shot);
+            const VrTweaks::Entry* tiltTweak = VrTweaks::find(VrTweaks::kTilt, stage, zone, atId, shot);
+            const VrTweaks::Entry* worldTweak = VrTweaks::find(VrTweaks::kWorld, stage, zone, atId, shot);
             if (VrTweaks::isOn(offsetTweak)) {
                 cam[53] = sContext.offset[0] = offsetTweak->offsetX;
                 cam[54] = sContext.offset[1] = offsetTweak->offsetY;
@@ -1248,9 +1259,13 @@ void GameScene::draw3D() const {
                 const VrTweaks::Entry* zoneLine = z != nullptr ? VrTweaks::find(kValueGroup[v], stage, z, -1) : nullptr;
                 const VrTweaks::Entry* areaLine = z != nullptr && a >= 0 ? VrTweaks::find(kValueGroup[v], stage, z, a) : nullptr;
                 if (areaLine != nullptr && areaLine->areaCount == 0) areaLine = nullptr;
-                const VrTweaks::Entry* lines[2] = {zoneLine, areaLine};
-                for (s32 k = 0; k < 2; k++) {
-                    PortVrScopeValues& s = sContext.scoped[k == 0 ? PORT_VR_SCOPE_ZONE : PORT_VR_SCOPE_AREA];
+                // (A shot's line needs no zone: "*".)
+                const VrTweaks::Entry* shotLine = shot != 0 ? VrTweaks::find(kValueGroup[v], stage, z, a, shot) : nullptr;
+                if (shotLine != nullptr && shotLine->shotCount == 0) shotLine = nullptr;
+                const VrTweaks::Entry* lines[3] = {zoneLine, areaLine, shotLine};
+                static const s32 kScopes[3] = {PORT_VR_SCOPE_ZONE, PORT_VR_SCOPE_AREA, PORT_VR_SCOPE_SHOT};
+                for (s32 k = 0; k < 3; k++) {
+                    PortVrScopeValues& s = sContext.scoped[kScopes[k]];
                     const VrTweaks::Entry* e = lines[k];
                     s.has[v] = e == nullptr ? 0 : e->fromOverlay ? 2 : 1;
                     if (e == nullptr) continue;

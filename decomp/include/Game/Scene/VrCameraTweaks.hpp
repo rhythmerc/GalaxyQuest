@@ -14,6 +14,8 @@ namespace VrTweaks {
         char zone[48];
         u16 areas[8];
         s32 areaCount;  // 0: any area
+        u32 shots[4];   // event cameras' shots (s:<shotId>): only while one of them is on
+        s32 shotCount;
         s32 group;
         char behaviour[24];  // as in the table: "level-faces", "tower-off"...
         s32 eye;             // fixed-view: the camera area whose fixed eye it takes (-1: none)
@@ -40,9 +42,13 @@ namespace VrTweaks {
     // or null: the most specific one (a camera area's over its zone's over a
     // wildcard zone's), the last of those.  It may be one switching the group
     // off ("level-off").
-    const Entry* find(s32 group, const char* stage, const char* zone, s32 area);
-    // Where `entry` applies: 1 a zone (or any), 2 camera areas (0: none).
+    const Entry* find(s32 group, const char* stage, const char* zone, s32 area, u32 shot = 0);
+    // Where `entry` applies: 1 a zone (or any), 2 camera areas, 3 shots (0:
+    // none).
     s32 scopeOf(const Entry* entry);
+    // An event camera's shot, by its camera chunk's name (FNV-1a), as the
+    // tweaks name it (s:%08x).
+    u32 shotId(const char* name);
     // Whether `entry` turns its group's behaviour on (not "...-off" or
     // "planet-auto"; for the planet group, check "planet-off" and "planet"
     // themselves).

@@ -756,9 +756,18 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.shotPivot = watch;
             rig.shotUp = rig.up;
             rig.shotForward = rig.forward;
+            rig.shotElevation = ev;
+            rig.shotValid = true;
+        }
+        // (Its framing from the parameters each update, from the height
+        // taken at the cut: the camera editor's distance shows at once.)
+        {
+            xm::Vec3 a = params.anchor * (params.scale * 500.0f);
+            float d0 = sqrtf(a.y * a.y + a.z * a.z);
+            float e0 = atan2f(-a.y, -a.z);
+            float ev = rig.shotElevation;
             rig.shotAnchor = {a.x, -d0 * sinf(ev), -d0 * cosf(ev)};
             rig.shotTilt = ev - e0;
-            rig.shotValid = true;
         }
         rig.pivot = rig.shotPivot;
         rig.up = rig.shotUp;
@@ -775,6 +784,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // facing is smoothed from itself).
     rig.viewTurn = params.viewTurn;
     rig.tilt += params.viewTilt;
+    rig.anchor = rig.anchor + params.viewOffset * (params.scale * 500.0f);
     // A view held as set: everything as it was (its facing already turned).
     if (pose) {
         const float* q = cam.pose;

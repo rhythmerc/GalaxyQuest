@@ -211,6 +211,11 @@ bool placeKey(const PortVrContext& c, const char* group, int scope, char* key, s
         snprintf(key, size, "%s %s -", c.stage, zone);
         return strcmp(zone, "-") != 0;
     }
+    if (scope == PORT_VR_SCOPE_SHOT) {
+        // An event camera's shot, wherever Mario is (in this stage).
+        snprintf(key, size, "%s * s:%08x", c.stage, c.shot);
+        return c.shot != 0;
+    }
     if (tower) {
         snprintf(key, size, "%s %s %s", c.stage, zone, c.cameraArea);
         return strcmp(c.cameraArea, "-") != 0;

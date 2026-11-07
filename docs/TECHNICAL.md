@@ -133,6 +133,16 @@ Technical notes for people working on the port. For playing, see the
   as `fixed-pose pose=` (14 numbers), camera words 59-72 with
   `PORT_GX_CAMERA_POSE`; the rig holds it exactly, in and out behind a
   blink (`pose`), with no jump or gravity blinks while Mario moves in it.
+  Shots: while the event camera man is current, GameScene names its shot
+  by its camera chunk's name (`VrTweaks::shotId`, FNV-1a; logged as
+  `e:<name>`), and the framing groups (zoom, offset, turn, tilt, world)
+  look for lines keyed `stage * s:%08x` first (`PORT_VR_SCOPE_SHOT`, the
+  most specific of all). A held shot's anchor is worked out each update
+  from the parameters and the height taken at its cut, and the offset is
+  added last in every mode but a held pose (`RigParams::viewOffset`), so
+  the editor's changes show on a frozen shot at once.
+  `PETARI_XRSIM_EDITOR=shot` opens the editor as the first shot comes on;
+  opening it sets the test milestone `editor`.
 - Per zone, the small planet view's settings (a `planet size= vantage=
   below= far= near=` tweak) go to the rig in the camera record (words
   47-51; 0: the global), over `RigParams` for that frame, and so does the

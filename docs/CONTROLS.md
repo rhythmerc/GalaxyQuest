@@ -151,18 +151,22 @@ Two panels stand either side of where you were looking:
   *Edit for* says where changes go: **Everywhere** (the global settings,
   saved in `petari_vr.ini`: distance, height, tilt, world size, the small
   planet view and its tuning, seeing through scenery, following flights),
-  this **Zone**, or this camera **Area** (lines in `vr_camera.txt` beside
-  the settings file, as the inspector writes them). At a zone or an area
+  this **Zone**, this camera **Area** (lines in `vr_camera.txt` beside
+  the settings file, as the inspector writes them), or, while a cutscene's
+  or a boss fight's camera is on, this **Shot** (that camera's shot,
+  wherever it plays in the stage: its distance, move, turn, tilt and world
+  size; the editor starts there when you open it in one). At a zone or an area
   the rows are: distance (a share of the global one), move up, right and
   nearer (metres at world size 1), turn left and tilt (degrees), world size
   (a share of the global one), the horizon, the small planet view (Auto,
   Off, or its own settings, with their five rows), turning round the tower
   (in a tower camera's area), the fixed view (an area only), seeing through
   scenery, demos as held shots and following flights. Each row's chip says
-  where the value in use comes from: *All* (the global settings), *Zone* or
-  *Area*. A chip of the scope you are editing, from your own overlay, is
+  where the value in use comes from: *All* (the global settings), *Zone*,
+  *Area* or *Shot*. A chip of the scope you are editing, from your own overlay, is
   solid: tap it to remove that line and take the wider one's value again.
-  A camera area's line wins over its zone's, whichever came first.
+  A shot's line wins over a camera area's, and an area's over its zone's,
+  whichever came first.
 - **Where** (right): the stage, zone and camera area Mario is in, the game
   camera's area and type, the gravity he stands in, and *Resume*.
 

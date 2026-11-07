@@ -29,6 +29,7 @@
 #include "port/heap_routing.h"
 #include "port/port.h"
 #include "port/replay.h"
+#include "port/test_director.h"
 #include "ui_canvas.h"
 #include "vr_renderer.h"
 #include "xmath.h"
@@ -48,9 +49,9 @@ using ui::kFontSmall;
 using ui::rgb;
 
 // Where changes go ("Edit for").
-enum { kEverywhere, kZone, kArea, kScopeCount };
-const char* const kScopeNames[kScopeCount] = {"Everywhere", "Zone", "Area"};
-int portScope(int s) { return s == kZone ? PORT_VR_SCOPE_ZONE : PORT_VR_SCOPE_AREA; }
+enum { kEverywhere, kZone, kArea, kShot, kScopeCount };
+const char* const kScopeNames[kScopeCount] = {"Everywhere", "Zone", "Area", "Shot"};
+int portScope(int s) { return s == kZone ? PORT_VR_SCOPE_ZONE : s == kShot ? PORT_VR_SCOPE_SHOT : PORT_VR_SCOPE_AREA; }
 
 // The list's rows.
 enum RowId {
@@ -136,6 +137,8 @@ bool towerHere() { return strstr(sCtx.cameraType, "TOWER") != nullptr || strcmp(
 // Whether a row is shown at the scope being edited.
 bool rowShown(int row) {
     if (sScope == kEverywhere) return kGlobalKey[row] != nullptr;
+    // (A shot: its framing only.)
+    if (sScope == kShot) return row == kRowDistance || (row >= kRowUp && row <= kRowWorld);
     if (row == kRowHeight) return false;  // (a place moves the diorama with the offsets)
     if (row == kRowTower) return towerHere();
     if (row == kRowView) return sScope == kZone || sCtx.area >= 0;
@@ -149,7 +152,8 @@ const PortVrScopeValues& scopeValues() { return sCtx.scoped[portScope(sScope)]; 
 const PortVrScopeValues* baseValues(int value) {
     const PortVrScopeValues& own = scopeValues();
     if (own.has[value]) return &own;
-    if (sScope == kArea && sCtx.scoped[PORT_VR_SCOPE_ZONE].has[value]) return &sCtx.scoped[PORT_VR_SCOPE_ZONE];
+    if (sScope == kShot && sCtx.scoped[PORT_VR_SCOPE_AREA].has[value]) return &sCtx.scoped[PORT_VR_SCOPE_AREA];
+    if ((sScope == kArea || sScope == kShot) && sCtx.scoped[PORT_VR_SCOPE_ZONE].has[value]) return &sCtx.scoped[PORT_VR_SCOPE_ZONE];
     return nullptr;
 }
 
@@ -227,6 +231,14 @@ void noteWrite() {
     sWriteVersion = sCtx.tweaksVersion;
     sWriteNs = port_host_time_ns();
 }
+
+bool scopeLive(int s) {
+    return s == kEverywhere || (s == kZone && strcmp(sCtx.zone, "-") != 0) || (s == kArea && sCtx.area >= 0) || (s == kShot && sCtx.shot != 0);
+}
+
+// The scope to edit when the one chosen no longer applies (or as it opens):
+// a shot's while one is on, else the zone's, else everywhere.
+int bestScope() { return scopeLive(kShot) ? kShot : scopeLive(kZone) ? kZone : kEverywhere; }
 
 void writeTweak(const char* behaviour) {
     if (!port_vr_tweak_at(portScope(sScope), behaviour)) {
@@ -464,7 +476,7 @@ xm::Vec3 sOpenHead{0, 0, 0}, sOpenForward{0, 0, -1};
 
 const Color kBack = rgb(22, 25, 33), kRim = rgb(78, 86, 106, 0.95f), kAccent = rgb(86, 160, 255), kBright = rgb(196, 202, 216),
             kDim = rgb(140, 147, 163), kWhite = rgb(255, 255, 255), kLine = rgb(58, 63, 78), kButton = rgb(44, 49, 62), kHoverFill = rgb(84, 93, 116),
-            kZoneChip = rgb(64, 150, 110), kAreaChip = rgb(196, 136, 60);
+            kZoneChip = rgb(64, 150, 110), kAreaChip = rgb(196, 136, 60), kShotChip = rgb(150, 96, 200);
 
 void placePanels() {
     xm::Vec3 f = sOpenForward;
@@ -517,7 +529,7 @@ void drawList() {
     for (int s = 0; s < kScopeCount; s++) {
         float w = ui::textWidth(kFontSmall, kScopeNames[s]) + 40.0f;
         bool on = s == sScope;
-        bool live = s == kEverywhere || (s == kZone && strcmp(sCtx.zone, "-") != 0) || (s == kArea && sCtx.area >= 0);
+        bool live = scopeLive(s);
         Color fill = on ? kAccent : fillFor(kListPanel, kActScope, s);
         c.roundRect(x, 92, x + w, 140, 22.0f, fill);
         c.text(x + w * 0.5f, 124, kFontSmall, kScopeNames[s], live ? kWhite : kDim, 1);
@@ -554,8 +566,8 @@ void drawList() {
         // The chip: where the value comes from (this scope's own: solid,
         // tap to clear).
         int src = sScope == kEverywhere ? 0 : rowSource(r);
-        const char* chip = src == 2 ? "Area" : src == 1 ? "Zone" : "All";
-        Color chipFill = src == 2 ? kAreaChip : src == 1 ? kZoneChip : kLine;
+        const char* chip = src == 3 ? "Shot" : src == 2 ? "Area" : src == 1 ? "Zone" : "All";
+        Color chipFill = src == 3 ? kShotChip : src == 2 ? kAreaChip : src == 1 ? kZoneChip : kLine;
         bool owned = rowOwned(r);
         float chipX0 = 336.0f, chipX1 = 416.0f;
         if (sScope != kEverywhere) {
@@ -615,9 +627,13 @@ void drawWhere() {
         snprintf(text, sizeof(text), "%s", sCtx.gravity);
     }
     line("Gravity", text);
+    if (sCtx.shot != 0) {
+        snprintf(text, sizeof(text), "%.40s", sCtx.shotName);
+        line("Shot", text);
+    }
     y += 8.0f;
     c.roundRect(32, y - 30, p.w - 32, y - 28, 1.0f, kLine);
-    c.text(32, y + 10, kFontSmall, "Chips: All = global, Zone, Area = a tweak there", kDim);
+    c.text(32, y + 10, kFontSmall, "Chips: All = global; Zone, Area, Shot = a tweak", kDim);
     y += 48.0f;
     c.text(32, y, kFontSmall, "Long-press the menu button or Resume to go on", kDim);
     y += 40.0f;
@@ -775,12 +791,14 @@ void editorSetOpen(bool open) {
         sOpenHead = sHeadPos;
         sOpenForward = sHeadForward;
         placePanels();
-        sScope = kZone;
+        sCtxValid = port_vr_get_context(&sCtx) != 0;
+        sScope = bestScope();
         sFirstRow = 0;
         for (Panel& p : sPanels) p.dirty = true;
     }
     sOpen.store(open ? 1 : 0);
     port_log("vr editor: %s", open ? "opened, the game held still" : "closed, the game goes on");
+    if (open) port_test_mark("editor", nullptr);  // (tests time their aims from it: "editor+0.5")
 }
 
 void editorHead(xm::Vec3 position, xm::Vec3 forward) {
@@ -802,6 +820,7 @@ float editorPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
         return 0.0f;
     }
     sCtxValid = port_vr_get_context(&sCtx) != 0;
+    if (!scopeLive(sScope)) sScope = bestScope();
     if (sWriteInFlight && (sCtx.tweaksVersion != sWriteVersion || now - sWriteNs > 1000000000)) sWriteInFlight = false;
     // The panel the ray meets first.
     float bestT = 0.0f;

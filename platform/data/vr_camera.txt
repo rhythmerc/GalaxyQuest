@@ -3,7 +3,9 @@
 # One per line:  <stage> <zone> <areas> <behaviour> [key=value ...]
 #   stage      the stage's name (EggStarGalaxy), or * for any
 #   zone       the zone's name (DiskGardenZone), or * for any
-#   areas      camera areas, comma-separated (c:000a,c:000b), or - for any
+#   areas      camera areas, comma-separated (c:000a,c:000b), or - for any;
+#              or an event camera's shot, s:<id> (the camera editor's Shot:
+#              its framing while that shot is on, with zone *)
 #   behaviour  one of
 #     tower           turn round the structure the game camera circles
 #                     (CAM_TYPE_*TOWER and CAM_TYPE_TRUNDLE areas; the

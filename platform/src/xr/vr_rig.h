@@ -82,8 +82,11 @@ struct RigParams {
     // camera, shown behind a blink.
     float shotCutDistance = 400.0f;          // game units
     // A demo's camera (PORT_GX_CAMERA_EVENT) facing this far from the
-    // diorama's facing: the diorama turns to it behind a blink, and back to
-    // the facing from before the demo after it.
+    // diorama's facing: with eventTurns, the diorama turns to it behind a
+    // blink, and back to the facing from before the demo after it.  Off:
+    // demos play in the gameplay view, without cuts (the player looks round
+    // for a star appearing, a vine growing, a boss coming in).
+    bool eventTurns = false;
     float eventTurnAngle = 1.31f;            // radians (75 deg)
     // Round a structure the game camera circles, where GameScene marks it
     // (PORT_GX_CAMERA_TOWER: chosen tower camera areas, not every one; the
@@ -109,7 +112,8 @@ struct RigState {
     // (a demo's camera turned snapAmount radians from the diorama's facing),
     // "home" (back to the facing from before a demo, snapAmount radians),
     // "flight" (behind Mario as a flight gets going, snapAmount radians),
-    // "view" (into or out of a fixed view, snapAmount game units).
+    // "view" (into or out of a fixed view, snapAmount game units), "span"
+    // (back on Mario after being carried along a path, game units).
     const char* snapCause = "";
     float snapAmount = 0.0f;
     float gravityRate = 0.0f;  // radians per second Mario's own up turned in the last update
@@ -169,6 +173,12 @@ struct RigState {
     // back on Mario after it.
     bool fixedView = false;
     xm::Vec3 fixedHome{0, 0, -1};
+    // Carried along a path (PORT_GX_CAMERA_SPAN, a vine): the world zoomed
+    // out round the path's middle (eased there from where it was), its up
+    // and facing held from the start.
+    bool span = false;
+    xm::Vec3 spanPivot{0, 0, 0}, spanUp{0, 1, 0}, spanForward{0, 0, -1};
+    float spanScale = 1.0f / 500.0f, spanGoal = 1.0f / 500.0f;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

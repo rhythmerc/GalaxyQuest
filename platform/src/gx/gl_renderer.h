@@ -186,6 +186,12 @@ public:
     // camera arrives (or the hold is lifted).
     void setHoldForCamera(bool hold);
     bool heldForCamera() const;
+    // While set, a held frame without a camera is taken after all when it
+    // is marked PORT_GX_MARK_HUD_OVER_BLACK (the lives left after a miss,
+    // over the black of the scene change).
+    void setTakeHudOverBlack(bool take);
+    // The current frame is marked PORT_GX_MARK_HUD_OVER_BLACK.
+    bool hudOverBlack() const;
     bool hasFrame() const;
     // The current frame is blank: nothing drawn at all.
     bool frameBlank() const;

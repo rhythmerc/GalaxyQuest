@@ -176,10 +176,10 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         if (xm::length(f) > 1e-3f) homeNow = xm::normalize(f);
     }
     float facingOff = angleBetween(heldForward, fwd);
-    bool facing = rig.valid && event && !leaving && !returning && facingOff > params.eventTurnAngle;
+    bool facing = params.eventTurns && rig.valid && event && !leaving && !returning && facingOff > params.eventTurnAngle;
     // Back on Mario while the demo's camera still faces far from the facing
     // to come back to: its facing instead.
-    bool returnToCamera = returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
+    bool returnToCamera = params.eventTurns && returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
     bool home = rig.valid && !event && rig.event && !away && !returning && rig.homeValid && angleBetween(heldForward, homeNow) > 0.17f;
 
     // A fixed view (PORT_GX_CAMERA_FIXED_VIEW, chosen rooms): the player's
@@ -189,6 +189,12 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // the room), so it is there from the moment he arrives.
     bool fixedView = rig.valid && centre && !flight && !rig.landing && (cam.flags & PORT_GX_CAMERA_FIXED_VIEW) != 0;
     bool fixedEnter = fixedView && !rig.fixedView;
+    // Carried along a path (PORT_GX_CAMERA_SPAN, a vine to the next
+    // planet): one zoom out to the whole path, held still; back on Mario
+    // behind a blink once he has landed.
+    bool span = rig.valid && player && (cam.flags & PORT_GX_CAMERA_SPAN) != 0;
+    bool spanEnter = span && !rig.span;
+    bool spanLeave = rig.valid && !span && rig.span;
     bool fixedLeave = rig.valid && !fixedView && rig.fixedView;
     if (fixedEnter) {
         xm::Vec3 f = flatten(rig.forward, up);
@@ -215,7 +221,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     if (!(cam.flags & PORT_GX_CAMERA_TOWER)) rig.towerBias = 0.0f;
 
-    float moved = rig.valid && !rig.fixedView ? xm::length(target - rig.pivot) : 0.0f;
+    float moved = rig.valid && !rig.fixedView && !rig.span ? xm::length(target - rig.pivot) : 0.0f;
     // Moved elsewhere at once (a pipe's exit): there behind a blink, the
     // world keeping its facing.
     bool teleport = rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0;
@@ -227,7 +233,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.flightAligned = true;
         flightAlign = flightOff > params.flightAlignAngle;
     }
-    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave ||
+    bool cut = !rig.valid || teleport || leaving || returning || shotCut || facing || home || flightAlign || fixedLeave || spanLeave ||
                moved > (flight || rig.landing ? 30000.0f : params.snapDistance);
     float gravityStep = rig.valid ? acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.lastGravity, up)))) : 0.0f;
     rig.gravityRate = dt > 0.0f ? gravityStep / dt : 0.0f;
@@ -244,8 +250,13 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     float radius = rig.fieldRadius > 0.0f ? rig.fieldRadius : 1e9f;
     rig.groundRadius = radius;
     float ramp = fmaxf(params.curveFar - params.curveNear, 1.0f);
-    float curveGoal = fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / ramp)) * params.smallPlanetView;
-    rig.curveAmount += (curveGoal - rig.curveAmount) * blend(dt, 0.8f);
+    // (Not while away on a point the camera shows elsewhere: a star's grab
+    // far from the planet was framed as if on it.  Going there and back is a
+    // blink, so the view's change is done at once then, as it is landing
+    // after a vine's path.)
+    float curveGoal = away ? 0.0f : fminf(1.0f, fmaxf(0.0f, (params.curveFar - radius) / ramp)) * params.smallPlanetView;
+    bool curveNow = leaving || returning || spanLeave || (rig.valid && (cam.flags & PORT_GX_CAMERA_TELEPORT) != 0);
+    rig.curveAmount += (curveGoal - rig.curveAmount) * (curveNow ? 1.0f : blend(dt, 0.8f));
     // Mario's place and the world's scale for this update: on curved ground
     // the eye goes round him (same distance) to curveElevation, the world
     // shrinks to fit the planet, and the diorama tilts round the head so the
@@ -259,7 +270,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         // The planet's radius in the view at the usual scale is radius *
         // scale; shrunk to curvePlanetRadius * d0.
         float planetFit = fminf(1.0f, params.curvePlanetRadius * d0 / fmaxf(radius * params.scale, 1e-6f));
-        rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * blend(dt, 0.8f);
+        rig.curveScale += (1.0f + curveGoal * (planetFit - 1.0f) - rig.curveScale) * (curveNow ? 1.0f : blend(dt, 0.8f));
         float e0 = atan2f(-a.y, -a.z);
         float e = e0 + rig.curveAmount * (params.curveElevation - e0);
         rig.anchor = {a.x, -d0 * sinf(e), -d0 * cosf(e)};
@@ -299,9 +310,10 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
-    if (fixedView) {
+    if (fixedView || span) {
         // Held still: Mario's gravity turning (walking onto a wall of the
-        // room) and snap turns change nothing, so no blink.
+        // room, swung round on a vine) and snap turns change nothing, so no
+        // blink.
         flip = false;
         snapTurn = false;
         rig.pendingTurn = 0.0f;
@@ -317,6 +329,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                         : home          ? "home"
                         : flightAlign   ? "flight"
                         : fixedLeave    ? "view"
+                        : spanLeave     ? "span"
                                         : "moved";
         rig.snapAmount = shotCut ? shotJump : facing ? facingOff : home ? angleBetween(heldForward, homeNow) : flightAlign ? flightOff : moved;
     } else if (flip) {
@@ -366,6 +379,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         } else if (fixedLeave) {
             xm::Vec3 f = flatten(rig.fixedHome, up);
             rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
+        } else if (spanLeave) {
+            xm::Vec3 f = flatten(rig.spanForward, up);
+            rig.forward = xm::length(f) > 1e-3f ? xm::normalize(f) : fwd;
         } else if (teleport && !returning) {
             // The facing carried over to the new up, as for a gravity flip.
             xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.up, up), rig.forward), up);
@@ -392,11 +408,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // A galaxy's opening shots: the world scaled so the eye is as far from
     // the watched point as the game camera is (each shot reads as a model
     // in front of the player), set at each blink and held through the shot.
-    if (away && overview) {
+    // So is a demo shown away from Mario (a star's grab, far from the
+    // planet), as near as its camera too (up to twice the usual size): it
+    // was shown from the usual distance, far further out than the game's.
+    if (away && (overview || event)) {
         if (rig.snapped || rig.overviewScale <= 0.0f) {
             float d = xm::length(vec(cam.pos) - watch);
             float eye = xm::length(rig.anchor);
-            rig.overviewScale = d > 1.0f ? fminf(rig.scale, eye / d) : rig.scale;
+            float fit = d > 1.0f ? eye / d : rig.scale;
+            rig.overviewScale = overview ? fminf(rig.scale, fit) : fminf(fmaxf(fit, rig.scale * 0.25f), rig.scale * 2.0f);
         }
         rig.scale = rig.overviewScale;
     } else {
@@ -552,6 +572,34 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.turnRate = 0.0f;
     }
     rig.fixedView = fixedView;
+
+    // Carried along a path: from where it was, eased (one zoom out) to the
+    // path's middle at the anchor, the world shrunk until the path is about
+    // 1.4 m long (never grown), its up and facing as at the start.
+    if (span) {
+        xm::Vec3 a = params.anchor * (params.scale * 500.0f);
+        xm::Vec3 from = vec(cam.towerPoint), to = vec(cam.towerAxis);
+        float len = xm::length(to - from);
+        if (spanEnter) {
+            rig.spanPivot = rig.pivot;
+            rig.spanScale = rig.scale;
+            rig.spanUp = rig.up;
+            rig.spanForward = rig.forward;
+            rig.spanGoal = fminf(rig.scale, 1.4f / fmaxf(len, 1.0f));
+        }
+        float k = blend(dt, 0.35f);
+        rig.spanPivot = rig.spanPivot + ((from + to) * 0.5f - rig.spanPivot) * k;
+        rig.spanScale = expf(logf(rig.spanScale) + (logf(rig.spanGoal) - logf(rig.spanScale)) * k);
+        rig.pivot = rig.spanPivot;
+        rig.scale = rig.spanScale;
+        rig.up = rig.spanUp;
+        rig.forward = rig.spanForward;
+        rig.anchor = a;
+        rig.tilt = 0.0f;
+        rig.lift = 0.0f;
+        rig.turnRate = 0.0f;
+    }
+    rig.span = span;
 
     // Stage-from-world: world axes (right, up, back) -> stage X, Y, Z, scaled,
     // with the pivot at the anchor.

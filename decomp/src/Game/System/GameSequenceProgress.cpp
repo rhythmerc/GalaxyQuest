@@ -80,6 +80,14 @@ void GameSequenceProgress::update() {
 
 void GameSequenceProgress::draw() {
     if (mPlayerMissLeft != nullptr) {
+#ifdef TARGET_PC
+        // The lives left ticking down after a miss, drawn while the next
+        // scene loads (frames without a camera): in VR on the HUD panel over
+        // the scene change's black (PORT_GX_MARK_HUD_OVER_BLACK).
+        if (!MR::isDead(mPlayerMissLeft)) {
+            port_gx_marker(PORT_GX_MARK_HUD_OVER_BLACK);
+        }
+#endif
         mPlayerMissLeft->draw();
     }
 }

@@ -326,6 +326,27 @@ std::string genVertexShader(const ShaderUid& u) {
             break;
         }
         o.w("    vec4 src = %s;\n", srcExpr);
+        if ((u.envTexGens >> i) & 1) {
+            // An environment map (J3D's Envmap modes): the game built the
+            // matrix from its own camera's view of the normal, so both eyes
+            // got the same reflection, painted on at the surface's depth.
+            // In VR look it up for this eye: the sphere map's normal for the
+            // reflection of the eye's ray, in the eye's view space (the
+            // normal itself at the centre of the view, as on the console),
+            // handed back through the position matrix so the game's matrix
+            // (its SRT times the model-view rotation) applies as it is.
+            o.w("    if (vrDraw) {\n");
+            o.w("      uint pr = slotRow(rb, %uu, pidx);\n", (unsigned)kRecPosSlots);
+            o.w("      mat3 P = transpose(mat3(rows[pr].xyz, rows[pr + 1u].xyz, rows[pr + 2u].xyz));\n");
+            o.w("      mat3 E = transpose(mat3(normalize(vrView[0].xyz), normalize(vrView[1].xyz), normalize(vrView[2].xyz)));\n");
+            o.w("      vec3 vn = P * src.xyz;\n");
+            o.w("      vec3 d = vec3(dot(vrView[0], v4), dot(vrView[1], v4), dot(vrView[2], v4));\n");
+            o.w("      if (dot(vn, vn) > 0.0 && dot(d, d) > 0.0) {\n");
+            o.w("        vec3 m = reflect(normalize(d), normalize(E * vn)) + vec3(0.0, 0.0, 1.0);\n");
+            o.w("        if (dot(m, m) > 1.0e-6) src.xyz = inverse(P) * (normalize(m) * length(vn));\n");
+            o.w("      }\n");
+            o.w("    }\n");
+        }
         if (!abc1) {
             o.w("    src.z = 1.0;\n");
         }

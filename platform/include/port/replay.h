@@ -72,8 +72,10 @@ int port_replay_get(int id, void* out, int size, int* ret);
 void port_replay_put(int id, const void* data, int size, int ret);
 // A sync point the game reached (a scene starting to update).
 void port_replay_sync(const char* what);
-// Mario's position this frame (for the drift report).
-void port_replay_player(float x, float y, float z);
+// Mario's position this frame (for the drift report).  Playing back with
+// PETARI_REPLAY_PIN=1: 1 and the taped position in `pin` when he has drifted
+// over a unit from it (the game puts him back there).
+int port_replay_player(float x, float y, float z, float* pin);
 // The player marks this moment (recording), logged and on the tape;
 // playback reaches the milestones mark1, mark2... there.
 void port_replay_mark(void);

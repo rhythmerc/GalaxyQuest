@@ -40,18 +40,24 @@ Technical notes for people working on the port. For playing, see the
   one blink, not two (in lockstep, 0.8 s of black before).
   `PETARI_FLAT_ARRIVING=1` puts both back on the virtual screen (once the
   diorama flew the world around you through them).
-- Cutscenes (DemoDirector demos) and conversations stay in the diorama.
-  While the demo's camera watches a point near Mario the diorama stays on
-  him and does not move. When it watches something over 2500 units away
-  (a launch star appearing elsewhere, a boss across the arena) the diorama
-  goes there behind a blink, facing as the camera does, its up held still;
-  a cut of the camera (its watched point jumping over 400 units in one
-  update) is another blink, and back on Mario it blinks back to the facing
-  from before. The rig logs these as `away`, `shot` and `back`. A demo's
-  camera (`PORT_GX_CAMERA_EVENT`) facing over 75 degrees from the diorama's
-  facing (Mario posing with a star towards it while you saw his back) is
-  followed behind a blink (`facing`), and after the demo a blink brings
-  back the facing from before it (`home`).
+- Cutscenes (DemoDirector demos) and conversations stay in the diorama,
+  in the gameplay view, without cuts: a star or a vine appearing on the
+  planet, a boss coming in and its fight's demos play where they are, and
+  the player looks round for them. Only a demo watching a point over 8000
+  units from Mario (a star's grab, shown away from the planet; the
+  Observatory's return) sends the diorama there behind a blink, facing as
+  the camera does, its up held still, scaled so the eye is as far from the
+  point as the game camera (from a quarter to twice the usual size), and
+  without the small planet view; a cut of the camera (its watched point
+  jumping over 400 units in one update) is another blink, and back on
+  Mario it blinks back to the facing from before. The rig logs these as
+  `away`, `shot` and `back`. (Until 2026-11-06 demos watching over 2500
+  units went away, and a demo's camera facing over 75 degrees from the
+  diorama's was followed behind a blink, `facing`, and back after it,
+  `home`: the user found those cuts awkward everywhere. `RigParams::
+  eventTurns` brings the facing ones back.) A boss's roar and other
+  screen blurs from the screen's centre (`MR::startCenterScreenBlur`, a
+  flat picture effect) are left out of the diorama.
 - Round a structure the game camera circles, in chosen camera areas, the
   facing turns with Mario after all, so the structure never comes between
   the player and him. The `CAM_TYPE_*TOWER` cameras do this (84 of the 231
@@ -89,22 +95,34 @@ Technical notes for people working on the port. For playing, see the
   The rig puts the centre level ahead, at the anchor's distance (the room
   vertically centred), scaled so the eye is where the game camera's is.
   Gravity flips inside (walking onto a wall) and snap turns change nothing,
-  so no blinks. In and out behind a blink (`view`), back to the facing from
+  so no blinks. The view's direction is squared to the room's walls (the
+  view area box's axis nearest the game camera's, whose eye stands in a
+  corner 10 degrees off). The stick follows a camera at that eye looking
+  at Mario, as a game camera there would (`publishCullView`), not the
+  room's axes: `Mario::calcMoveDir` takes his ground's forward from the
+  axes' right crossed with his up, and on a side wall his up is nearly
+  that right, which turned both stick axes round on the left wall. In and out behind a blink (`view`), back to the facing from
   before. (Two earlier tries: the camera's own eye at the player's eyes put
   them 8 m over the room, looking level at the sky; the camera's view
   framed from its corner kept changing as the camera areas did, and came on
   only after the pipe's exit.)
-- Level, in chosen zones (`GameScene`'s `kLevelZones`: `EggStarGalaxy`
-  `DiskGardenZone`, Good Egg's first planet, a disc with a pillar under it,
-  walked on both faces, round the rim and up the pillar's sides): a
-  horizon for each face of the disc, the zone's up on top and its down
-  underneath. On the disc's own gravity (`DiskGravity`, which wraps round
-  its rim) the diorama follows Mario's up as anywhere, so it is level on
-  either face and turns with him as he walks round the rim from one to the
-  other. On any other gravity there (the pillar's `SegmentGravity`, the
-  parallel field under the disc) it holds the horizon of the face he was
-  last on (`PORT_GX_CAMERA_LEVEL` with words 40-42; the flag alone:
-  following him), so climbing doesn't tilt the world. The gravity kinds
+- Level, in chosen zones (`GameScene`'s `kLevelZones`, stage and zone):
+  the diorama holds a horizon there (`PORT_GX_CAMERA_LEVEL`, words 40-42)
+  instead of following Mario's gravity everywhere. Two ways:
+  - faces (`DiskGardenZone`, Good Egg's first planet, a disc with a pillar
+    under it; `SoramameZone`, its bean planet and disc planetoid): a
+    horizon for each face, the zone's up and its down. While his up is
+    within about 25 degrees of a face's (|d| 0.9), its horizon; nearer the
+    edge, on the disc's or a planet's own gravity (`DiskGravity`, which
+    wraps round the rim, or a `PointGravity`), it blends over to his up
+    (all his by |d| 0.5), so going round the edge turns with him, and the
+    face he is on switches past |d| 0.7. On other gravity there (the
+    pillar's `SegmentGravity`, a platform's parallel field) the face's
+    horizon holds, so climbing doesn't tilt the world. Following the bean
+    planet's point gravity leant the whole world near its ends.
+  - entrance (`EggStarFlipPanelZone`, the flip panels' bent walkway): the
+    up he had on first landing in the zone, held all through, not tilting
+    at the bends. The gravity kinds
   are told apart by vtable (`gravityKind`; `PETARI_CAMLOG` logs the kind
   he stands in). In the zone a gravity change blinks only past 120
   degrees, not 45 (stepping over the disc's edge swings it 50-70 degrees
@@ -114,7 +132,18 @@ Technical notes for people working on the port. For playing, see the
   Mario's distance from its centre, taken as he stands on it. It holds
   while he is on other gravity near it (a pillar or platform on it) and
   ends once he stands under other gravity away from it, so it never
-  changes mid-planetoid (`vr event: small planet` logs both). It used to
+  changes mid-planetoid (`vr event: small planet` logs both); far from it
+  (a pipe or a launch star away) it ends at once, and with a teleport's
+  blink the view changes at once too (it stayed shrunk until he landed,
+  then zoomed in).
+- Carried along a vine to the next planet (`Plant`;
+  `port_vr_transit_begin_span` with its rail's ends,
+  `PORT_GX_CAMERA_SPAN`, words 34-39): one zoom out to the whole path,
+  eased from where the view was to the path's middle, the world shrunk
+  until it is about 1.4 m long, its up and facing held; then one blink to
+  Mario once he has landed (`span`), the next planet's view at once.
+  Following him up the vine (as a launch star's flight, or as before, his
+  gravity) swung the world round behind three blinks. It used to
   be measured from how fast gravity turned across Mario, which made small
   planets of a disc's rim and the corners between flat faces: on Good
   Egg's first planet it switched on and off as he walked.
@@ -307,6 +336,14 @@ In the diorama:
 - The game's letterbox bars (`CinemaFrame`, shown through a galaxy's whole
   opening) are left out of the diorama; the frame closing to black and
   opening from it becomes a fade of the whole view (`port_vr_wipe`).
+- After a miss, Bowser's face closing the picture (`WipeKoopa`) is a fade
+  of the whole view to black too (it closed as a flat layout on the HUD
+  panel in front of the lit world). The lives left ticking down are drawn
+  while the next scene loads, on frames without a camera, which the
+  diorama passes over: `GameSequenceProgress::draw` marks those frames
+  (`PORT_GX_MARK_HUD_OVER_BLACK`), and once the scene change is black the
+  VR layer takes them after all (`Renderer::setTakeHudOverBlack`) and
+  shows their 2D on the HUD panel over the black (`sHudOverBlack`).
 - A comet mission's screen filter (`GalaxyCometScreenFilter`, a tint over
   the whole TV picture, darkest in the middle of its top) is left out of
   the diorama too: on the HUD panel it was a black patch in the middle of
@@ -704,6 +741,14 @@ In the diorama:
   its own EFB copies, keyed by destination address like texture memory,
   so effects that read the previous frame's capture (the crystals Toads
   are trapped in) see that eye's last view.
+- Environment maps (J3D's Envmap texgens: shiny gems, metal) are looked up
+  from the game camera's view of each normal, computed once on the CPU,
+  so both eyes saw the same reflection, painted on at the surface's depth
+  (the red gem in Good Egg's rocks). The renderer recognises them (a
+  normal's 2x4 matrix that, with the position matrix's rotation undone,
+  keeps to the view's xy; `Builder::envTexGens`) and in the diorama the
+  shader swaps in the normal of the eye's own reflected ray, so each eye
+  gets its highlight, and it moves with the head.
 - Skies are modelled around the game camera, which in the diorama is
   metres from your eyes; the game marks their draws and the renderer draws
   them around the eye, at the far plane.

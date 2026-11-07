@@ -489,6 +489,19 @@ bool Plant::receiveOtherMsg(u32 msg, HitSensor* pSender, HitSensor* pReceiver) {
         }
 
         mRider = pSender->mHost;
+#ifdef TARGET_PC
+        // Hanging on and carried up to the next planet: in the diorama one
+        // zoom out to the whole vine, held still, then one cut to Mario once
+        // he has landed (port_vr_transit_begin_span), not following him as
+        // the vine swings him round (three blinks and the world turning).
+        // GameScene ends it when the vine lets him go.
+        {
+            TVec3f from, to;
+            MR::calcRailStartPos(&from, this);
+            MR::calcRailEndPos(&to, this);
+            port_vr_transit_begin_span(this, &from.x, &to.x);
+        }
+#endif
         MR::invalidateClipping(this);
         MR::moveCoordAndTransToNearestRailPos(this, *MR::getPlayerPos());
         MR::getPlayerFrontVec(&mFront);

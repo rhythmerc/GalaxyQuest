@@ -2,6 +2,7 @@
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/LiveActor/HitSensor.hpp"
 #include "Game/Player/MarioActor.hpp"
+#include "Game/Player/Mario.hpp"
 #include "Game/AudioLib/AudSceneMgr.hpp"
 #include "Game/AudioLib/AudWrap.hpp"
 #include "Game/LiveActor/AllLiveActorGroup.hpp"
@@ -345,7 +346,15 @@ void GameScene::update() {
         // A replay checks Mario's position against its tape each frame.
         if (MR::isExistMario()) {
             const TVec3f* p = MR::getPlayerPos();
-            port_replay_player(p->x, p->y, p->z);
+            f32 pin[3];
+            if (port_replay_player(p->x, p->y, p->z, pin)) {
+                // Back onto the tape (PETARI_REPLAY_PIN): Mario's position
+                // only, as MarioAccess::setTrans sets it but without its
+                // other effects.
+                TVec3f at(pin[0], pin[1], pin[2]);
+                MarioAccess::getPlayerActor()->mPosition.set(at);
+                MarioAccess::getPlayerActor()->getMario()->mPosition = at;
+            }
         }
         static const char* posLogEnv = getenv("PETARI_POSLOG");
         static const s32 posEvery = posLogEnv == nullptr ? 0 : atoi(posLogEnv) > 1 ? atoi(posLogEnv) : 60;
@@ -828,6 +837,7 @@ namespace {
         u.normalize();
         bool found = false;
         TVec3f c(0.0f, 0.0f, 0.0f);
+        TVec3f boxAxes[3];
         for (s32 i = 0; i < mgr->getNumAreaObj() && !found; i++) {
             const CubeCameraArea* a = static_cast< const CubeCameraArea* >(mgr->getAreaObj(i));
             if (a->getCameraID() != view || (s32)a->mZoneID != zone || (a->mFormType != AreaForm::Type_Cube1 && a->mFormType != AreaForm::Type_Cube2)) {
@@ -836,6 +846,9 @@ namespace {
             TDirBox3f box;
             MR::calcCubeWorldBox(&box, a);
             c = box._24 + box._0 * (box._30.x * 0.5f) + box._C * (box._30.y * 0.5f) + box._18 * (box._30.z * 0.5f);
+            boxAxes[0] = box._0;
+            boxAxes[1] = box._C;
+            boxAxes[2] = box._18;
             found = true;
         }
         if (!found) {
@@ -847,6 +860,25 @@ namespace {
             return false;
         }
         back.normalize();
+        // Square to the room: the box axis nearest the eye's direction (the
+        // game camera's eye stands in a corner, 10 degrees off the walls in
+        // Good Egg's room, which showed one side wall far more than the
+        // other).
+        {
+            f32 best = 0.0f;
+            TVec3f pick = back;
+            for (s32 i = 0; i < 3; i++) {
+                TVec3f a = boxAxes[i] - u * u.dot(boxAxes[i]);
+                if (a.length() < 0.5f) continue;
+                a.normalize();
+                f32 d = a.dot(back);
+                if (fabsf(d) > best) {
+                    best = fabsf(d);
+                    pick = d < 0.0f ? -a : a;
+                }
+            }
+            back = pick;
+        }
         TVec3f side = u.cross(back);
         side.normalize();
         // How far the room reaches from c each way (at most 6000).
@@ -1043,22 +1075,37 @@ void GameScene::draw3D() const {
             // marks 1-3).
             {"EggStarGalaxy", "MysteryGravityRoomZone", 0x000a, {0x000a, 0x000b, 0x000c, 0xffff}},
         };
-        // Level, in the zones chosen below: the diorama keeps the zone's up
-        // (as the game camera there does, ZoneUp) instead of Mario's
-        // gravity, so the world does not tilt as he walks up walls and round
-        // under things; its yaw and pitch stay the diorama's own.
+        // Level, in the zones chosen below: the diorama holds a horizon there
+        // instead of following Mario's gravity everywhere, so the world does
+        // not tilt as he walks up walls, round bends and under things; its
+        // yaw and pitch stay the diorama's own.  Two ways (below, where his
+        // gravity is known):
+        // - faces: a horizon for each face of a disc (the zone's up and
+        //   down), turning with him round its rim; held while he is on other
+        //   gravity (a pillar's, a platform's);
+        // - entrance: the up he had coming into the zone, held all through.
         // (PETARI_CUBEDUMP=1 logs the zones' names.)
+        enum { kLevelFaces, kLevelEntrance };
         static const struct {
             const char* stage;
             const char* zone;
+            s32 mode;
         } kLevelZones[] = {
             // Good Egg's first planet: a disc with a pillar, walked on both
             // faces, the pillar's sides and round the rim (replay
             // 20261106-150902, marks 4-6).
-            {"EggStarGalaxy", "DiskGardenZone"},
+            {"EggStarGalaxy", "DiskGardenZone", kLevelFaces},
+            // Good Egg's green planets: the disc planetoid (replay
+            // 20261106-172050, mark 15) and the green planet (mark 7).
+            {"EggStarGalaxy", "SoramameZone", kLevelFaces},
+            // The flip panels' bent walkway: level to its entrance (mark 13).
+            {"EggStarGalaxy", "EggStarFlipPanelZone", kLevelEntrance},
         };
-        // In a level zone (kLevelZones), and the zone's up.
+        // In a level zone (kLevelZones), its mode, and the zone's up.
         static bool sLevelZone = false;
+        static s32 sLevelMode = kLevelFaces;
+        static s32 sLevelZoneId = -1;
+        static bool sLevelEntered = false;  // just came into it (the entrance's up is taken)
         static TVec3f sLevelUp(0.0f, 1.0f, 0.0f);
         cam[34] = cam[35] = cam[36] = 0.0f;
         cam[37] = 0.0f;
@@ -1138,10 +1185,17 @@ void GameScene::draw3D() const {
             sFixedRoom = room;
             bool level = false;
             for (const auto& z : kLevelZones) {
-                level = level || (stage != nullptr && zone != nullptr && strcmp(stage, z.stage) == 0 && strcmp(zone, z.zone) == 0);
+                if (!level && stage != nullptr && zone != nullptr && strcmp(stage, z.stage) == 0 && strcmp(zone, z.zone) == 0) {
+                    level = true;
+                    sLevelMode = z.mode;
+                }
             }
             // (Which up it holds depends on Mario's gravity: below.)
+            bool wasLevel = sLevelZone;
             sLevelZone = level && room < 0;
+            s32 levelZoneId = sLevelZone ? (s32)at->mZoneID : -1;
+            sLevelEntered = sLevelZone && (!wasLevel || levelZoneId != sLevelZoneId);
+            sLevelZoneId = levelZoneId;
             if (sLevelZone) {
                 sLevelUp.set(0.0f, 1.0f, 0.0f);
                 if (at->mZoneID > 0) {
@@ -1172,6 +1226,27 @@ void GameScene::draw3D() const {
                 cam[39] = general->mAxis.z;
             }
         }
+        // Carried along a path (a vine to the next planet;
+        // port_vr_transit_begin_span), and until Mario is on the ground
+        // after it: the diorama shows the whole path, held still.
+        {
+            static bool sSpan = false;
+            static f32 sSpanFrom[3], sSpanTo[3];
+            f32 from[3], to[3];
+            if (MR::isExistMario() && port_vr_transit_span(from, to)) {
+                if (!sSpan) port_log("vr event: carried along a path %.0f units long", TVec3f(to[0] - from[0], to[1] - from[1], to[2] - from[2]).length());
+                sSpan = true;
+                memcpy(sSpanFrom, from, sizeof(from));
+                memcpy(sSpanTo, to, sizeof(to));
+            } else if (sSpan && (!MR::isExistMario() || MR::isOnGroundPlayer())) {
+                sSpan = false;
+            }
+            if (sSpan) {
+                flags |= PORT_GX_CAMERA_SPAN;
+                memcpy(&cam[34], sSpanFrom, sizeof(sSpanFrom));
+                memcpy(&cam[37], sSpanTo, sizeof(sSpanTo));
+            }
+        }
         // (The file select stage has a Mario of its own, hidden: not the
         // player.)
         if (MR::isExistMario() && !MR::isStageFileSelect()) {
@@ -1200,31 +1275,59 @@ void GameScene::draw3D() const {
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
-            // A level zone (kLevelZones) has a horizon for each face of its
-            // disc: the zone's up on top, its down underneath.  On the disc's
-            // own gravity (which wraps round its rim) the diorama follows
-            // Mario's up, so it is level on either face and turns with him as
-            // he walks round the rim from one to the other.  On any other
-            // gravity there (the pillar's, a block's) it holds the horizon of
-            // the face he was last on (PORT_GX_CAMERA_LEVEL, words 40-42), so
-            // climbing doesn't tilt the world.  The flag alone (no up): in
-            // the zone, following him.
-            if (sLevelZone) {
+            // A level zone (kLevelZones): the up the diorama holds there
+            // (PORT_GX_CAMERA_LEVEL, words 40-42).
+            // An entrance zone holds the up he came in with.
+            // (Taken once he is on the ground in it: coming in through a pipe
+            // it was taken mid-pipe, his gravity still the last planet's.)
+            if (sLevelZone && sLevelMode == kLevelEntrance) {
+                static TVec3f sEntranceUp(0.0f, 1.0f, 0.0f);
+                static bool sEntrancePending = false;
+                if (sLevelEntered) sEntrancePending = true;
+                if (sEntrancePending && MR::isOnGroundPlayer()) {
+                    sEntrancePending = false;
+                    sEntranceUp.set(-gravity->x, -gravity->y, -gravity->z);
+                    port_log("vr event: level zone %s from its entrance, up %.2f %.2f %.2f", MR::getZoneNameFromZoneId(sLevelZoneId), sEntranceUp.x,
+                             sEntranceUp.y, sEntranceUp.z);
+                }
+                if (!sEntrancePending) {
+                    flags |= PORT_GX_CAMERA_LEVEL;
+                    cam[40] = sEntranceUp.x;
+                    cam[41] = sEntranceUp.y;
+                    cam[42] = sEntranceUp.z;
+                }
+            } else if (sLevelZone) {
+                // Faces: the face he is on is the one his up is nearest (the
+                // zone's up or down, past 0.7: no flip-flopping at the edge).
+                // On it, its horizon; nearing the edge, round a disc's rim or
+                // a bean's end (the disc's or the planet's own gravity), the
+                // horizon goes over to his up, so the turn to the other face
+                // goes with him.  A sphere's gravity leant the whole world
+                // near the ends of Good Egg's bean planet (SoramameZone).  On
+                // other gravity there (a pillar's, a platform's) the face's
+                // horizon holds.
                 static f32 sLevelSide = 1.0f;
                 TVec3f his(-gravity->x, -gravity->y, -gravity->z);
                 f32 d = his.dot(sLevelUp);
                 if (d > 0.7f) sLevelSide = 1.0f;
                 if (d < -0.7f) sLevelSide = -1.0f;
                 const char* kind = gravity == &field ? gravityKind(fieldInfo.mGravityInstance) : "none";
-                bool disc = strcmp(kind, "disk") == 0 || strcmp(kind, "disk torus") == 0;
-                flags |= PORT_GX_CAMERA_LEVEL;
-                if (!disc) {
-                    cam[40] = sLevelUp.x * sLevelSide;
-                    cam[41] = sLevelUp.y * sLevelSide;
-                    cam[42] = sLevelUp.z * sLevelSide;
-                } else {
-                    cam[40] = cam[41] = cam[42] = 0.0f;
+                bool round = strcmp(kind, "disk") == 0 || strcmp(kind, "disk torus") == 0 || strcmp(kind, "point") == 0;
+                TVec3f face = sLevelUp * sLevelSide;
+                TVec3f held = face;
+                if (round) {
+                    // 0 on the face (|d| 0.9 and over), 1 at the edge (0.5 and under).
+                    f32 t = (0.9f - fabsf(d)) / 0.4f;
+                    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+                    t = t * t * (3.0f - 2.0f * t);
+                    held = face * (1.0f - t) + his * t;
+                    if (held.length() < 1e-3f) held = his;
+                    held.normalize();
                 }
+                flags |= PORT_GX_CAMERA_LEVEL;
+                cam[40] = held.x;
+                cam[41] = held.y;
+                cam[42] = held.z;
             }
             // The planet's radius, for the diorama's small planet view: only
             // a sphere's gravity (PointGravity) makes one, its radius
@@ -1244,6 +1347,12 @@ void GameScene::draw3D() const {
                 const char* stageNow = MR::getCurrentStageName();
                 if (stageNow != nullptr && strcmp(stageNow, sSphereStage) != 0) {
                     snprintf(sSphereStage, sizeof(sSphereStage), "%s", stageNow);
+                    sSphere = nullptr;
+                }
+                // Far off it at once (a pipe or a launch star away): its view
+                // ended only when he landed, then zoomed back in.
+                if (sSphere != nullptr && player->distance(sSphereCentre) > sSphereRadius * 3.0f + 2000.0f) {
+                    port_log("vr event: small planet: off it");
                     sSphere = nullptr;
                 }
                 if (!sUpMario && MR::isOnGroundPlayer()) {
@@ -1289,10 +1398,12 @@ void GameScene::draw3D() const {
             }
             // The diorama centres Mario, except while the game camera shows
             // something else: the galaxy's opening shots, and event cameras
-            // (a demo's) watching a point far from him (a door opening
-            // elsewhere): the diorama goes there behind a blink.  An event
-            // camera near him, like the one on the Dino Piranha after each
-            // hit, still centres him: the diorama shows that anyway.
+            // (a demo's) watching a point really far from him (over 8000
+            // units: a star's grab, shown away from the planet; the
+            // Observatory's return): the diorama goes there behind a blink.
+            // Nearer, as a star or a vine appearing on the planet or a boss
+            // coming in, it stays on him without cuts (it was 2500: those
+            // cut away and back), and the player looks round for it.
             static bool sShowingElsewhere = false;
             CameraDirector* director = MR::getCameraDirector();
             bool eventCamera = director->getCurrentCameraMan() == director->mCameraManEvent;
@@ -1303,7 +1414,7 @@ void GameScene::draw3D() const {
             // while that camera may still be on.)
             static bool sAfterCarried = false;
             sAfterCarried = carried || (sAfterCarried && !MR::isOnGroundPlayer());
-            sShowingElsewhere = eventCamera && !sAfterCarried && watchDistance > (sShowingElsewhere ? 1500.0f : 2500.0f);
+            sShowingElsewhere = eventCamera && !sAfterCarried && watchDistance > (sShowingElsewhere ? 6000.0f : 8000.0f);
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }

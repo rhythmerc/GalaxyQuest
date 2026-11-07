@@ -105,6 +105,11 @@ void port_input_use_tilt(float neutralPitchDeg);
 // itself instead: GL_EXT_shader_framebuffer_fetch).
 #define PORT_GX_MARK_FETCH_BEGIN 17
 #define PORT_GX_MARK_FETCH_END 18
+// The frame draws 2D meant to be seen over the black of a scene change (the
+// lives left after a miss, drawn while the next scene loads): in the
+// diorama, once the view is black, the VR layer shows that frame's HUD over
+// the black instead of passing the camera-less frame over.
+#define PORT_GX_MARK_HUD_OVER_BLACK 19
 // A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
 // words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
 // screen (left, top, right, bottom; fractions of the screen from its top
@@ -153,6 +158,9 @@ void port_gx_balloon(const float* balloon);
 // Level, in a chosen zone: words 40-42 hold the zone's up, which the
 // diorama keeps instead of Mario's gravity (as the game camera does there).
 #define PORT_GX_CAMERA_LEVEL 8388608
+// Carried along a path (port_vr_transit_begin_span), until Mario is on the
+// ground after it: words 34-36 its start, 37-39 its end.
+#define PORT_GX_CAMERA_SPAN 16777216
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the
@@ -243,6 +251,12 @@ int port_vr_transit_is_flight(void);
 // JumpHole launching him through its planet): the object ends it itself,
 // port_vr_transit_end; the diorama shows it as a launch star's flight.
 void port_vr_transit_begin_free_flight(const void* host);
+// A transit along a path from `from` to `to` (world points; a vine carrying
+// Mario to the next planet): the diorama zooms out to show the whole path,
+// held still, then cuts back to Mario once he has landed.  Ends as the
+// other transits do; port_vr_transit_span gives the path while it lasts.
+void port_vr_transit_begin_span(const void* host, const float* from, const float* to);
+int port_vr_transit_span(float* from, float* to);
 int port_vr_transit_is_free(void);
 // Mario was moved somewhere else at once (a pipe's exit): the diorama goes
 // there behind a blink (PORT_GX_CAMERA_TELEPORT on the next camera) instead

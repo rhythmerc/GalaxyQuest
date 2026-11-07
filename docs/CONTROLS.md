@@ -296,8 +296,14 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 **Dev** (the button beside *Defaults*): switches for comparing ways of
 rendering, saved like the rest (`dev_*` lines).
 
-- **Shadow outline apart** (on): Mario's shadow outline is drawn before
-  the eyes' picture instead of in its corner, sparing the GPU a break.
+- **Shadow outline apart** (off): Mario's shadow outline is drawn before
+  the eyes' picture instead of in its corner, sparing the GPU a break
+  (about 0.7 ms). Off by default since 2026-11-06: with it on, his shadow
+  went missing on the Quest (not reproduced on the desktop, which has no
+  framebuffer fetch). To tell why, watch his shadow as he jumps with it on
+  and *Shadow fetch* off (if it comes back: fetch in one long pass), or
+  with fetch on and the render scale fixed (if it comes back: the part
+  target used at another scale than it was made at).
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
 - **Foveation on the corner** (off): with dynamic resolution the eye is

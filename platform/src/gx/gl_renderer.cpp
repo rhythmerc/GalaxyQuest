@@ -34,7 +34,7 @@ int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLS
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
-std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true};
+std::atomic<bool> gShadowPrepass{false}, gShadowFetch{true};
 std::atomic<bool> gEyeMask{false};  // setEyeMaskOn
 bool gHasFetch = false;  // GL_EXT_shader_framebuffer_fetch (set at init)
 bool gCopiesAsRecorded = false;
@@ -255,6 +255,7 @@ struct Prepared {
     std::vector<u32> vtxRec;    // draw record per vertex ordinal
     std::vector<u32> indices;
     CameraInfo cam;
+    bool hudOverBlack = false;  // marked PORT_GX_MARK_HUD_OVER_BLACK
     std::vector<BalloonInfo> balloons;
     u32 clearAR = 0, clearGB = 0, clearZ = 0xFFFFFF;
     u32 nativeW = 640, nativeH = 456;
@@ -269,6 +270,7 @@ struct Builder {
     std::vector<float> rows, states;
     std::vector<u32> recs, vtxRec, indices;
     CameraInfo cam;
+    bool hudOverBlack = false;  // marked PORT_GX_MARK_HUD_OVER_BLACK
     std::vector<BalloonInfo> balloons;
     u32 clearAR = 0, clearGB = 0, clearZ = 0xFFFFFF;
     u32 nativeW = 640, nativeH = 456;
@@ -313,6 +315,7 @@ struct Builder {
 
     void build(std::shared_ptr<const Frame> frame, Prepared& out);
     u32 screenTexGens(const Frame& f, const Item& it, u32 first, const ShaderUid& uid);
+    u32 envTexGens(const Frame& f, const Item& it, u32 first, const ShaderUid& uid);
     u32 uidFor(const ShaderUid& uid);
     u32 appendRows(const float* src, int n, int stride);
     u32 addState(const float* data, size_t vec4s);
@@ -412,6 +415,7 @@ struct Renderer::Impl {
     std::unique_ptr<Prepared> spare;      // recycled storage
     bool holdForCamera = false;           // setHoldForCamera
     bool heldForCamera = false;           // a newer frame without a camera was passed over
+    bool takeHudOverBlack = false;        // setTakeHudOverBlack
     u64 lastRequested = 0;
     Builder workerBuilder;
 
@@ -1517,6 +1521,61 @@ u32 Builder::screenTexGens(const Frame& f, const Item& it, u32 first, const Shad
     return mask;
 }
 
+// Texgens of a 3D draw that look up an environment map by the normal as
+// the game camera sees it: J3D's Envmap modes (J3DTexGenBlockPatched::calc)
+// load an SRT times the model-view rotation, a 2x4 matrix of the raw normal.
+// Told apart by that structure: with the position matrix's rotation undone,
+// what is left keeps to the view's xy (no z in its two rows), which a
+// matrix of the world's normals (Projmap) only does for rare camera
+// directions.  In VR the shader looks these up for the eye.
+u32 Builder::envTexGens(const Frame& f, const Item& it, u32 first, const ShaderUid& uid) {
+    if (!(it.flags & VF_NRM)) return 0;
+    u32 candidates = 0;
+    for (u32 i = 0; i < uid.numTexGens && i < 8; i++) {
+        u32 info = uid.texMtxInfo[i];
+        bool st = !((info >> 1) & 1), abc1 = (info >> 2) & 1, regular = ((info >> 4) & 7) == 0, fromNrm = ((info >> 7) & 31) == 1;
+        if (st && abc1 && regular && fromNrm) candidates |= 1u << i;
+    }
+    if (!candidates) return 0;
+
+    const u32* vx = f.verts.data() + first;
+    u32 mA = xfRegs[0x18], mB = xfRegs[0x19];
+    u32 off = 3, pidx = mA & 63;
+    if (it.flags & VF_POSMTX) pidx = vx[off++];
+    if (it.flags & VF_NRM) off += 3;
+    if (it.flags & VF_NBT) off += 6;
+    if (it.flags & VF_CLR0) off++;
+    if (it.flags & VF_CLR1) off++;
+    for (int t = 0; t < 8; t++) {
+        if (it.flags & (VF_TEX0 << t)) off += 2;
+    }
+    const u32* texmtxIdx = (it.flags & VF_TEXMTX) ? vx + off : nullptr;
+    if (pidx > 61) return 0;
+
+    const float* m = xfMem + pidx * 4;
+    float a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], g = m[6], h = m[8], k = m[9], l = m[10];
+    float det = a * (e * l - g * k) - b * (d * l - g * h) + c * (d * k - e * h);
+    if (!(fabsf(det) > 1e-20f)) return 0;
+    float inv[9] = {(e * l - g * k) / det, (c * k - b * l) / det, (b * g - c * e) / det, (g * h - d * l) / det, (a * l - c * h) / det,
+                    (c * d - a * g) / det, (d * k - e * h) / det, (b * h - a * k) / det, (a * e - b * d) / det};
+    u32 mask = 0;
+    for (u32 i = 0; i < 8; i++) {
+        if (!((candidates >> i) & 1)) continue;
+        u32 midx = texmtxIdx ? (texmtxIdx[i / 4] >> ((i % 4) * 8)) & 255 : i < 4 ? (mA >> (6 * (i + 1))) & 63 : (mB >> (6 * (i - 4))) & 63;
+        if (midx > 62) continue;
+        bool ok = true;
+        for (int r = 0; ok && r < 2; r++) {
+            const float* row = xfMem + (midx + r) * 4;
+            float s[3];
+            for (int col = 0; col < 3; col++) s[col] = row[0] * inv[col] + row[1] * inv[3 + col] + row[2] * inv[6 + col];
+            float xy = fabsf(s[0]) + fabsf(s[1]);
+            ok = xy > 1e-6f && fabsf(s[2]) <= 1e-3f * xy;
+        }
+        if (ok) mask |= 1u << i;
+    }
+    return mask;
+}
+
 // ---------------------------------------------------------------------------
 // Prepare: frame recording -> item list + GPU buffers
 // ---------------------------------------------------------------------------
@@ -1660,6 +1719,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     lastUidFlags = ~0u;
     drawStateDirty = true;
     cam = CameraInfo();
+    hudOverBlack = false;
     balloons.clear();
     for (u32& t : boundTex) t = ~0u;
     clearAR = f.startBp[0x4F];
@@ -1727,6 +1787,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             Item it{};
             it.type = IT_MARKER;
             it.marker = *c++;
+            if (it.marker == MARK_HUD_OVER_BLACK) hudOverBlack = true;
             if (it.marker == MARK_HUD_BEGIN) inHud = true;
             if (it.marker == MARK_HUD_END) inHud = false;
             if (it.marker == MARK_SKY_BEGIN) inSky = true;
@@ -1862,15 +1923,16 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                         if (((used >> t) & 1) && boundTex[t] == (0x80000000u | fetchAddr)) uid.fetchTex |= 1u << t;
                     }
                 }
-                // Screen texgens depend on each draw's matrices: such keys
-                // are never reused.
+                // Screen and environment texgens depend on each draw's
+                // matrices: such keys are never reused.
                 bool perDraw = false;
                 for (u32 i = 0; i < uid.numTexGens && i < 8; i++) {
                     u32 info = uid.texMtxInfo[i];
-                    perDraw |= ((info >> 1) & 1) && ((info >> 4) & 7) == 0 && ((info >> 7) & 31) == 0;
+                    perDraw |= ((info >> 4) & 7) == 0 && ((info >> 7) & 31) == (((info >> 1) & 1) ? 0u : 1u);
                 }
                 if (it.useVr && perDraw) {
                     uid.screenTexGens = screenTexGens(f, it, first, uid);
+                    uid.envTexGens = envTexGens(f, it, first, uid);
                 }
                 it.uid = uidFor(uid);
                 uidDirty = perDraw;
@@ -1974,6 +2036,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     std::swap(out.vtxRec, vtxRec);
     std::swap(out.indices, indices);
     out.cam = cam;
+    out.hudOverBlack = hudOverBlack;
     out.balloons = balloons;
     out.clearAR = clearAR;
     out.clearGB = clearGB;
@@ -3513,7 +3576,7 @@ bool Renderer::update() {
     // Held: the frame without a camera is passed over unseen, not uploaded
     // (its buffers would replace the shown frame's; its textures upload
     // with the first adopted frame that uses them).
-    if (im.holdForCamera && !done->cam.valid && im.cur && im.cur->cam.valid) {
+    if (im.holdForCamera && !done->cam.valid && im.cur && im.cur->cam.valid && !(im.takeHudOverBlack && done->hudOverBlack)) {
         im.heldForCamera = true;
         done->frame.reset();
         std::lock_guard<std::mutex> lock(im.workLock);
@@ -3542,6 +3605,12 @@ void Renderer::setHoldForCamera(bool hold) {
 }
 
 bool Renderer::heldForCamera() const { return sImpl && sImpl->heldForCamera; }
+
+void Renderer::setTakeHudOverBlack(bool take) {
+    if (sImpl) sImpl->takeHudOverBlack = take;
+}
+
+bool Renderer::hudOverBlack() const { return hasFrame() && sImpl->cur->hudOverBlack; }
 
 uint64_t Renderer::frameNumber() const { return hasFrame() ? sImpl->cur->number : 0; }
 

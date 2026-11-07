@@ -377,10 +377,17 @@ unsigned sSkipsSeen = 0;
 // The HUD drew over the frame's closed wipe (the save prompt on returning
 // from a galaxy): the panels and the laser stay lit, the world dark.
 bool sHudOverWipe = false;
+// The black of a scene change with the load's own 2D shown over it on the
+// HUD panel (PORT_GX_MARK_HUD_OVER_BLACK: the lives left after a miss): the
+// frame has no camera, the eyes stay black, the HUD panel stays lit.
+bool sHudOverBlack = false;
 // Faded fully to black: the virtual screen is not shown at all (a black
 // rectangle in the dark otherwise).
 bool fadedOut() { return sFade >= 0.999f; }
-float overlayBrightness() { return (1.0f - sFade) * (1.0f - (sHudOverWipe ? 0.0f : sWipeDim)) * (1.0f - sSkipDim); }
+float overlayBrightness() {
+    if (sHudOverBlack) return 1.0f - sSkipDim;
+    return (1.0f - sFade) * (1.0f - (sHudOverWipe ? 0.0f : sWipeDim)) * (1.0f - sSkipDim);
+}
 
 gpu::EfbTarget sEye[2], sHud, sFlat;
 // World-space talk balloons (and the talk prompt): the renderer draws the
@@ -448,7 +455,9 @@ bool sSymmetricFov = false;
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
 bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
 // Dev panel switches (see gpu::setShadowPrepass and the others).
-bool sDevShadowPrepass = true, sDevShadowFetch = true;
+// (The shadow outline apart is off by default: with it on, Mario's shadow
+// went missing on the Quest, not on the desktop; see docs/CONTROLS.md.)
+bool sDevShadowPrepass = false, sDevShadowFetch = true;
 // Dev: the runtime's foveation (XR_FB_foveation) centres on the whole eye
 // image, but with dynamic resolution the eye is drawn in its lower left
 // corner, so the full-detail area sits up and to the right of the lens
@@ -1011,7 +1020,7 @@ xm::Vec3 dirToWorld(xm::Vec3 d) {
     return xm::normalize(xm::transformPoint(sWorldFromStage, d) - xm::transformPoint(sWorldFromStage, xm::Vec3{0, 0, 0}));
 }
 
-void publishCullView(const vr::FrameInfo& frame) {
+void publishCullView(const vr::FrameInfo& frame, const gpu::CameraInfo& cam) {
     // Centre eye in stage space.
     const vr::EyeInfo& e0 = frame.eyes[0];
     const vr::EyeInfo& e1 = frame.eyes[1];
@@ -1027,6 +1036,27 @@ void publishCullView(const vr::FrameInfo& frame) {
     sMoveRight = dirToWorld({1, 0, 0});
     sMoveUp = dirToWorld({0, 1, 0});
     sMoveForward = dirToWorld({0, 0, -1});
+    // In a fixed view the stick follows the view from the room's eye
+    // towards Mario (the game camera's screen, had it looked at him from
+    // there), not the room's axes.  Mario::calcMoveDir takes his ground's
+    // forward from the axes' right crossed with his up: on a side wall his
+    // up is nearly that right, so the cross was only the eye's yaw off the
+    // walls (Good Egg's walled room: 10 degrees), and its sign mirrored
+    // both stick axes on one wall (the left: stick up went down the wall,
+    // right towards the player).  Looking at him, the right is well off his
+    // up on every face that faces the eye.
+    if (!sVanillaShown && sRig.fixedView && (cam.flags & PORT_GX_CAMERA_PLAYER)) {
+        xm::Vec3 eye{cam.towerPoint[0], cam.towerPoint[1], cam.towerPoint[2]};
+        xm::Vec3 f = xm::Vec3{cam.player[0], cam.player[1], cam.player[2]} - eye;
+        xm::Vec3 r = xm::cross(f, sRig.up);
+        if (xm::length(r) > 1.0f) {
+            f = xm::normalize(f);
+            r = xm::normalize(r);
+            sMoveRight = r;
+            sMoveUp = xm::cross(r, f);
+            sMoveForward = f;
+        }
+    }
     sMoveValid = !sVanillaShown;  // vanilla: the game's own camera-relative moves
     // Both eyes' field of view plus a margin for head motion before the next
     // game frame is shown.
@@ -1158,7 +1188,28 @@ extern "C" void port_vr_transit_begin_free_flight(const void* host) {
     sTransitHost.store(host);
 }
 
-extern "C" int port_vr_transit_is_flight(void) { return sTransitHost.load() != nullptr && sTransitFlight.load(); }
+namespace {
+float sTransitFrom[3], sTransitTo[3];  // the span's path (sTransitFlight 3)
+}  // namespace
+
+extern "C" void port_vr_transit_begin_span(const void* host, const float* from, const float* to) {
+    memcpy(sTransitFrom, from, sizeof(sTransitFrom));
+    memcpy(sTransitTo, to, sizeof(sTransitTo));
+    sTransitFlight.store(3);
+    sTransitHost.store(host);
+}
+
+extern "C" int port_vr_transit_span(float* from, float* to) {
+    if (sTransitHost.load() == nullptr || sTransitFlight.load() != 3) return 0;
+    memcpy(from, sTransitFrom, sizeof(sTransitFrom));
+    memcpy(to, sTransitTo, sizeof(sTransitTo));
+    return 1;
+}
+
+extern "C" int port_vr_transit_is_flight(void) {
+    int f = sTransitFlight.load();
+    return sTransitHost.load() != nullptr && (f == 1 || f == 2);
+}
 
 extern "C" int port_vr_transit_is_free(void) { return sTransitHost.load() != nullptr && sTransitFlight.load() == 2; }
 
@@ -2179,7 +2230,8 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
         if (wasValid) {
             const gpu::CameraInfo& cam = gpu::renderer().camera();
             if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport") || !strcmp(sRig.snapCause, "away") ||
-                !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot") || !strcmp(sRig.snapCause, "view")) {
+                !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot") || !strcmp(sRig.snapCause, "view") ||
+                !strcmp(sRig.snapCause, "span")) {
                 port_log("vr event: diorama reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
                          (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
             } else {
@@ -2217,7 +2269,11 @@ void beginFrame(const FrameInfo& frame) {
     // Frames are prepared on the renderer's worker thread; this picks up the
     // newest finished one.  In the diorama a scene load's frames (no camera)
     // are passed over: the last scene stays to fade out over (below).
+    // (Once a scene change from the diorama is black, a load's frame marked
+    // to be seen over the black, the lives left after a miss, is taken.)
+    static bool sSceneChange = getenv("PETARI_SHOW_STRAP") == nullptr;
     r.setHoldForCamera(sShownVrMode);
+    r.setTakeHudOverBlack(sShownVrMode && sSceneChange && fadedOut());
     if (r.update()) {
         sLastFrame = r.frameNumber();
     }
@@ -2249,7 +2305,6 @@ void beginFrame(const FrameInfo& frame) {
     // the screen from the start, the strap screen on it).
     const double kLoadDelay = 0.1;
     static double sHeldSince = -1.0;
-    static bool sSceneChange = getenv("PETARI_SHOW_STRAP") == nullptr;
     if (r.heldForCamera()) {
         if (sHeldSince < 0.0) sHeldSince = now;
         if (now - sHeldSince >= kLoadDelay && !sSceneChange) {
@@ -2292,6 +2347,7 @@ void beginFrame(const FrameInfo& frame) {
     }
     updateSkipIndicator(dt);
     sVrMode = sShownVrMode && r.hasFrame() && r.camera().valid;
+    sHudOverBlack = sShownVrMode && sSceneChange && r.hasFrame() && !r.camera().valid && r.hudOverBlack();
     sDioramaShown.store(sVrMode ? 1 : 0);
     // Talk balloons at their speakers: in the diorama, with the HUD on a
     // layer of its own (PETARI_HUD_BALLOONS=1: on the HUD, as before).
@@ -2346,7 +2402,7 @@ void beginFrame(const FrameInfo& frame) {
         sRig.turnRate = 0.0f;
         sVignette = 0.0f;
         sCutAmount = 0.0f;
-        publishCullView(frame);
+        publishCullView(frame, r.camera());
     } else if (sVrMode) {
         bool wasValid = sRig.valid;
         xm::Vec3 prevPivot = sRig.pivot;
@@ -2371,7 +2427,7 @@ void beginFrame(const FrameInfo& frame) {
         if (sRig.snapped && sFade <= 0.0f) {
             sFade = 1.0f;  // cut to black and fade back in
         }
-        publishCullView(frame);
+        publishCullView(frame, r.camera());
     } else {
         std::lock_guard<std::mutex> lock(sCullLock);
         sCullValid = false;
@@ -2786,7 +2842,14 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             drawPanel(sHud, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), false);
         }
     } else {
-        if (r.hasFrame() && sStereoFrame) {
+        if (sHudOverBlack) {
+            // Only its 2D is seen: on the HUD panel, over the black.
+            if (eye == 0) {
+                r.render(sFlat, nullptr, &sHud, gpu::HudMode::Target);
+                sHudFresh = true;
+                sHudDraws = r.hudDrawCount();
+            }
+        } else if (r.hasFrame() && sStereoFrame) {
             // The eye's picture of the stereo pair.  The pair goes to the
             // screen's layers once both are drawn (the two eyes may be
             // rendered a display refresh apart), so they never show
@@ -2835,6 +2898,9 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             drawPanel(sStereoFrame ? sFlatPair[eye] : sScaledShown ? sFlatPair[0] : sFlat,
                       viewProj * panelModel(screenCenter(), screenWidth(), (float)sFlat.width / sFlat.height),
                       true);
+        }
+        if (sHudOverBlack && !sUiLayers) {
+            drawPanel(sHud, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), false);
         }
     }
     if (!sUiLayers) {
@@ -3202,7 +3268,7 @@ UiLayer uiLayer(int which) {
     if (which == kHudLayer) {
         // Only while it holds something: a layer costs the compositor its
         // area on every refresh, drawn or not.
-        l.visible = sUiLayers && sVrMode && sHudDraws > 0 && overlayBrightness() > 0.001f;
+        l.visible = sUiLayers && (sVrMode || sHudOverBlack) && sHudDraws > 0 && overlayBrightness() > 0.001f;
         l.changed = sHudFresh;
         l.position = sHudCenter;
         l.width = sHudWidth;

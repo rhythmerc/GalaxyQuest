@@ -317,6 +317,17 @@ drift check) and the player's marks. Code: `port/replay.h`,
   frames held for loading, and whether Mario stayed on the tape. The first
   drift is logged with the frame and both positions, and so are the first
   20 missed values and the first of each other kind after them.
+  `tools/replay.sh` sets `PETARI_REPLAY_PIN=1`: once Mario is over a unit
+  off the tape he is put back on it each frame (the headset's and the
+  desktop's arithmetic differ in the last bits, and a gravity edge makes
+  that units within seconds), so later marks are reached; the summary
+  counts the frames put back. A run can still leave the tape for good
+  (a sync point skipped past the marks): check the milestones.
+- **Integer division by zero** gives 0 (the remainder the dividend) on
+  the desktop too, as on the console and the headset's ARM: x86 traps on
+  it, and the game does it now and then (a flip panel, a particle
+  emitter). `platform/src/os/x86_divide.cpp` catches the trap and logs
+  the first few (`x86: integer division by zero at ...`).
 - **Desktop recordings:** `PETARI_RECORD=<folder>` with any scenario, and
   `PETARI_REPLAY_MARK_AT=<time spec>` to place a mark. Replay with the same
   debug variables the recording had (`PETARI_STAGE`, `PETARI_WARP`...); the

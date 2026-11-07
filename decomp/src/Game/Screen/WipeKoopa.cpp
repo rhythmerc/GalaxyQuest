@@ -21,6 +21,32 @@ void WipeKoopa::init(const JMapInfoIter& rIter) {
     initLayoutManager("WipeKoopa", 1);
 }
 
+#ifdef TARGET_PC
+// Bowser's face closing the picture after a miss: in the diorama a fade to
+// black over the whole view (port_vr_wipe), as the other wipes are, not a
+// flat layout closing on the HUD panel in front of the lit world.  On the
+// virtual screen, as drawn.
+void WipeKoopa::draw() const {
+    if (MR::isDead(this)) {
+        return;
+    }
+    f32 closed = 0.0f;
+    if (isClose()) {
+        closed = 1.0f;
+    } else if (isWipeOut()) {
+        J3DFrameCtrl* ctrl = MR::getAnimCtrl(this, 0);
+        closed = ctrl->getEnd() > 0 ? ctrl->getFrame() / ctrl->getEnd() : 0.0f;
+    }
+    if (closed > 0.0f) {
+        port_vr_wipe(0, closed, 0x000000);
+    }
+    if (port_vr_diorama()) {
+        return;
+    }
+    LayoutActor::draw();
+}
+#endif
+
 void WipeKoopa::exeWait() {
 }
 

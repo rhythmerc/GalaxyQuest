@@ -37,6 +37,7 @@ struct ShaderUid {
     uint32_t zTex;        // BP 0xF5: Z texture type (bits 0-1) and op (bits 2-3)
     uint32_t cutaway;     // VR cutaway variant (see gpu::EyeView); has a discard
     uint32_t screenTexGens;  // bit n: texgen n maps positions to their screen position (VR: the eye's)
+    uint32_t envTexGens;     // bit n: texgen n maps view-space normals (an environment map; VR: the eye's)
     // Multiview (GL_OVR_multiview2): both VR eyes in one pass, into the
     // layers of an array target; the eye's data is picked by the view.
     uint32_t multiview;

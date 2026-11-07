@@ -133,7 +133,7 @@ bool sTailDone = false;  // the milestone tail: 10 s before the tape's end
 size_t sLiveSyncs = 0;
 uint64_t sLiveFrames = 0;
 bool sEnded = false;
-uint64_t sMissed = 0, sSkipped = 0, sHeld = 0;
+uint64_t sMissed = 0, sSkipped = 0, sHeld = 0, sPins = 0;
 int sMissLogs = 0;
 bool sDrifted = false;
 uint64_t sDriftFrames = 0;
@@ -265,7 +265,8 @@ void summaryLocked() {
              (unsigned long long)sLiveFrames, sCur, sTape.size() - 1, sEnded ? " (the end)" : "", (unsigned long long)sMissed,
              (unsigned long long)sSkipped, (unsigned long long)sHeld,
              sDrifted ? "Mario drifted off the tape" : "Mario stayed on the tape");
-    if (sDrifted) port_log("replay: drift on %llu frames, at most %.1f units", (unsigned long long)sDriftFrames, sDriftMax);
+    if (sDrifted) port_log("replay: drift on %llu frames, at most %.1f units; %llu put back on the tape (PETARI_REPLAY_PIN)", (unsigned long long)sDriftFrames, sDriftMax,
+                           (unsigned long long)sPins);
 }
 
 }  // namespace
@@ -435,18 +436,18 @@ void port_replay_sync(const char* what) {
     sCursor = s.pos;
 }
 
-void port_replay_player(float x, float y, float z) {
+int port_replay_player(float x, float y, float z, float* pin) {
     PortHostAllocScope hostHeap;  // the tape is no game memory (heap_routing.h)
-    if (sMode == kOff || !onGameThread()) return;
+    if (sMode == kOff || !onGameThread()) return 0;
     std::lock_guard<std::mutex> lock(sLock);
     float p[3] = {x, y, z};
     if (sMode == kRecording) {
         writeLocked(kPlayer, 0, p, sizeof(p));
-        return;
+        return 0;
     }
-    if (sEnded) return;
+    if (sEnded) return 0;
     const TapeFrame& f = sTape[sCur];
-    if (!f.hasPlayer) return;
+    if (!f.hasPlayer) return 0;
     float d = sqrtf((x - f.player[0]) * (x - f.player[0]) + (y - f.player[1]) * (y - f.player[1]) + (z - f.player[2]) * (z - f.player[2]));
     if (d > 1.0f) {
         sDriftFrames++;
@@ -457,7 +458,17 @@ void port_replay_player(float x, float y, float z) {
                      (unsigned long long)sLiveFrames, x, y, z, f.player[0], f.player[1], f.player[2], d);
             port_test_mark("drift", "");
         }
+        // Pinned: back onto the tape (the headset's arithmetic differs from
+        // the desktop's in the last bits, and a gravity edge makes that
+        // units within seconds), so a replay reaches its later marks.
+        static const bool sPin = getenv("PETARI_REPLAY_PIN") != nullptr && atoi(getenv("PETARI_REPLAY_PIN")) != 0;
+        if (sPin && pin != nullptr) {
+            sPins++;
+            memcpy(pin, f.player, sizeof(f.player));
+            return 1;
+        }
     }
+    return 0;
 }
 
 void port_replay_mark(void) {

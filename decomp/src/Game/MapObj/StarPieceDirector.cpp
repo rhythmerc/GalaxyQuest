@@ -484,7 +484,19 @@ bool StarPieceShooter::shoot() {
 }
 
 bool StarPieceShooter::tryShoot() {
-    if (!((!StarPointerFunction::isOnScreenEdge(_A0) || MR::isStarPointerInScreen(_A0)) && MR::isStarPointerValid(_A0) && MR::getStarPieceNum() > 0 &&
+    bool aimed = !StarPointerFunction::isOnScreenEdge(_A0) || MR::isStarPointerInScreen(_A0);
+#ifdef TARGET_PC
+    // Off the screen the cursor stays where it was: the Wii's had run to the
+    // screen's edge on the way, which stops shots, but the VR pointer is gone
+    // where the right grip was let go.  So the pointer must be there: the
+    // aim ray in the diorama (none without the grip), else the cursor on
+    // the screen.
+    if (_A0 == WPAD_CHAN0) {
+        f32 o[3], d[3];
+        aimed = port_vr_pointer_in_world() ? port_vr_pointer_ray(o, d) != 0 : MR::isStarPointerInScreen(_A0);
+    }
+#endif
+    if (!(aimed && MR::isStarPointerValid(_A0) && MR::getStarPieceNum() > 0 &&
           MR::isEnableStarPointerShootStarPiece(_A0) && (_A0 != 0 || !MR::isStarPointer1PInvalid2PValidMode()))) {
         _90 = nullptr;
         _94 = 999999.9f;

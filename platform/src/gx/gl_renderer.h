@@ -141,6 +141,8 @@ struct EyeView {
 //    (PORT_GX_MARK_FETCH_*) is left out: the draw reads the framebuffer
 //    (GL_EXT_shader_framebuffer_fetch, where the GPU has it).
 void setShadowPrepass(bool on);
+// Mario left out of the VR eyes (the first-person view: he is where you stand).
+void setHidePlayer(bool on);
 void setShadowFetch(bool on);
 // Mario's shadow outline apart (setShadowPrepass) in a target covering the
 // whole frame from its lower left corner instead of just what it copies: no

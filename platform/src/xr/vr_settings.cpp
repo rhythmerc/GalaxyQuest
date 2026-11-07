@@ -269,6 +269,7 @@ const Item kDevItems[] = {
     {"dev_pointer_saturation", "Saturation", "From white (0) to full colour", kStepper, 0.0f, 1.0f, 0.05f, "%.2f", pointerTinted},
     {"dev_pointer_brightness", "Brightness", "Of the pointer's colour", kStepper, 0.1f, 1.0f, 0.05f, "%.2f", pointerTinted},
     {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
+    {"dev_first_person", "First person", "Rough, for fun: you are Mario, life size", kSwitch},
 };
 // (The camera's values, and where each place has its own, are in the camera
 // editor: a long press of the Menu button, vr_editor.cpp.)

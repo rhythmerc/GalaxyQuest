@@ -35,6 +35,7 @@ bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
 std::atomic<bool> gShadowPrepass{false}, gShadowFetch{true}, gShadowStripFull{false};
+std::atomic<bool> gHidePlayer{false};  // setHidePlayer: the first-person view leaves Mario out of the VR eyes
 // requestEyeCopyDump: the next VR render dumps its copies into this folder.
 std::atomic<bool> gEyeDumpRequested{false};
 std::mutex gEyeDumpLock;
@@ -3111,7 +3112,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             gs.forget();
             continue;
         }
-        if (!it.program || !it.idxCount) {
+        if (!it.program || !it.idxCount || (it.player && vrEye && gHidePlayer.load())) {
             continue;
         }
         bindCur();
@@ -3268,6 +3269,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
 static Renderer::Impl* sImpl;
 
 void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
+void setHidePlayer(bool on) { gHidePlayer.store(on); }
 void setShadowFetch(bool on) { gShadowFetch.store(on); }
 void setShadowStripFull(bool on) { gShadowStripFull.store(on); }
 

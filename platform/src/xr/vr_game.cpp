@@ -474,6 +474,13 @@ bool sDevFoveaCorner = false;
 // (gpu::setEyeMask) so nothing is shaded there.
 bool sDevVisibilityMask = false;
 bool sDevFlightFollow = false;  // launch star flights always followed, never shown whole (port_vr_flight_follow)
+// A rough first-person view, for fun (the Dev tab's dev_first_person; a
+// global switch only, never a place's): life size, Mario's feet on the
+// floor under you, the horizon level, the stick going where you look.
+bool sDevFirstPerson = false;
+bool sFirstPersonShown = false;
+xm::Vec3 sFpForward{0, 0, -1};   // the world's direction ahead in the stage (-Z), level
+xm::Vec3 sFpOrigin{0, 0, 0};     // where Mario's feet are in the stage (the floor under the head as it began)
 std::vector<float> sMaskTangent[2];  // x, y per vertex, three a triangle
 bool sOwnFovKnown[2] = {false, false};
 float sOwnFov[2][4];  // tangents: left, right, down, up
@@ -1062,6 +1069,17 @@ void publishCullView(const vr::FrameInfo& frame, const gpu::CameraInfo& cam) {
         }
     }
     sMoveValid = !sVanillaShown;  // vanilla: the game's own camera-relative moves
+    if (sFirstPersonShown) {
+        // First person: the stick goes where you look (level).
+        xm::Vec3 f = fwd;
+        f.y = 0.0f;
+        if (xm::length(f) > 1e-3f) {
+            sMoveForward = xm::normalize(f);
+            sMoveUp = {0, 1, 0};
+            sMoveRight = xm::normalize(xm::cross(sMoveForward, sMoveUp));
+            sMoveValid = true;
+        }
+    }
     // Both eyes' field of view plus a margin for head motion before the next
     // game frame is shown.
     sCullTanX = frame.cullTanX * 1.35f;
@@ -1426,6 +1444,7 @@ vr::Setting sSettings[] = {
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
     {"dev_visibility_mask", 0.0f, 1.0f, 0.0f, FLAG(sDevVisibilityMask)},
     {"dev_flight_follow", 0.0f, 1.0f, 0.0f, FLAG(sDevFlightFollow)},
+    {"dev_first_person", 0.0f, 1.0f, 0.0f, FLAG(sDevFirstPerson)},
     {"dev_vanilla_camera", 0.0f, 1.0f, 0.0f, FLAG(sDevVanilla)},
     {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
     {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},
@@ -1578,6 +1597,13 @@ bool highClocks() { return sHighClocks; }
 bool symmetricFov() { return sSymmetricFov; }
 bool spaceWarp() { return sSpaceWarp; }
 bool snapTurn(int dir) {
+    if (sFirstPersonShown && dir != 0) {
+        // First person: the world turned round you, 45 degrees.
+        float a = (dir > 0 ? 1.0f : -1.0f) * 0.78539816f;
+        xm::Vec3 f = sFpForward, side = xm::cross(xm::Vec3{0, 1, 0}, f);  // (to the left)
+        sFpForward = xm::normalize(f * cosf(a) - side * sinf(a));
+        return true;
+    }
     if (!sVrMode || !sRig.valid || sRigParams.turnWithCamera || dir == 0) return false;
     sRig.pendingTurn += (dir > 0 ? 1.0f : -1.0f) * 0.78539816f;
     port_log("vr: snap turn %s", dir > 0 ? "right" : "left");
@@ -2411,6 +2437,9 @@ void beginFrame(const FrameInfo& frame) {
     float room = sPassthrough && sPassAvailable && sGiantScreen && !sShownVrMode ? 1.0f : 0.0f;
     sPassAmount = room > sPassAmount ? fminf(room, sPassAmount + dt / 0.3f) : fmaxf(room, sPassAmount - dt / 0.3f);
     sVanillaShown = false;
+    bool fpWas = sFirstPersonShown;
+    sFirstPersonShown = false;
+    gpu::setHidePlayer(false);  // (the first-person view sets it again below)
     if (sVrMode && (r.camera().flags & PORT_GX_CAMERA_MENU)) {
         // The title and file select are composed for the game camera, with
         // things close in front of it: shown from it, as a 3D scene round
@@ -2439,6 +2468,41 @@ void beginFrame(const FrameInfo& frame) {
         sCutAmount = 0.0f;
         std::lock_guard<std::mutex> lock(sCullLock);
         sCullValid = false;  // the game culls with its own camera, which this is
+    } else if (sVrMode && sDevFirstPerson && (r.camera().flags & PORT_GX_CAMERA_PLAYER)) {
+        // First person (rough, for fun): life size (a game unit a
+        // centimetre), Mario's feet on the floor where you stood as it
+        // began, so your eyes are your own height above them; the world's up
+        // held as the up (a level horizon), its facing turned only by snap
+        // turns; Mario left out of the eyes.  Jumps carry you with him.
+        const gpu::CameraInfo& cam = r.camera();
+        const float kUnit = 0.01f;           // metres a game unit
+        const float kCentreToFeet = 70.0f;   // Mario's centre above his feet, game units
+        xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
+        xm::Vec3 up{0, 1, 0};
+        if (!fpWas) {
+            xm::Vec3 f{cam.playerFront[0], 0.0f, cam.playerFront[2]};
+            sFpForward = xm::length(f) > 1e-3f ? xm::normalize(f) : xm::Vec3{0, 0, -1};
+            sFpOrigin = {head.x, 0.0f, head.z};
+            port_log("vr: first person on");
+        }
+        sFirstPersonShown = true;
+        gpu::setHidePlayer(true);
+        xm::Vec3 feet = xm::Vec3{cam.player[0], cam.player[1], cam.player[2]} - up * kCentreToFeet;
+        xm::Vec3 rgt = xm::normalize(xm::cross(sFpForward, up)), back = sFpForward * -1.0f;
+        xm::Mat4 rot = xm::Mat4::identity();
+        rot.at(0, 0) = rgt.x, rot.at(0, 1) = rgt.y, rot.at(0, 2) = rgt.z;
+        rot.at(1, 0) = up.x, rot.at(1, 1) = up.y, rot.at(1, 2) = up.z;
+        rot.at(2, 0) = back.x, rot.at(2, 1) = back.y, rot.at(2, 2) = back.z;
+        xm::Mat4 stageFromWorld = xm::translation(sFpOrigin) * xm::scale(kUnit) * rot * xm::translation(feet * -1.0f);
+        sStageFromView = stageFromWorld * xm::inverse(xm::fromRows3x4(cam.view));
+        sStageScale = kUnit;
+        sWorldFromStage = xm::inverse(stageFromWorld);
+        sVanillaShown = true;  // (rays and culling through sWorldFromStage)
+        sRig.valid = false;    // the diorama starts afresh when switched back
+        sRig.turnRate = 0.0f;
+        sVignette = 0.0f;
+        sCutAmount = 0.0f;
+        publishCullView(frame, cam);
     } else if (sVrMode && sDevVanilla) {
         // The vanilla camera: the game camera at the head (the stage's
         // origin), looking ahead; nothing smoothed, levelled or held.

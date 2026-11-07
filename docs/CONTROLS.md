@@ -375,6 +375,14 @@ into `platform/data/vr_camera.txt` in the repository.
 **Dev** (the button beside *Defaults*): switches for comparing ways of
 rendering, saved like the rest (`dev_*` lines).
 
+- **First person** (off; developer builds): a rough first-person view, for
+  fun: you are Mario, life size (a game unit a centimetre), his feet on the
+  floor where you stood as you switched it on, so you look out from your
+  own height; the horizon level; the stick goes where you look; the right
+  stick's snap turns turn the world round you; A jumps, and you with him.
+  The controllers, the laser and star bits work as usual; Mario himself is
+  not drawn. A global switch only: never a place's.
+
 - **Shadow outline apart** (off): Mario's shadow outline is drawn before
   the eyes' picture instead of in its corner, sparing the GPU a break
   (about 0.7 ms). Off by default since 2026-11-06: with it on, his shadow

@@ -216,6 +216,7 @@ const Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},
     {"foveation", "Foveated rendering", "Less detail at the edges of the view, for speed", kStepper, 0.0f, 3.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
      foveationText},
+    {"msaa", "Anti-aliasing", "2x MSAA: smoother edges", kSwitch},
     {"min_resolution", "Lowest resolution", nullptr, kStepper, 0.5f, 1.25f, 0.05f, "%.2f", nullptr, hintScale},
     {"resolution", "Highest resolution", "Used while the GPU has time to spare", kStepper, 0.5f, 2.0f, 0.05f, "%.2f"},
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},

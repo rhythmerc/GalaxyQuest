@@ -241,8 +241,9 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Foveated rendering** (Medium by default; Off, Low, Medium, High) draws
   the edges of the view in less detail than the middle, where the lenses
   blur it anyway, so the GPU has more time for the rest. Higher saves more
-  but the edges look softer. (The anti-aliasing switch that was here, broken
-  on Quest, is now only in the ini file.)
+  but the edges look softer.
+- **Anti-aliasing** (on by default) smooths the diorama's edges with 2x
+  MSAA. It takes effect at once, to compare.
 - **Lowest resolution** (0.80 by default) is as far as the game may lower
   its render resolution when the GPU is busy; "Now" shows the resolution it
   renders at. 1.00 is Meta's standard eye size. Higher stays sharper, but

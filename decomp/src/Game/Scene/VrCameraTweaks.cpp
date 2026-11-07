@@ -1,0 +1,128 @@
+#include "Game/Scene/VrCameraTweaks.hpp"
+
+#ifdef TARGET_PC
+#include <stdlib.h>
+#include <string.h>
+
+namespace {
+    const s32 kMaxEntries = 256;
+    VrTweaks::Entry sEntries[kMaxEntries];
+    s32 sCount = 0;
+    u32 sVersion = 0;
+
+    s32 groupOf(const char* behaviour) {
+        if (strncmp(behaviour, "tower", 5) == 0) return VrTweaks::kTower;
+        if (strncmp(behaviour, "fixed-view", 10) == 0 || strncmp(behaviour, "view", 4) == 0) return VrTweaks::kView;
+        if (strncmp(behaviour, "level", 5) == 0) return VrTweaks::kLevel;
+        if (strncmp(behaviour, "planet", 6) == 0) return VrTweaks::kPlanet;
+        return -1;
+    }
+
+    // "c:000a" (or "000a"): the camera area's number; -1 if it isn't one.
+    s32 areaNumber(const char* text) {
+        if (text[0] == 'c' && text[1] == ':') text += 2;
+        char* end = nullptr;
+        long n = strtol(text, &end, 16);
+        return end != text ? (s32)n : -1;
+    }
+
+    // The next whitespace-separated word of `line` into `out`.
+    const char* word(const char* line, char* out, s32 size) {
+        while (*line == ' ' || *line == '\t') line++;
+        s32 n = 0;
+        while (*line && *line != ' ' && *line != '\t' && *line != '\n' && *line != '\r') {
+            if (n < size - 1) out[n++] = *line;
+            line++;
+        }
+        out[n] = 0;
+        return line;
+    }
+
+    void parse(const char* text) {
+        sCount = 0;
+        s32 lineNo = 0;
+        while (text && *text) {
+            const char* end = strchr(text, '\n');
+            s32 len = end ? (s32)(end - text) : (s32)strlen(text);
+            char line[512];
+            if (len > (s32)sizeof(line) - 1) len = sizeof(line) - 1;
+            memcpy(line, text, len);
+            line[len] = 0;
+            text = end ? end + 1 : nullptr;
+            lineNo++;
+            char* hash = strchr(line, '#');
+            if (hash) *hash = 0;
+            char stage[48], zone[48], areas[128], behaviour[24];
+            const char* p = word(line, stage, sizeof(stage));
+            if (!stage[0]) continue;
+            p = word(p, zone, sizeof(zone));
+            p = word(p, areas, sizeof(areas));
+            p = word(p, behaviour, sizeof(behaviour));
+            s32 group = groupOf(behaviour);
+            if (!zone[0] || !areas[0] || group < 0 || sCount >= kMaxEntries) {
+                port_log("vr tweaks: line %d not understood: %s", lineNo, line);
+                continue;
+            }
+            VrTweaks::Entry& e = sEntries[sCount++];
+            memset(&e, 0, sizeof(e));
+            strcpy(e.stage, stage);
+            strcpy(e.zone, zone);
+            strcpy(e.behaviour, behaviour);
+            e.group = group;
+            e.eye = -1;
+            if (strcmp(areas, "-") != 0) {
+                char* save = areas;
+                while (save && *save && e.areaCount < 8) {
+                    char* comma = strchr(save, ',');
+                    if (comma) *comma = 0;
+                    s32 n = areaNumber(save);
+                    if (n >= 0) e.areas[e.areaCount++] = (u16)n;
+                    save = comma ? comma + 1 : nullptr;
+                }
+            }
+            // key=value parameters.
+            char param[64];
+            for (p = word(p, param, sizeof(param)); param[0]; p = word(p, param, sizeof(param))) {
+                if (strncmp(param, "eye=", 4) == 0) e.eye = areaNumber(param + 4);
+            }
+            if (e.group == VrTweaks::kView && strcmp(e.behaviour, "fixed-view") == 0 && e.eye < 0) {
+                e.eye = e.areaCount > 0 ? e.areas[0] : -1;
+            }
+        }
+        port_log("vr tweaks: %d entries", sCount);
+    }
+}  // namespace
+
+namespace VrTweaks {
+    void update() {
+        u32 v = port_vr_tweaks_version();
+        if (v != sVersion) {
+            sVersion = v;
+            parse(port_vr_tweaks_text());
+        }
+    }
+
+    const Entry* find(s32 group, const char* stage, const char* zone, s32 area) {
+        const Entry* found = nullptr;
+        for (s32 i = 0; i < sCount; i++) {
+            const Entry& e = sEntries[i];
+            if (e.group != group) continue;
+            if (strcmp(e.stage, "*") != 0 && (stage == nullptr || strcmp(e.stage, stage) != 0)) continue;
+            if (strcmp(e.zone, "*") != 0 && (zone == nullptr || strcmp(e.zone, zone) != 0)) continue;
+            if (e.areaCount > 0) {
+                bool in = false;
+                for (s32 k = 0; k < e.areaCount; k++) in = in || e.areas[k] == area;
+                if (!in) continue;
+            }
+            found = &e;
+        }
+        return found;
+    }
+
+    bool isOn(const Entry* entry) {
+        if (entry == nullptr) return false;
+        size_t n = strlen(entry->behaviour);
+        return !(n > 4 && strcmp(entry->behaviour + n - 4, "-off") == 0) && strcmp(entry->behaviour, "planet-auto") != 0;
+    }
+}  // namespace VrTweaks
+#endif

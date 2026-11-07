@@ -1230,6 +1230,11 @@ void updateInput(App& a, XrTime time) {
         bool both = getBool(a, a.stickClickAction, a.handPath[0]) && getBool(a, a.stickClickAction, a.handPath[1]);
         if (both && !sMarkHeld) {
             port_replay_mark();
+            // Where it was made (stage, zone, camera area, gravity, the
+            // camera tweaks applied), so a mark can be read from the log.
+            char where[320];
+            port_vr_context_text(where, sizeof(where));
+            port_log("vr event: mark at %s", where);
             for (int h = 0; h < 2; h++) {
                 XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO};
                 hi.action = a.hapticAction;
@@ -2363,6 +2368,20 @@ void startRecording() {
     }
     if (!folder.empty()) {
         port_replay_record(folder.c_str(), gSaveRoot.c_str(), vr::settingsPath().c_str());
+        // The camera tweaks' overlay beside the settings, if any, with them
+        // (tools/replay.sh plays the recording back with it).
+        std::string ini = vr::settingsPath();
+        size_t slash = ini.find_last_of('/');
+        std::string overlay = (slash == std::string::npos ? std::string(".") : ini.substr(0, slash)) + "/vr_camera.txt";
+        if (FILE* in = fopen(overlay.c_str(), "rb")) {
+            if (FILE* out = fopen((folder + "/vr_camera.txt").c_str(), "wb")) {
+                char buf[4096];
+                size_t n;
+                while ((n = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, n, out);
+                fclose(out);
+            }
+            fclose(in);
+        }
         // The session's log beside its tape (log.txt): the system log keeps
         // only minutes, and is gone with the headset off.
         port_log_mirror((folder + "/log.txt").c_str());

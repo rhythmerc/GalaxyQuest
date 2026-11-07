@@ -1468,6 +1468,7 @@ void applySettingOverrides() {
 void loadSettings(const char* path) {
     takeDefaults();
     sSettingsPath = path;
+    setTweaksOverlayDir(path);  // the camera tweaks' overlay beside it
     FILE* f = fopen(path, "r");
     if (!f) {
         applySettingOverrides();

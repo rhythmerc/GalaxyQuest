@@ -310,6 +310,16 @@ A tab with more settings than fit scrolls: a bar with a chevron above or
 below the rows shows there are more; click it, or push the right stick up
 or down while pointing at the panel.
 
+**Camera** (beside *Dev*) starts with the camera inspector: where Mario is
+(stage, zone and camera area; the game camera's area and type; the kind of
+gravity he stands in) and switches for the camera tweaks there: *Horizon
+here* (Gravity: following his; Faces: a horizon for each side of a disc;
+Entrance: the up he landed in the zone with), *Small planet view here*,
+*Turn round the tower here* (in a tower camera's area) and *Fixed view
+here*. Each writes a line to `vr_camera.txt` beside `petari_vr.ini`, which
+applies within a second and comes back with the session's replay; lines
+worth keeping move into `platform/data/vr_camera.txt` in the repository.
+
 **Dev** (the button beside *Defaults*): switches for comparing ways of
 rendering, saved like the rest (`dev_*` lines).
 

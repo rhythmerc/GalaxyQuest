@@ -1,0 +1,37 @@
+# GalaxyQuest VR camera tweaks (docs/TECHNICAL.md, "Camera tweaks").
+#
+# One per line:  <stage> <zone> <areas> <behaviour> [key=value ...]
+#   stage      the stage's name (EggStarGalaxy), or * for any
+#   zone       the zone's name (DiskGardenZone), or * for any
+#   areas      camera areas, comma-separated (c:000a,c:000b), or - for any
+#   behaviour  one of
+#     tower           turn round the structure the game camera circles
+#                     (CAM_TYPE_*TOWER areas; the game camera's own area)
+#     tower-off
+#     fixed-view      the room held still, from camera area `eye`'s fixed
+#                     eye (CAM_TYPE_EYEPOS_FIX), eye=c:000a; the areas are
+#                     the room's (Mario's camera area)
+#     view-off
+#     level-faces     a horizon for each face (the zone's up and down),
+#                     turning with Mario round the edge
+#     level-entrance  the up Mario had on first landing in the zone, held
+#     level-off
+#     planet-off      no small planet view here (the zone at Mario)
+#     planet-auto
+# Later lines win over earlier ones in the same group (tower, view,
+# level, planet): the overlay written by the Dev tab's inspector
+# (vr_camera.txt beside petari_vr.ini) comes after this file.  The zone
+# and area names are as `vr context` lines log them (and PETARI_CUBEDUMP).
+
+# Comet Observatory: the domed tower (replay 20261106-120032, mark 1).
+AstroGalaxy * c:000c tower
+
+# Good Egg's walled room: c:000a the room, c:000b and c:000c its side walls
+# (replays 20261106-130451 mark 3, 20261106-150902 marks 1-3).
+EggStarGalaxy MysteryGravityRoomZone c:000a,c:000b,c:000c fixed-view eye=c:000a
+# Good Egg's first planet: a disc with a pillar under it (20261106-150902, 4-6).
+EggStarGalaxy DiskGardenZone - level-faces
+# Its bean planet and disc planetoid (20261106-172050, marks 7 and 15).
+EggStarGalaxy SoramameZone - level-faces
+# The flip panels' bent walkway: level to its entrance (mark 13).
+EggStarGalaxy EggStarFlipPanelZone - level-entrance

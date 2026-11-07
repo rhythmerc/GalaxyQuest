@@ -118,7 +118,24 @@ file(GLOB_RECURSE PLATFORM_SRCS CONFIGURE_DEPENDS
   ${CMAKE_SOURCE_DIR}/platform/src/*.c
   ${CMAKE_SOURCE_DIR}/platform/src/*.cpp)
 
+# The VR camera tweaks' built-in table (platform/data/vr_camera.txt), compiled
+# in as a string (platform/src/xr/vr_tweaks.cpp); editing it reconfigures.
+set(VR_CAMERA_DATA ${CMAKE_SOURCE_DIR}/platform/data/vr_camera.txt)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${VR_CAMERA_DATA})
+file(READ ${VR_CAMERA_DATA} VR_CAMERA_TEXT)
+set(VR_CAMERA_INC "R\"VRCAMERA(${VR_CAMERA_TEXT})VRCAMERA\"\n")
+set(VR_CAMERA_INC_PATH ${CMAKE_BINARY_DIR}/generated/vr_camera_default.inc)
+if(EXISTS ${VR_CAMERA_INC_PATH})
+  file(READ ${VR_CAMERA_INC_PATH} VR_CAMERA_INC_OLD)
+else()
+  set(VR_CAMERA_INC_OLD "")
+endif()
+if(NOT VR_CAMERA_INC_OLD STREQUAL VR_CAMERA_INC)
+  file(WRITE ${VR_CAMERA_INC_PATH} "${VR_CAMERA_INC}")
+endif()
+
 add_library(game SHARED $<TARGET_OBJECTS:decomp> ${PLATFORM_SRCS})
+target_include_directories(game PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_include_directories(game PRIVATE ${DECOMP_INCLUDES})
 target_include_directories(game PRIVATE ${CMAKE_SOURCE_DIR}/third_party/cgltf)
 target_compile_definitions(game PRIVATE ${PORT_DEFS} PORT_PLATFORM_CODE=1)

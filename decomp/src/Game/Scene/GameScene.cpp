@@ -46,6 +46,7 @@
 #include "Game/AreaObj/AreaForm.hpp"
 #include "Game/AreaObj/AreaObj.hpp"
 #include "Game/AreaObj/CubeCamera.hpp"
+#include "Game/Scene/VrCameraTweaks.hpp"
 #include "Game/Camera/CameraParamChunkHolder.hpp"
 #include "Game/Camera/CameraParamChunkID.hpp"
 #include "Game/Util/AreaObjUtil.hpp"
@@ -1043,70 +1044,42 @@ void GameScene::draw3D() const {
         cam[27] = cam[28] = cam[29] = 0.0f;
         cam[30] = cam[31] = cam[32] = 0.0f;
         cam[33] = 0.0f;
-        // The game camera turning round a structure (the CAM_TYPE_*TOWER
-        // cameras, set in the stage's camera areas), in the areas chosen
-        // below: the diorama turns round it with Mario too.  Not every tower
-        // camera: the whole Comet Observatory is one, and the world turning
-        // all through it was uncomfortable; each is chosen where the
-        // structure otherwise comes between the player and Mario.  The axis
-        // comes from the area's camera parameters, as each of those cameras
-        // takes it.  (Stage, camera area as the event log names it: "vr
-        // event: camera game CAM_TYPE_TOWER c:000c".)
-        static const struct {
-            const char* stage;
-            const char* area;
-        } kTurnRound[] = {
-            {"AstroGalaxy", "c:000c"},  // the Observatory's domed tower (replay 20261106-120032, mark 1)
-        };
-        // A fixed view, in the rooms chosen below: the diorama shows the room
-        // as the game camera's fixed eye there sees it, held still but for
-        // the head, from as soon as Mario is in any of the room's camera
-        // areas (also through a pipe's exit camera, and on its side walls,
-        // whose own fixed cameras look from elsewhere).  Set once as he
-        // comes in (fixedRoomView).
-        // (Camera area numbers repeat from zone to zone: each is the zone's.)
-        static const struct {
-            const char* stage;
-            const char* zone;
-            u16 view;      // the camera area whose fixed eye the view is taken from
-            u16 areas[4];  // the room's camera areas (0xffff: no more)
-        } kFixedView[] = {
-            // Good Egg's walled room: c:000a the room, c:000b and c:000c its
-            // side walls (replays 20261106-130451 mark 3, 20261106-150902
-            // marks 1-3).
-            {"EggStarGalaxy", "MysteryGravityRoomZone", 0x000a, {0x000a, 0x000b, 0x000c, 0xffff}},
-        };
-        // Level, in the zones chosen below: the diorama holds a horizon there
-        // instead of following Mario's gravity everywhere, so the world does
-        // not tilt as he walks up walls, round bends and under things; its
-        // yaw and pitch stay the diorama's own.  Two ways (below, where his
-        // gravity is known):
-        // - faces: a horizon for each face of a disc (the zone's up and
-        //   down), turning with him round its rim; held while he is on other
-        //   gravity (a pillar's, a platform's);
-        // - entrance: the up he had coming into the zone, held all through.
-        // (PETARI_CUBEDUMP=1 logs the zones' names.)
+        // The camera tweaks (VrTweaks: platform/data/vr_camera.txt and the
+        // inspector's overlay; docs/TECHNICAL.md, "Camera tweaks") say where
+        // the diorama does what:
+        // - tower: turns round a structure the game camera circles (the
+        //   CAM_TYPE_*TOWER cameras), with Mario, as that camera does; not
+        //   every tower camera (the whole Comet Observatory is one, and the
+        //   world turning all through it was uncomfortable).  The axis comes
+        //   from the area's camera parameters, as each of those cameras
+        //   takes it.  Keyed by the game camera's own area.
+        // - fixed-view: a room held still, as the game camera's fixed eye
+        //   there sees it (fixedRoomView), from as soon as Mario is in any
+        //   of the room's camera areas (also through a pipe's exit camera,
+        //   and on its side walls, whose own fixed cameras look from
+        //   elsewhere).  Keyed by the camera area at Mario.
+        // - level-faces / level-entrance: a horizon held instead of
+        //   following Mario's gravity everywhere (below, where his gravity
+        //   is known): one for each face of a disc (the zone's up and down)
+        //   turning with him round its rim, or the up he had on first landing
+        //   in the zone.  Keyed by his zone.
+        // - planet-off: no small planet view in his zone.
+        // (Camera area numbers repeat from zone to zone: each is the zone's.
+        // PETARI_CUBEDUMP=1 and the "vr context" lines name them.)
         enum { kLevelFaces, kLevelEntrance };
-        static const struct {
-            const char* stage;
-            const char* zone;
-            s32 mode;
-        } kLevelZones[] = {
-            // Good Egg's first planet: a disc with a pillar, walked on both
-            // faces, the pillar's sides and round the rim (replay
-            // 20261106-150902, marks 4-6).
-            {"EggStarGalaxy", "DiskGardenZone", kLevelFaces},
-            // Good Egg's green planets: the disc planetoid (replay
-            // 20261106-172050, mark 15) and the green planet (mark 7).
-            {"EggStarGalaxy", "SoramameZone", kLevelFaces},
-            // The flip panels' bent walkway: level to its entrance (mark 13).
-            {"EggStarGalaxy", "EggStarFlipPanelZone", kLevelEntrance},
-        };
-        // In a level zone (kLevelZones), its mode, and the zone's up.
+        // In a level zone, its mode, and the zone's up.
         static bool sLevelZone = false;
         static s32 sLevelMode = kLevelFaces;
         static s32 sLevelZoneId = -1;
         static bool sLevelEntered = false;  // just came into it (the entrance's up is taken)
+        static bool sPlanetOff = false;     // no small planet view where Mario is (planet-off)
+        // Where Mario is and what applies there (port_vr_set_context): the
+        // inspector, marks and the "vr context" log lines.
+        static PortVrContext sContext;
+        static u32 sContextFrames = 0;
+        memset(&sContext, 0, sizeof(sContext));
+        sContext.frame = ++sContextFrames;
+        sContext.area = -1;
         static TVec3f sLevelUp(0.0f, 1.0f, 0.0f);
         cam[34] = cam[35] = cam[36] = 0.0f;
         cam[37] = 0.0f;
@@ -1136,10 +1109,13 @@ void GameScene::draw3D() const {
             const char* type = chunk != nullptr ? director->mHolder->getNameStrOf(chunk->mCameraTypeIndex) : nullptr;
             const char* area = chunk != nullptr && chunk->mParamChunkID != nullptr ? chunk->mParamChunkID->mName : nullptr;
             const char* stage = MR::getCurrentStageName();
-            bool chosen = false;
-            for (const auto& c : kTurnRound) {
-                chosen = chosen || (area != nullptr && stage != nullptr && strcmp(area, c.area) == 0 && strcmp(stage, c.stage) == 0);
-            }
+            VrTweaks::update();
+            // The game camera's own area: its zone and number (a cube
+            // area's chunk, "c:000c"; -1 for others).
+            const char* cameraZone = chunk != nullptr && chunk->mParamChunkID != nullptr ? MR::getZoneNameFromZoneId(chunk->mParamChunkID->mZoneID) : nullptr;
+            s32 cameraAreaId = area != nullptr && area[0] == 'c' && area[1] == ':' ? (s32)strtol(area + 2, nullptr, 16) : -1;
+            const VrTweaks::Entry* towerTweak = VrTweaks::find(VrTweaks::kTower, stage, cameraZone, cameraAreaId);
+            bool chosen = cameraAreaId >= 0 && VrTweaks::isOn(towerTweak);
             // Debug: PETARI_CUBEDUMP=1 logs the camera areas within 20000
             // units once Mario is in a stage (id, camera type, centre, size),
             // and each camera area he goes into, to choose them for the
@@ -1176,36 +1152,42 @@ void GameScene::draw3D() const {
                 }
             }
             // The room Mario is in: by the camera area where he is (the
-            // camera's own area may still be another's, or an event's).
+            // camera's own area may still be another's, or an event's).  The
+            // room is its fixed eye's camera area in its zone.
             static s32 sFixedRoom = -1;
             static TVec3f sFixedEye(0.0f, 0.0f, 0.0f), sFixedCentre(0.0f, 0.0f, 0.0f), sFixedUp(0.0f, 1.0f, 0.0f);
             s32 room = -1;
             const CubeCameraArea* at = MR::isExistMario() ? static_cast< const CubeCameraArea* >(MR::getAreaObj("CubeCamera", *MR::getPlayerPos())) : nullptr;
             const char* zone = at != nullptr ? MR::getZoneNameFromZoneId(at->mZoneID) : nullptr;
-            if (at != nullptr && at->isValidCameraID() && stage != nullptr && zone != nullptr) {
-                for (s32 i = 0; i < (s32)(sizeof(kFixedView) / sizeof(kFixedView[0])) && room < 0; i++) {
-                    if (strcmp(stage, kFixedView[i].stage) != 0 || strcmp(zone, kFixedView[i].zone) != 0) continue;
-                    for (s32 k = 0; k < 4 && kFixedView[i].areas[k] != 0xffff; k++) {
-                        if (kFixedView[i].areas[k] == at->getCameraID()) room = i;
-                    }
-                }
+            s32 atId = at != nullptr && at->isValidCameraID() ? (s32)at->getCameraID() : -1;
+            const VrTweaks::Entry* viewTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kView, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* levelTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kLevel, stage, zone, atId) : nullptr;
+            const VrTweaks::Entry* planetTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kPlanet, stage, zone, atId) : nullptr;
+            if (atId >= 0 && VrTweaks::isOn(viewTweak) && viewTweak->eye >= 0) {
+                room = ((s32)at->mZoneID << 16) | viewTweak->eye;
             }
             if (room >= 0 && room != sFixedRoom) {
-                if (fixedRoomView(kFixedView[room].view, at->mZoneID, &sFixedEye, &sFixedCentre, &sFixedUp)) {
-                    port_log("vr event: fixed view c:%04x, eye %.0f %.0f %.0f, centre %.0f %.0f %.0f, up %.2f %.2f %.2f", kFixedView[room].view, sFixedEye.x,
+                if (fixedRoomView((u16)(room & 0xffff), at->mZoneID, &sFixedEye, &sFixedCentre, &sFixedUp)) {
+                    port_log("vr event: fixed view c:%04x, eye %.0f %.0f %.0f, centre %.0f %.0f %.0f, up %.2f %.2f %.2f", room & 0xffff, sFixedEye.x,
                              sFixedEye.y, sFixedEye.z, sFixedCentre.x, sFixedCentre.y, sFixedCentre.z, sFixedUp.x, sFixedUp.y, sFixedUp.z);
                 } else {
                     room = -1;
                 }
             }
             sFixedRoom = room;
-            bool level = false;
-            for (const auto& z : kLevelZones) {
-                if (!level && stage != nullptr && zone != nullptr && strcmp(stage, z.stage) == 0 && strcmp(zone, z.zone) == 0) {
-                    level = true;
-                    sLevelMode = z.mode;
-                }
-            }
+            bool level = VrTweaks::isOn(levelTweak);
+            if (level) sLevelMode = strcmp(levelTweak->behaviour, "level-entrance") == 0 ? kLevelEntrance : kLevelFaces;
+            sPlanetOff = planetTweak != nullptr && strcmp(planetTweak->behaviour, "planet-off") == 0;
+            snprintf(sContext.stage, sizeof(sContext.stage), "%s", stage != nullptr ? stage : "-");
+            snprintf(sContext.zone, sizeof(sContext.zone), "%s", zone != nullptr ? zone : "-");
+            sContext.area = atId;
+            snprintf(sContext.cameraZone, sizeof(sContext.cameraZone), "%s", cameraZone != nullptr ? cameraZone : "-");
+            snprintf(sContext.cameraArea, sizeof(sContext.cameraArea), "%s", area != nullptr && area[0] != 0 && (unsigned char)area[2] < 0x80 ? area : "-");
+            snprintf(sContext.cameraType, sizeof(sContext.cameraType), "%s", type != nullptr ? type : "-");
+            if (room >= 0) snprintf(sContext.view, sizeof(sContext.view), "fixed-view");
+            if (level && room < 0) snprintf(sContext.level, sizeof(sContext.level), "%s", levelTweak->behaviour);
+            if (sPlanetOff) snprintf(sContext.planet, sizeof(sContext.planet), "planet-off");
+            sContext.valid = stage != nullptr;
             // (Which up it holds depends on Mario's gravity: below.)
             bool wasLevel = sLevelZone;
             sLevelZone = level && room < 0;
@@ -1233,6 +1215,7 @@ void GameScene::draw3D() const {
             } else if (chosen && type != nullptr && chunk->mGeneralParam != nullptr && strncmp(type, "CAM_TYPE_", 9) == 0 && strstr(type, "TOWER") != nullptr) {
                 const CameraGeneralParam* general = chunk->mGeneralParam;
                 flags |= PORT_GX_CAMERA_TOWER;
+                snprintf(sContext.tower, sizeof(sContext.tower), "tower");
                 if (strcmp(type, "CAM_TYPE_INWARD_TOWER") == 0) flags |= PORT_GX_CAMERA_TOWER_INWARD;
                 cam[34] = general->mWPoint.x;
                 cam[35] = general->mWPoint.y;
@@ -1291,7 +1274,7 @@ void GameScene::draw3D() const {
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
-            // A level zone (kLevelZones): the up the diorama holds there
+            // A level zone (level-faces, level-entrance): the up the diorama holds there
             // (PORT_GX_CAMERA_LEVEL, words 40-42).
             // An entrance zone holds the up he came in with.
             // (Taken once he is on the ground in it: coming in through a pipe
@@ -1395,11 +1378,33 @@ void GameScene::draw3D() const {
                         sSphere = nullptr;
                     }
                 }
-                cam[33] = sSphere != nullptr ? sSphereRadius : 0.0f;
+                cam[33] = sSphere != nullptr && !sPlanetOff ? sSphereRadius : 0.0f;
                 static const bool sRadiusLog = getenv("PETARI_CAMLOG") != nullptr;
                 static s32 sRadiusLogFrame = 0;
                 if (sRadiusLog && ++sRadiusLogFrame % 30 == 0) {
                     OSReport("gravlog: ground radius %.0f\n", cam[33]);
+                }
+            }
+            // Where Mario is, published; logged ("vr context") once it has
+            // held for half a second (a camera area's edge flickers), so a
+            // session's log tells where it went (tools/camera_survey.py).
+            {
+                snprintf(sContext.gravity, sizeof(sContext.gravity), "%s", gravity == &field ? gravityKind(fieldInfo.mGravityInstance) : "own");
+                sContext.planetRadius = cam[33];
+                port_vr_set_context(&sContext);
+                static char sLogged[256] = "", sCandidate[256] = "";
+                static u32 sCandidateFrame = 0;
+                char key[256];
+                snprintf(key, sizeof(key), "%s|%s|%d|%s|%s|%s|%s|%s|%s|%s|%d", sContext.stage, sContext.zone, sContext.area, sContext.cameraArea,
+                         sContext.gravity, sContext.tower, sContext.view, sContext.level, sContext.planet, sContext.cameraType, cam[33] > 0.0f);
+                if (strcmp(key, sCandidate) != 0) {
+                    snprintf(sCandidate, sizeof(sCandidate), "%s", key);
+                    sCandidateFrame = sContext.frame;
+                } else if (strcmp(key, sLogged) != 0 && sContext.frame - sCandidateFrame >= 30) {
+                    snprintf(sLogged, sizeof(sLogged), "%s", key);
+                    char text[320];
+                    port_vr_context_text(text, sizeof(text));
+                    port_log("vr context: frame %u: %s", sCandidateFrame, text);
                 }
             }
             static const bool sGravLog = getenv("PETARI_CAMLOG") != nullptr;

@@ -53,6 +53,7 @@ enum Kind {
     kSwitch,   // on / off
     kStepper,  // - value +
     kSlider,   // - track +, the value above (two rows high)
+    kInfo,     // the label and the hint only (the inspector's readouts)
 };
 
 struct Item {
@@ -281,7 +282,66 @@ void hintPlanetFar(char* out, size_t size) { hintPlanetNow(out, size, "Begins at
 void hintPlanetNear(char* out, size_t size) { hintPlanetNow(out, size, "Whole at"); }
 // The Camera dev tab: the vanilla camera, and the small-planet view's
 // tuning (vr_rig.h, dev_planet_*).
+// The camera inspector (the Camera tab's top): where Mario is and the camera
+// tweaks applied there (port_vr_get_context), and switches that write a
+// tweak for this place into the overlay (port_vr_tweak_here; docs/
+// TECHNICAL.md, "Camera tweaks").  Its rows' keys start "here_": they are
+// no settings (not saved, not reset by Defaults).
+PortVrContext hereContext() {
+    PortVrContext c;
+    if (!port_vr_get_context(&c)) memset(&c, 0, sizeof(c));
+    return c;
+}
+void hereWhere(char* out, size_t size) {
+    PortVrContext c = hereContext();
+    if (!c.valid) {
+        snprintf(out, size, "(no stage)");
+    } else if (c.area >= 0) {
+        snprintf(out, size, "%s / %s / c:%04x", c.stage, c.zone, c.area);
+    } else {
+        snprintf(out, size, "%s / %s", c.stage, c.zone);
+    }
+}
+void hereCamera(char* out, size_t size) {
+    PortVrContext c = hereContext();
+    snprintf(out, size, "%s %s", c.cameraArea, c.cameraType);
+}
+void hereGravity(char* out, size_t size) {
+    PortVrContext c = hereContext();
+    if (c.planetRadius > 0.0f) {
+        snprintf(out, size, "%s gravity, small planet r %.0f", c.gravity, c.planetRadius);
+    } else {
+        snprintf(out, size, "%s gravity", c.gravity);
+    }
+}
+float hereLevelGet() {
+    PortVrContext c = hereContext();
+    return strcmp(c.level, "level-faces") == 0 ? 1.0f : strcmp(c.level, "level-entrance") == 0 ? 2.0f : 0.0f;
+}
+void hereLevelSet(float v) { port_vr_tweak_here(v >= 1.5f ? "level-entrance" : v >= 0.5f ? "level-faces" : "level-off"); }
+void hereLevelText(float v, char* out, size_t size) { snprintf(out, size, "%s", v >= 1.5f ? "Entrance" : v >= 0.5f ? "Faces" : "Gravity"); }
+float herePlanetGet() { return hereContext().planet[0] ? 0.0f : 1.0f; }
+void herePlanetSet(float v) { port_vr_tweak_here(v != 0.0f ? "planet-auto" : "planet-off"); }
+float hereTowerGet() { return hereContext().tower[0] ? 1.0f : 0.0f; }
+void hereTowerSet(float v) { port_vr_tweak_here(v != 0.0f ? "tower" : "tower-off"); }
+bool hereTowerUsable() { return strstr(hereContext().cameraType, "TOWER") != nullptr; }
+float hereViewGet() { return hereContext().view[0] ? 1.0f : 0.0f; }
+void hereViewSet(float v) { port_vr_tweak_here(v != 0.0f ? "fixed-view" : "view-off"); }
+bool hereViewUsable() { return hereContext().area >= 0; }
+bool isHereKey(const char* key) { return strncmp(key, "here_", 5) == 0; }
+
 const Item kPlanetItems[] = {
+    {"here_where", "Here", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereWhere},
+    {"here_camera", "Game camera", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereCamera},
+    {"here_gravity", "Gravity", nullptr, kInfo, 0, 0, 0, nullptr, nullptr, hereGravity},
+    {"here_level", "Horizon here", "Gravity, Faces (a horizon each side), Entrance", kStepper, 0.0f, 2.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
+     hereLevelText, hereLevelGet, hereLevelSet},
+    {"here_planet", "Small planet view here", "Off: never in this zone", kSwitch, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, herePlanetGet,
+     herePlanetSet},
+    {"here_tower", "Turn round the tower here", "This tower camera's area", kSwitch, 0, 0, 0, nullptr, hereTowerUsable, nullptr, nullptr, nullptr,
+     hereTowerGet, hereTowerSet},
+    {"here_view", "Fixed view here", "This camera area, from its fixed eye", kSwitch, 0, 0, 0, nullptr, hereViewUsable, nullptr, nullptr, nullptr,
+     hereViewGet, hereViewSet},
     {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
     {"dev_planet_size", "Planet size", "Its radius, of Mario's distance from you", kSlider, 0.1f, 1.0f, 0.02f, "%.2f"},
     {"dev_planet_vantage", "Vantage", "Your view's height over Mario's horizon", kSlider, 0.0f, 80.0f, 1.0f, nullptr, nullptr, nullptr,
@@ -558,7 +618,9 @@ void drawPanel() {
         c.text(32, top + 96.0f, kFontSmall, text, dim);
         itemText(item, value, text, sizeof(text));
         float y = top + kControlY;
-        if (item.kind == kSwitch) {
+        if (item.kind == kInfo) {
+            // (the label and the hint only)
+        } else if (item.kind == kSwitch) {
             Hit h{kToggle, i};
             bool on = value != 0.0f;
             bool active = sHover == h || sPressed == h;
@@ -690,6 +752,7 @@ void save() {
             if (!sChanged[t][i]) continue;
             sChanged[t][i] = false;
             const Item& item = kTabs[t].items[i];
+            if (isHereKey(item.key)) continue;  // (the inspector writes its own file)
             if (item.fileText) {
                 item.fileText(text, sizeof(text));
             } else {
@@ -748,6 +811,7 @@ void resetTab() {
     const Tab& tab = kTabs[sTab];
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
+        if (isHereKey(item.key)) continue;  // the inspector: no defaults
         if (item.get) {
             setItem(i, 0.0f);  // the language: the disc's own
         } else if (const vr::Setting* s = vr::findSetting(item.key)) {
@@ -804,7 +868,9 @@ Hit hitAt(float x, float y) {
         float top = rowTop(i);
         if (top < 0.0f) continue;
         float cy = top + kControlY;
-        if (item.kind == kSwitch) {
+        if (item.kind == kInfo) {
+            continue;
+        } else if (item.kind == kSwitch) {
             if (x >= 24.0f && x <= kTexW - 16.0f && y >= top + 4.0f && y <= top + kRowH - 4.0f) return {kToggle, i};  // the whole row
         } else if (item.kind == kStepper) {
             if (near(x, y, kStepMinusX, cy, kButtonR + 10.0f)) return {kMinus, i};
@@ -845,7 +911,7 @@ void logControls() {
         for (int i = 0; i < kTabs[t].count; i++) {
             const Item& item = kTabs[t].items[i];
             float top = rowTop(i);
-            if (top < 0.0f) continue;  // (scrolled off: only those shown)
+            if (top < 0.0f || item.kind == kInfo) continue;  // (scrolled off: only those shown)
             char what[64];
             if (item.kind == kSwitch) {
                 log(kTabs[t].name, item.key, (kSwitchX0 + kSwitchX1) * 0.5f, top + kControlY);

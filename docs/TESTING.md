@@ -137,6 +137,14 @@ Put these together in a scenario file. All of them are hooks in
 - **The view:** `PETARI_XRHEAD="yaw,pitch"` is the simulated head's
   direction (pitch -20 by default). `PETARI_XRSIM_TURN="play+3:1"` snap
   turns the diorama.
+- **Camera tweaks:** `PETARI_VRCAMERA=<file>` is the overlay to use (by
+  default `vr_camera.txt` beside the settings file;
+  `tools/replay.sh` uses the recording's). `PETARI_XRSIM_TWEAK=
+  "<time>:<behaviour>;..."` presses the camera inspector's switches
+  (`port_vr_tweak_here`) for where Mario is then; the simulated headset
+  must be running (captures). `tools/camera_survey.py <replay folder or
+  log>` reports where a session went (its `vr context` lines) and its
+  marks.
 - **The VR settings panel on a tab:** `PETARI_PANEL_TAB=<tab>[:<row>]`
   opens it on that tab, scrolled so that row (from 1) is the first shown
   (e.g. `Comfort:3`).

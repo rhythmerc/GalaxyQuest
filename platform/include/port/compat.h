@@ -260,6 +260,38 @@ void port_vr_transit_begin_free_flight(const void* host);
 // held still, then cuts back to Mario once he has landed.  Ends as the
 // other transits do; port_vr_transit_span gives the path while it lasts.
 void port_vr_transit_begin_span(const void* host, const float* from, const float* to);
+
+// The VR camera tweaks (docs/TECHNICAL.md, "Camera tweaks"): the built-in
+// table (platform/data/vr_camera.txt) followed by the overlay the Dev tab's
+// inspector writes (vr_camera.txt beside petari_vr.ini; PETARI_VRCAMERA: its
+// path).  The version changes when the text does (the overlay is looked at
+// again every second); the text stays valid until the next call of either,
+// both from the game thread.
+unsigned int port_vr_tweaks_version(void);
+const char* port_vr_tweaks_text(void);
+// Where Mario is, for the inspector, marks and the log (GameScene, every
+// frame), and the tweaks applied there.
+typedef struct PortVrContext {
+    int valid;
+    unsigned int frame;    // game frames drawn
+    char stage[48];
+    char zone[48];         // of the camera area at Mario (- : none)
+    int area;              // that area's camera number (-1: none)
+    char cameraZone[48];   // the game camera's own area: its zone, its chunk's name, its type
+    char cameraArea[48];
+    char cameraType[40];
+    char gravity[16];      // the kind of gravity Mario stands in (none, point, disk...)
+    float planetRadius;    // the small planet view's radius (0: none)
+    char tower[16], view[16], level[16], planet[16];  // the behaviours applied (empty: none)
+} PortVrContext;
+void port_vr_set_context(const PortVrContext* context);
+int port_vr_get_context(PortVrContext* out);
+void port_vr_context_text(char* out, int size);
+// The inspector: `behaviour` (as in the table) for where Mario is, in the
+// overlay; a tower for the game camera's own area, a fixed view for
+// Mario's camera area, the others for his zone.  Takes effect at the next
+// version.
+void port_vr_tweak_here(const char* behaviour);
 int port_vr_transit_span(float* from, float* to);
 int port_vr_transit_is_free(void);
 // Mario was moved somewhere else at once (a pipe's exit): the diorama goes

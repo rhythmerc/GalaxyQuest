@@ -260,6 +260,22 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             sTurnsDone = index + 1;
         }
     }
+    // PETARI_XRSIM_TWEAK="<time>:<behaviour>;...": the camera inspector's
+    // switches (port_vr_tweak_here) at a time, for where Mario is then.
+    if (const char* tweaks = getenv("PETARI_XRSIM_TWEAK")) {
+        static int sTweaksDone = 0;
+        double now = port_test_now_ms();
+        int index = 0;
+        for (const char* p = tweaks; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : nullptr, index++) {
+            const char* rest = p;
+            double t = port_test_spec_ms(p, &rest);
+            char behaviour[32];
+            if (t == -2.0 || sscanf(rest, ":%31[^;]", behaviour) != 1 || index < sTweaksDone) continue;
+            if (t < 0.0 || now < t) break;
+            port_vr_tweak_here(behaviour);
+            sTweaksDone = index + 1;
+        }
+    }
     // The right grip, which the pointer needs in play: held unless
     // PETARI_XRSIM_GRIP="<squeeze>" or "t0-t1:<squeeze>;..." (from t0 to t1 s
     // after boot; 0 outside those).

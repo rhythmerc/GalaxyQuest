@@ -378,6 +378,9 @@ bool settingsOwnsClick();
 // Whether the pointer is on the shown panel, and scrolling its tab a row
 // (dir 1 down, -1 up; the right stick while pointing at it).
 bool settingsPointerOnPanel();
+// The camera tweaks' overlay (vr_camera.txt) goes beside this settings file
+// (vr_tweaks.cpp).
+void setTweaksOverlayDir(const std::string& settingsFile);
 void settingsScroll(int dir);
 // True once each time the pointer moves onto one of the panel's controls.
 bool settingsTakeTick();

@@ -58,6 +58,30 @@ Technical notes for people working on the port. For playing, see the
   eventTurns` brings the facing ones back.) A boss's roar and other
   screen blurs from the screen's centre (`MR::startCenterScreenBlur`, a
   flat picture effect) are left out of the diorama.
+- Camera tweaks: which places get which of the diorama's camera behaviours
+  below (towers, fixed views, level horizons, no small planet view) is
+  data, not code. `platform/data/vr_camera.txt` (compiled in; its header
+  gives the format: stage, zone, camera areas, behaviour, parameters) is
+  followed by an overlay, `vr_camera.txt` beside `petari_vr.ini`, which
+  the camera inspector writes (`PETARI_VRCAMERA`: another path). Later
+  lines win within a behaviour's group, so the overlay overrides the
+  table; the game looks at the overlay again every second
+  (`port_vr_tweaks_version`) and `GameScene` applies it through
+  `VrTweaks::find`. Recordings keep the overlay they had (`vr_camera.txt`
+  in the folder) and `tools/replay.sh` plays them back with it. New kinds
+  of behaviour are code (a rig mode, a flag in the camera record); where
+  they apply is a line in the table.
+- Where Mario is (`PortVrContext`: stage, zone, camera area, the game
+  camera's area and type, the gravity he stands in, the small planet
+  radius, the tweaks applied) is published every frame, logged as a `vr
+  context` line once it has held for half a second, and logged with every
+  mark (`vr event: mark at ...`). The camera inspector (the Camera tab's
+  top rows) shows it live and has switches for this place: the horizon
+  (gravity, faces, entrance), the small planet view, turning round the
+  tower, a fixed view; each writes an overlay line (`vr tweak: ...`).
+  `tools/camera_survey.py` turns a session's log into per-stage tables of
+  where it went and what applied there, and lists its marks with where
+  each was made.
 - Round a structure the game camera circles, in chosen camera areas, the
   facing turns with Mario after all, so the structure never comes between
   the player and him. The `CAM_TYPE_*TOWER` cameras do this (84 of the 231

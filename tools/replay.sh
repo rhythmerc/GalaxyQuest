@@ -36,9 +36,14 @@ mkdir -p out/replay-ini
 INI=out/replay-ini/$NAME.ini
 rm -f "$INI"
 [ -f "$DIR/petari_vr.ini" ] && cp "$DIR/petari_vr.ini" "$INI"
+# The camera tweaks' overlay the session had (none: none, not one lying
+# about in out/replay-ini).
+TWEAKS=out/replay-ini/$NAME.vr_camera.txt
+rm -f "$TWEAKS"
+[ -f "$DIR/vr_camera.txt" ] && cp "$DIR/vr_camera.txt" "$TWEAKS"
 
 MARKS=$(python3 tools/tape.py "$DIR" marks | wc -l)
-ARGS=(NAME="$NAME" SEED="$DIR/nand" PETARI_BOOT=0 PETARI_REPLAY="$DIR" PETARI_REPLAY_PIN=1 PETARI_VRINI="$INI" PETARI_XRSIM=1 PETARI_XRSIM_LAYERS=1 EXPECT=end
+ARGS=(NAME="$NAME" SEED="$DIR/nand" PETARI_BOOT=0 PETARI_REPLAY="$DIR" PETARI_REPLAY_PIN=1 PETARI_VRCAMERA="$TWEAKS" PETARI_VRINI="$INI" PETARI_XRSIM=1 PETARI_XRSIM_LAYERS=1 EXPECT=end
       SECONDS=$(( $(python3 tools/tape.py "$DIR" | sed -n 's/^\([0-9]*\) frames.*/\1/p') / 60 * 3 + 120 )))
 if [ "$MARKS" -gt 0 ]; then
   ARGS+=(PETARI_FAST_UNTIL=lead$MARK PETARI_SHOT_FROM=lead$MARK PETARI_SHOT_MS=600000 PETARI_LOCKSTEP_FROM=lead$MARK PETARI_LOCKSTEP_SHOT=6

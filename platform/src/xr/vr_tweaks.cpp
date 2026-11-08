@@ -57,6 +57,7 @@ const char* groupOf(const char* behaviour) {
     if (strncmp(behaviour, "turn", 4) == 0) return "turn";
     if (strncmp(behaviour, "tilt", 4) == 0) return "tilt";
     if (strncmp(behaviour, "world", 5) == 0) return "world";
+    if (strncmp(behaviour, "gravity", 7) == 0) return "gravity";
     return "";
 }
 

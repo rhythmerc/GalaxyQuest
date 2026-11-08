@@ -40,6 +40,10 @@
 #     flight-follow   launch star flights from here followed, not shown
 #                     whole (the zone at Mario as the star fires)
 #     flight-auto
+#     gravity-smooth  Mario's gravity changing at once (a box's edge, a
+#                     gravity switch) turns the world smoothly here, never
+#                     behind a blink
+#     gravity-blink   a blink there (the default, unless gravity_smooth)
 #     offset          the VR view moved here: x= right, y= up, z= nearer
 #                     (metres at world size 1; the camera editor)
 #     turn            its facing turned here: yaw= degrees to the left

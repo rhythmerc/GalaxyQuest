@@ -45,6 +45,25 @@ Technical notes for people working on the port. For playing, see the
   everywhere by the camera editor's *Follow flights* at Everywhere (`dev_flight_follow`),
   for one zone's launches by a `flight-follow` camera tweak (the
   inspector's *Follow flights from here*).
+- Gravity turns: a sudden change of Mario's gravity (over 45 degrees at
+  once), an up trailing his far, or the horizon lock's re-levelling is a
+  blink, except with `PORT_GX_CAMERA_GRAVITY_SMOOTH` (a `gravity-smooth`
+  camera tweak, or `gravity_smooth` everywhere; the camera editor's
+  *Gravity turns*): the up then turns along the shortest arc to his, eased
+  and at most 120 degrees a second (a half turn about the view's own
+  right). On Good Egg's BlueStarZone planetoid, all flat faces, every
+  edge was a blink (replay 20261108-094024 marks 2-3).
+- Held demos (`PORT_GX_CAMERA_HOLD`): the VR view stays exactly where it
+  was, no following, cuts or blinks, while the demo plays (the rig reuses
+  its last placement). The dome's departure for a galaxy ("Mario flies
+  out") is one: its camera went to the galaxy, to Mario, round him and out
+  to the floor, four blinks in three seconds before the star select.
+- A star's grab (`PORT_GX_CAMERA2_FACE_PLAYER`, word 73: the game's
+  `PowerStarGet` and `GrandStarGet` shots): the VR view stays on Mario,
+  level with his gravity, and turns behind one blink to face his front, so
+  he poses at the player; the game camera's swoop round him (seen from
+  the point it watched, it cut away and back within a frame) is not
+  followed.
 - Flying into a galaxy (`PORT_GX_CAMERA_FLY_IN`) the facing tracks his
   heading closely (no dead zone, 0.3 s, up to 3 rad/s), his back at a
   steady angle; elsewhere as below. His speed is measured afresh after a

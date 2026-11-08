@@ -28,6 +28,7 @@ struct RigParams {
     float minEyeElevation = 0.17f;           // radians (10 deg): the eye above Mario's horizon; below, the up catches up
     float maxUpLag = 1.75f;                  // radians (100 deg): the up trailing further snaps behind a blink
     float maxCatchUpRate = 2.0f;             // radians per second the up turns at most while catching up
+    float gravityTurnRate = 2.1f;            // radians per second (120 deg): smooth gravity turns at most (PORT_GX_CAMERA_GRAVITY_SMOOTH)
     bool turnWithCamera = false;             // the old way: the yaw follows the game camera, smoothed
     float jumpDeadZone = 350.0f;             // game units Mario rises off the ground before the world follows
     float landingHalfLife = 0.25f;           // seconds: back on Mario after landing
@@ -124,6 +125,10 @@ struct RigParams {
 
 struct RigState {
     bool valid = false;
+    // The last update's stage-from-world placement, for a view held
+    // (PORT_GX_CAMERA_HOLD).
+    xm::Mat4 lastStage = xm::Mat4::identity();
+    bool lastStageValid = false;
     bool snapped = false;  // the last update jumped instead of gliding
     // Why it jumped (the event log): "first", "moved" (the target jumped
     // snapAmount game units), "gravity" (Mario's up jumped snapAmount

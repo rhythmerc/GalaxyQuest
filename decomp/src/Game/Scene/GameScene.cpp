@@ -933,6 +933,7 @@ void GameScene::draw3D() const {
         }
         cam[24] = pose->mFovy;
         u32 flags = 0;
+        u32 flags2 = 0;  // PORT_GX_CAMERA2_*
         s32 pointerMode = MR::getStarPointerModeForPort();
         // Choosing a galaxy in an observatory dome means pointing at and
         // dragging the galaxy spheres: shown from the game camera, as the
@@ -1027,6 +1028,18 @@ void GameScene::draw3D() const {
             flags |= PORT_GX_CAMERA_VR_VIEW;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
             if (flight && flyingIn) flags |= PORT_GX_CAMERA_FLY_IN;
+            // Demos the VR view holds still through, as it was when they
+            // began: the dome's departure for a galaxy ("Mario flies out"),
+            // whose camera went to the galaxy, to Mario, round him and out
+            // to the dome's floor, four shots behind blinks in three seconds
+            // before the star select's own.  Held on the galaxy map, Mario
+            // flies off it.
+            static const char* const kHeldDemos[] = {"\x83}\x83\x8a\x83I\x94\xf2\x82\xd1\x8fo\x82\xb5"};
+            if (demoName != nullptr && MR::isDemoActive()) {
+                for (const char* held : kHeldDemos) {
+                    if (strcmp(demoName, held) == 0) flags |= PORT_GX_CAMERA_HOLD;
+                }
+            }
             if (MR::isStageFileSelect() || domeSelect) flags |= PORT_GX_CAMERA_MENU;
             if (domeSelect) flags |= PORT_GX_CAMERA_DOME;
             if (opening) flags |= PORT_GX_CAMERA_OVERVIEW;
@@ -1074,6 +1087,7 @@ void GameScene::draw3D() const {
         static s32 sLevelZoneId = -1;
         static bool sLevelEntered = false;  // just came into it (the entrance's up is taken)
         static bool sPlanetOff = false;     // no small planet view where Mario is (planet-off)
+        static s32 sGravityTurns = 0;      // 0 the global gravity_smooth, 1 blinks (gravity-blink), 2 smooth (gravity-smooth)
         static bool sDemoShots = false;     // demos as the game camera's shots where Mario is (demo-shots)
         static s32 sCutawayMode = 0;        // seeing through scenery where Mario is: 0 auto, 1 off, 2 always (cutaway-*)
         static bool sFlightFollow = false;  // launch star flights followed, not shown whole, where Mario is (flight-follow)
@@ -1217,6 +1231,12 @@ void GameScene::draw3D() const {
             const VrTweaks::Entry* flightTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kFlight, stage, zone, atId) : nullptr;
             sFlightFollow = VrTweaks::isOn(flightTweak) && strcmp(flightTweak->behaviour, "flight-follow") == 0;
             if (sFlightFollow) snprintf(sContext.flight, sizeof(sContext.flight), "flight-follow");
+            // Gravity changes turned smoothly here, or with a blink (a
+            // "gravity-smooth" / "gravity-blink" tweak; else the global
+            // gravity_smooth).
+            const VrTweaks::Entry* gravityTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kGravity, stage, zone, atId) : nullptr;
+            sGravityTurns = gravityTweak == nullptr ? 0 : strcmp(gravityTweak->behaviour, "gravity-smooth") == 0 ? 2 : 1;
+            if (sGravityTurns != 0) snprintf(sContext.gravityTurns, sizeof(sContext.gravityTurns), "%s", gravityTweak->behaviour);
             const VrTweaks::Entry* demoTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kDemo, stage, zone, atId) : nullptr;
             sDemoShots = VrTweaks::isOn(demoTweak);
             if (sDemoShots) snprintf(sContext.demo, sizeof(sContext.demo), "demo-shots");
@@ -1245,14 +1265,15 @@ void GameScene::draw3D() const {
                 snprintf(sContext.view, sizeof(sContext.view), "fixed-pose");
             }
             const VrTweaks::Entry* sourced[PORT_VR_VALUE_COUNT] = {zoomTweak, offsetTweak, turnTweak, tiltTweak, worldTweak, levelTweak,
-                                                                    planetTweak, towerTweak, viewTweak, cutTweak, demoTweak, flightTweak};
+                                                                    planetTweak, towerTweak, viewTweak, cutTweak, demoTweak, flightTweak, gravityTweak};
             for (s32 v = 0; v < PORT_VR_VALUE_COUNT; v++) sContext.source[v] = (signed char)VrTweaks::scopeOf(sourced[v]);
             sContext.tweaksVersion = port_vr_tweaks_version();
             // Each scope's own lines (the zone's, the camera area's), for the
             // camera editor to change one value and keep the rest.
             static const s32 kValueGroup[PORT_VR_VALUE_COUNT] = {VrTweaks::kZoom,   VrTweaks::kOffset, VrTweaks::kTurn,  VrTweaks::kTilt,
                                                                   VrTweaks::kWorld,  VrTweaks::kLevel,  VrTweaks::kPlanet, VrTweaks::kTower,
-                                                                  VrTweaks::kView,   VrTweaks::kCutaway, VrTweaks::kDemo,  VrTweaks::kFlight};
+                                                                  VrTweaks::kView,   VrTweaks::kCutaway, VrTweaks::kDemo,  VrTweaks::kFlight,
+                                                                  VrTweaks::kGravity};
             for (s32 v = 0; v < PORT_VR_VALUE_COUNT; v++) {
                 bool tower = kValueGroup[v] == VrTweaks::kTower;
                 const char* z = tower ? cameraZone : zone;
@@ -1599,8 +1620,19 @@ void GameScene::draw3D() const {
             // (Also a demo starting as he lands there after a launch star,
             // the Dino Piranha's opening; not the flight's own camera.)
             bool demoShots = sDemoShots && eventCamera && !carried && (!sAfterCarried || MR::isDemoActive());
-            sShowingElsewhere = eventCamera && (demoShots || (!sAfterCarried && watchDistance > (sShowingElsewhere ? 6000.0f : 8000.0f)));
+            // A star's grab: Mario posing with it, faced head on and level
+            // (PORT_GX_CAMERA2_FACE_PLAYER), not the game camera's swoop
+            // round him (shown away from him, it cut away and back in a
+            // frame, then followed the camera's roll).
+            bool starGet = false;
+            if (eventCamera && director->mCameraManEvent->mChunk != nullptr && director->mCameraManEvent->mChunk->mParamChunkID != nullptr) {
+                const char* name = director->mCameraManEvent->mChunk->mParamChunkID->mName;
+                starGet = strstr(name, "PowerStarGet") != nullptr || strstr(name, "GrandStarGet") != nullptr;
+            }
+            if (starGet) flags2 |= PORT_GX_CAMERA2_FACE_PLAYER;
+            sShowingElsewhere = eventCamera && !starGet && (demoShots || (!sAfterCarried && watchDistance > (sShowingElsewhere ? 6000.0f : 8000.0f)));
             if (demoShots) flags |= PORT_GX_CAMERA_SHOTS;
+            if (sGravityTurns == 2 || (sGravityTurns == 0 && port_vr_gravity_smooth())) flags |= PORT_GX_CAMERA_GRAVITY_SMOOTH;
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }
@@ -1637,6 +1669,15 @@ void GameScene::draw3D() const {
             }
         }
         memcpy(&cam[25], &flags, 4);
+        {
+            static char sLastStage[64] = "";
+            const char* stageNow = MR::getCurrentStageName();
+            if (stageNow != nullptr && strcmp(stageNow, sLastStage) != 0) {
+                snprintf(sLastStage, sizeof(sLastStage), "%s", stageNow);
+                flags2 |= PORT_GX_CAMERA2_NEW_SCENE;
+            }
+        }
+        memcpy(&cam[73], &flags2, 4);
         cam[26] = MR::getAspect();
         // A galaxy's scenario select, drawn over this scene, hands the VR
         // layer its own camera (ScenarioSelectScene::draw) while its stars

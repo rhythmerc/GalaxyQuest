@@ -25,6 +25,7 @@ namespace {
         if (strncmp(behaviour, "turn", 4) == 0) return VrTweaks::kTurn;
         if (strncmp(behaviour, "tilt", 4) == 0) return VrTweaks::kTilt;
         if (strncmp(behaviour, "world", 5) == 0) return VrTweaks::kWorld;
+        if (strncmp(behaviour, "gravity", 7) == 0) return VrTweaks::kGravity;
         return -1;
     }
 

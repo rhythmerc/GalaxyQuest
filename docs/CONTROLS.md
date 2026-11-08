@@ -150,7 +150,8 @@ Two panels stand either side of where you were looking:
 - **Camera** (left): every camera value of the VR view here in one list.
   *Edit for* says where changes go: **Everywhere** (the global settings,
   saved in `petari_vr.ini`: distance, height, tilt, world size, the small
-  planet view and its tuning, seeing through scenery, following flights),
+  planet view and its tuning, seeing through scenery, following flights,
+  gravity turns),
   this **Zone**, this camera **Area** (lines in `vr_camera.txt` beside
   the settings file), or, while a cutscene's
   or a boss fight's camera is on, this **Shot** (that camera's shot,
@@ -158,7 +159,10 @@ Two panels stand either side of where you were looking:
   size; the editor starts there when you open it in one). At a zone or an area
   the rows are: distance (a share of the global one), move up, right and
   nearer (metres at world size 1), turn left and tilt (degrees), world size
-  (a share of the global one), the horizon, the small planet view (Auto,
+  (a share of the global one), the horizon, gravity turns (*Blink*: a
+  sudden change of Mario's gravity, over a box's edge or a gravity switch,
+  happens at once behind a short blink; *Smooth*: the world turns to it,
+  at most 120 degrees a second, never a blink), the small planet view (Auto,
   Off, or its own settings, with their five rows), turning round the tower
   (in a tower camera's area), the fixed view (an area only), seeing through
   scenery, demos as held shots and following flights. Each row's chip says
@@ -466,10 +470,13 @@ diorama_distance = 1.5
 # little quicker (at most 115 degrees a second) while the view
 # would otherwise sink below Mario's horizon; a sudden change of gravity (a
 # gravity switch, a room's wall becoming the floor) happens at once behind a
-# short blink instead.
+# short blink instead, unless gravity_smooth is 1 (the camera editor's
+# Gravity turns: Smooth, at Everywhere): then the world turns to it, at
+# most 120 degrees a second.  A place's own Gravity turns decides there.
 # (seconds to close half the gap; larger is gentler)
 follow_smoothing = 0.12
 turn_smoothing = 0.35
+gravity_smooth = 0
 # Darkening at the edges while the world turns (0 = off, 1 = full)
 vignette = 1
 # Fade out scenery that hides Mario (0 = off)

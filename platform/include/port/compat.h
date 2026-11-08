@@ -119,7 +119,16 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 73
+#define PORT_GX_CAMERA_WORDS 74
+// Word 73 of the camera record: more hints (PORT_GX_CAMERA2_*).
+// A star's grab (the game's PowerStarGet shots): the VR view on Mario, level
+// with his gravity, facing him head on (his front towards the player), so
+// he poses at the player; in and out behind a blink.
+#define PORT_GX_CAMERA2_FACE_PLAYER 1
+// The first camera of a stage just entered: the VR view begins afresh there
+// (the game camera's facing), keeping nothing of the last stage's (the dome
+// came back from a galaxy turned by the galaxy's facing).
+#define PORT_GX_CAMERA2_NEW_SCENE 2
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_VR_VIEW 1     // gameplay: show the scene in the VR view
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
@@ -194,6 +203,14 @@ void port_gx_balloon(const float* balloon);
 // With PORT_GX_CAMERA_FLIGHT: Mario's flight into a galaxy (the scenario
 // starter), whose view keeps behind his back at a steady angle.
 #define PORT_GX_CAMERA_FLY_IN 536870912
+// The VR view held exactly where it is, for as long as this is set: no
+// following, no cuts, no blinks (the Observatory dome's departure for a
+// galaxy, Mario flying off the map: GameScene's held demos).
+#define PORT_GX_CAMERA_HOLD 1073741824
+// Mario's gravity changing at once (over a box's edge, a gravity switch) or
+// the up trailing his far: the world turns to it smoothly, never behind a
+// blink (a "gravity-smooth" camera tweak, or everywhere: gravity_smooth).
+#define PORT_GX_CAMERA_GRAVITY_SMOOTH 2147483648u
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the
@@ -298,6 +315,10 @@ int port_vr_transit_flight_path(float* from, float* to);
 // Launch star flights always followed, never shown whole (the Dev tab's
 // dev_flight_follow; a zone's "flight-follow" camera tweak does it there).
 int port_vr_flight_follow(void);
+// Gravity changes turned smoothly everywhere, never behind a blink (the
+// camera editor's "Gravity turns" at Everywhere: gravity_smooth; a place's
+// "gravity-smooth" / "gravity-blink" tweak decides there).
+int port_vr_gravity_smooth(void);
 
 // The VR camera tweaks (docs/TECHNICAL.md, "Camera tweaks"): the built-in
 // table (platform/data/vr_camera.txt) followed by the overlay the Dev tab's
@@ -323,6 +344,7 @@ enum {
     PORT_VR_VALUE_CUTAWAY,   // cutaway*
     PORT_VR_VALUE_DEMO,      // demo-*
     PORT_VR_VALUE_FLIGHT,    // flight-*
+    PORT_VR_VALUE_GRAVITY,   // gravity-*
     PORT_VR_VALUE_COUNT
 };
 // The tweaks of one scope (a zone's, or a camera area's) for the place, as
@@ -344,7 +366,7 @@ typedef struct PortVrContext {
     char cameraType[40];
     char gravity[16];      // the kind of gravity Mario stands in (none, point, disk...)
     float planetRadius;    // the small planet view's radius (0: none)
-    char tower[16], view[16], level[16], planet[16], demo[16], zoom[16], cutaway[16], flight[16];  // the behaviours applied (empty: none)
+    char tower[16], view[16], level[16], planet[16], demo[16], zoom[16], cutaway[16], flight[16], gravityTurns[16];  // the behaviours applied (empty: none)
     // The small planet view's settings of Mario's zone (a "planet" tweak; 0:
     // the global one), as in the camera record's words 47-51.
     float planetSize, planetVantage, planetBelow, planetFar, planetNear;

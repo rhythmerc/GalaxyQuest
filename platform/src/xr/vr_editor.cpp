@@ -64,6 +64,7 @@ enum RowId {
     kRowTilt,
     kRowWorld,
     kRowHorizon,
+    kRowGravity,
     kRowPlanet,
     kRowPlanetSize,
     kRowPlanetVantage,
@@ -94,6 +95,7 @@ const RowInfo kRows[kRowCount] = {
     {"Tilt", PORT_VR_VALUE_TILT, kStepper, 5.0f},
     {"World size", PORT_VR_VALUE_WORLD, kStepper, 0.05f},
     {"Horizon", PORT_VR_VALUE_HORIZON, kCycle, 1.0f},
+    {"Gravity turns", PORT_VR_VALUE_GRAVITY, kCycle, 1.0f},
     {"Small planet view", PORT_VR_VALUE_PLANET, kCycle, 1.0f},
     {"Planet size", PORT_VR_VALUE_PLANET, kStepper, 0.02f},
     {"Vantage", PORT_VR_VALUE_PLANET, kStepper, 1.0f},
@@ -108,10 +110,10 @@ const RowInfo kRows[kRowCount] = {
 };
 // The global settings rows stand for at Everywhere (null: none there).
 const char* const kGlobalKey[kRowCount] = {
-    "diorama_distance", "diorama_height", nullptr, nullptr, nullptr, nullptr, "diorama_tilt", "diorama_scale", nullptr, "small_planet_view",
+    "diorama_distance", "diorama_height", nullptr, nullptr, nullptr, nullptr, "diorama_tilt", "diorama_scale", nullptr, "gravity_smooth", "small_planet_view",
     "dev_planet_size", "dev_planet_vantage", "dev_planet_below", "dev_planet_far", "dev_planet_near", nullptr, nullptr, "cutaway", nullptr,
     "dev_flight_follow"};
-const char* const kGroupName[PORT_VR_VALUE_COUNT] = {"zoom", "offset", "turn", "tilt", "world", "level", "planet", "tower", "view", "cutaway", "demo", "flight"};
+const char* const kGroupName[PORT_VR_VALUE_COUNT] = {"zoom", "offset", "turn", "tilt", "world", "level", "planet", "tower", "view", "cutaway", "demo", "flight", "gravity"};
 
 int sScope = kZone;
 PortVrContext sCtx;
@@ -196,7 +198,9 @@ int cycleOptions(int row, const char* const** names) {
     static const char* const planet[] = {"Auto", "Off", "Own settings"};
     static const char* const cut[] = {"Auto", "Off", "Always"};
     static const char* const view[] = {"Off", "Game's fixed eye", "This view"};
+    static const char* const gravity[] = {"Blink", "Smooth"};
     switch (row) {
+    case kRowGravity: *names = gravity; return 2;
     case kRowHorizon: *names = horizon; return 3;
     case kRowPlanet: *names = planet; return 3;
     case kRowCutaway: *names = sScope == kEverywhere ? onOff : cut; return sScope == kEverywhere ? 2 : 3;
@@ -215,6 +219,7 @@ int cycleValue(int row) {
     case kRowCutaway: return strcmp(sCtx.cutaway, "cutaway-off") == 0 ? 1 : strcmp(sCtx.cutaway, "cutaway") == 0 ? 2 : 0;
     case kRowDemo: return sCtx.demo[0] ? 1 : 0;
     case kRowFlight: return sCtx.flight[0] ? 1 : 0;
+    case kRowGravity: return strcmp(sCtx.gravityTurns, "gravity-smooth") == 0 ? 1 : sCtx.gravityTurns[0] ? 0 : port_vr_gravity_smooth() ? 1 : 0;
     default: return 0;
     }
 }
@@ -303,6 +308,7 @@ void stepRow(int row, int dir) {
         case kRowCutaway: writeTweak(cut[next]); break;
         case kRowDemo: writeTweak(next ? "demo-shots" : "demo-off"); break;
         case kRowFlight: writeTweak(next ? "flight-follow" : "flight-auto"); break;
+        case kRowGravity: writeTweak(next ? "gravity-smooth" : "gravity-blink"); break;
         default: break;
         }
         return;

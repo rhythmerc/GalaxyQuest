@@ -61,7 +61,43 @@ static void rigAxes(const RigState& rig, xm::Vec3* r, xm::Vec3* u, xm::Vec3* b) 
     *b = xm::normalize(f) * -1.0f;
 }
 
+namespace {
+// World-from-view: inverse of the game camera's (rigid) view matrix.
+xm::Mat4 worldFromViewOf(const gpu::CameraInfo& cam) {
+    xm::Mat4 worldFromView = xm::Mat4::identity();
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            worldFromView.at(i, j) = cam.view[j * 4 + i];  // transpose of the rotation
+        }
+    }
+    xm::Vec3 t{cam.view[3], cam.view[7], cam.view[11]};
+    for (int i = 0; i < 3; i++) {
+        worldFromView.at(i, 3) = -(worldFromView.at(i, 0) * t.x + worldFromView.at(i, 1) * t.y + worldFromView.at(i, 2) * t.z);
+    }
+    return worldFromView;
+}
+}  // namespace
+
 xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo& cam, float dt) {
+    // A stage just entered: begun afresh, facing as the game camera does
+    // there (as on walking in), with no facing of the last stage's to come
+    // back to.  Kept, the galaxy's facing came back with the view in the
+    // dome after a star (cut away to the dome's demo, its facing saved as
+    // the one to return to).
+    // (Nor shown away from Mario still: held through the dome's departure,
+    // the view was "away" into Good Egg's opening shots, which then kept the
+    // dome's up instead of taking the shot's, the planet tilted.)
+    if (cam.flags2 & PORT_GX_CAMERA2_NEW_SCENE) {
+        rig.valid = false;
+        rig.homeValid = false;
+        rig.event = false;
+        rig.away = false;
+    }
+    // Held (PORT_GX_CAMERA_HOLD): the world stays exactly where it was.
+    if ((cam.flags & PORT_GX_CAMERA_HOLD) && rig.valid && rig.lastStageValid) {
+        rig.snapped = false;
+        return rig.lastStage * worldFromViewOf(cam);
+    }
     // Camera basis in world space: the view matrix rows are the camera's
     // right / up / back axes.
     xm::Vec3 camUp{cam.view[4], cam.view[5], cam.view[6]};
@@ -226,8 +262,16 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 f = flatten(xm::rotate(rotationBetween(rig.homeUp, up), rig.homeForward), up);
         if (xm::length(f) > 1e-3f) homeNow = xm::normalize(f);
     }
+    // A star's grab (PORT_GX_CAMERA2_FACE_PLAYER): facing Mario's front, so
+    // he poses at the player, whatever the game camera's swoop does.
+    bool facePlayer = event && centre && (cam.flags2 & PORT_GX_CAMERA2_FACE_PLAYER) != 0;
+    if (facePlayer) {
+        xm::Vec3 f = flatten(vec(cam.playerFront) * -1.0f, up);
+        if (xm::length(f) > 1e-3f) fwd = xm::normalize(f);
+    }
     float facingOff = angleBetween(heldForward, fwd);
-    bool facing = params.eventTurns && rig.valid && event && !leaving && !returning && facingOff > params.eventTurnAngle;
+    bool facing = (params.eventTurns || facePlayer) && rig.valid && event && !leaving && !returning &&
+                  facingOff > (facePlayer ? 0.35f : params.eventTurnAngle);
     // Back on Mario while the demo's camera still faces far from the facing
     // to come back to: its facing instead.
     bool returnToCamera = params.eventTurns && returning && event && angleBetween(homeNow, fwd) > params.eventTurnAngle;
@@ -402,6 +446,11 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     bool relevelBlink = rig.valid && params.horizonLock > 0.0f && params.relevelBlink && !flight && !rig.landing &&
                         (angleBetween(rig.up, up) > lockAngle || eyeElevation(rig, up) < params.minEyeElevation);
     flip = flip || relevelBlink;
+    // Turned smoothly instead, where asked (PORT_GX_CAMERA_GRAVITY_SMOOTH:
+    // a planetoid of flat faces, whose every edge was a blink): the up
+    // below turns all the way to Mario's, however far.
+    bool gravitySmooth = (cam.flags & PORT_GX_CAMERA_GRAVITY_SMOOTH) != 0;
+    if (gravitySmooth) flip = false;
     // Snap turns without a blink (snapTurnBlink off): turned at turnSpeed
     // (round a structure, as its facing's offset).
     if (!params.snapTurnBlink && rig.valid && rig.pendingTurn != 0.0f && !fixedView && !span) {
@@ -617,7 +666,19 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         // it and into the planet: while the eye is under minEyeElevation
         // above his horizon the up catches up faster, just as much as that
         // needs.
-        if (params.horizonLock <= 0.0f && !flight && !rig.landing) {
+        if (gravitySmooth && !flight && !rig.landing && params.horizonLock <= 0.0f) {
+            // Smooth gravity turns: along the shortest arc to his up, eased
+            // (rotHalfLife) and at most gravityTurnRate; a half turn (no
+            // shortest arc) about the view's own right, so the world rolls
+            // over ahead of the player instead of spinning.
+            float lag = angleBetween(rig.up, up);
+            if (lag > 1e-5f) {
+                xm::Vec3 axis = xm::cross(rig.up, up);
+                if (xm::length(axis) < 1e-3f) axis = xm::cross(rig.forward, rig.up);
+                float step = fminf(fminf(lag, params.gravityTurnRate * dt), fmaxf(lag * blend(dt, params.rotHalfLife), 0.2f * params.gravityTurnRate * dt));
+                rig.up = xm::length(axis) > 1e-6f ? xm::normalize(turn(rig.up, xm::normalize(axis), step)) : up;
+            }
+        } else if (params.horizonLock <= 0.0f && !flight && !rig.landing) {
         float halfLife = params.rotHalfLife;
         bool catchUp = elevation < params.minEyeElevation;
         if (catchUp) {
@@ -830,19 +891,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     tilt.at(1, 1) = tc, tilt.at(1, 2) = -ts;
     tilt.at(2, 1) = ts, tilt.at(2, 2) = tc;
     xm::Mat4 stageFromWorld = tilt * xm::translation(rig.anchor) * xm::scale(rig.scale) * rot * xm::translation(rig.pivot * -1.0f);
-
-    // World-from-view: inverse of the (rigid) view matrix.
-    xm::Mat4 worldFromView = xm::Mat4::identity();
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            worldFromView.at(i, j) = cam.view[j * 4 + i];  // transpose of the rotation
-        }
-    }
-    xm::Vec3 t{cam.view[3], cam.view[7], cam.view[11]};
-    for (int i = 0; i < 3; i++) {
-        worldFromView.at(i, 3) = -(worldFromView.at(i, 0) * t.x + worldFromView.at(i, 1) * t.y + worldFromView.at(i, 2) * t.z);
-    }
-    return stageFromWorld * worldFromView;
+    rig.lastStage = stageFromWorld;
+    rig.lastStageValid = true;
+    return stageFromWorld * worldFromViewOf(cam);
 }
 
 

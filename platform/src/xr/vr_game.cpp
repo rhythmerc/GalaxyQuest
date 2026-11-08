@@ -473,6 +473,7 @@ bool sDevFoveaCorner = false;
 // of view (setEyeOwnFov), goes to the renderer in the eye's clip space
 // (gpu::setEyeMask) so nothing is shaded there.
 bool sDevVisibilityMask = false;
+bool sGravitySmooth = false;  // gravity changes turned smoothly, never a blink (port_vr_gravity_smooth)
 bool sDevFlightFollow = false;  // launch star flights always followed, never shown whole (port_vr_flight_follow)
 // A rough first-person view, for fun (the Dev tab's dev_first_person; a
 // global switch only, never a place's): life size, Mario's feet on the
@@ -1236,6 +1237,7 @@ extern "C" int port_vr_transit_flight_path(float* from, float* to) {
 }
 
 extern "C" int port_vr_flight_follow(void) { return sDevFlightFollow ? 1 : 0; }
+extern "C" int port_vr_gravity_smooth(void) { return sGravitySmooth ? 1 : 0; }
 
 extern "C" int port_vr_transit_span(float* from, float* to) {
     if (sTransitHost.load() == nullptr || sTransitFlight.load() != 3) return 0;
@@ -1444,6 +1446,7 @@ vr::Setting sSettings[] = {
     {"dev_fovea_corner", 0.0f, 1.0f, 0.0f, FLAG(sDevFoveaCorner)},
     {"dev_visibility_mask", 0.0f, 1.0f, 0.0f, FLAG(sDevVisibilityMask)},
     {"dev_flight_follow", 0.0f, 1.0f, 0.0f, FLAG(sDevFlightFollow)},
+    {"gravity_smooth", 0.0f, 1.0f, 0.0f, FLAG(sGravitySmooth)},
     {"dev_first_person", 0.0f, 1.0f, 0.0f, FLAG(sDevFirstPerson)},
     {"dev_vanilla_camera", 0.0f, 1.0f, 0.0f, FLAG(sDevVanilla)},
     {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
@@ -2296,6 +2299,10 @@ struct HorizonStats {
     int resets = 0;
 } sHorizon;
 
+// The VR view's facing round the world's up (degrees, as the tape's
+// cull_view yaw: atan2 of its x over its z), for the log.
+float facingYaw() { return atan2f(sRig.forward.x, sRig.forward.z) * 57.29578f; }
+
 void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
     if (sRig.snapped) {
         sHorizon.resets++;
@@ -2304,10 +2311,10 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
             if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport") || !strcmp(sRig.snapCause, "away") ||
                 !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot") || !strcmp(sRig.snapCause, "view") ||
                 !strcmp(sRig.snapCause, "span")) {
-                port_log("vr event: VR view reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
-                         (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
+                port_log("vr event: VR view reset (%s %.0f units; %s; facing %.0f deg)", sRig.snapCause, sRig.snapAmount,
+                         (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point", facingYaw());
             } else {
-                port_log("vr event: VR view reset (%s %.0f deg)", sRig.snapCause, sRig.snapAmount * 57.29578f);
+                port_log("vr event: VR view reset (%s %.0f deg; facing %.0f deg)", sRig.snapCause, sRig.snapAmount * 57.29578f, facingYaw());
             }
         }
         return;

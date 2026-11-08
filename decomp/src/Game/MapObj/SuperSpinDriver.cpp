@@ -722,7 +722,9 @@ void SuperSpinDriver::exeShootStart() {
         updateBindActorPoseToShoot(1.0f);
 #ifdef TARGET_PC
         port_vr_transit_begin_flight(this);
-        {
+        // (Not every launch star has a shoot path: without one, its flight
+        // is followed.)
+        if (mShootPath != nullptr) {
             TVec3f from, to;
             mShootPath->calcVrFraming(&from, &to);
             port_vr_transit_flight_framing(this, &from.x, &to.x);

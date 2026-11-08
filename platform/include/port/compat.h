@@ -191,6 +191,9 @@ void port_gx_balloon(const float* balloon);
 // 65-67 the up, 68 the scale, 69-71 the anchor (stage metres), 72 the tilt
 // (radians).  In and out behind a blink.
 #define PORT_GX_CAMERA_POSE 268435456
+// With PORT_GX_CAMERA_FLIGHT: Mario's flight into a galaxy (the scenario
+// starter), whose view keeps behind his back at a steady angle.
+#define PORT_GX_CAMERA_FLY_IN 536870912
 
 // The headset's view in game world space, for object culling while the VR
 // camera is active: a camera-to-world matrix (3x4 rows; columns are the

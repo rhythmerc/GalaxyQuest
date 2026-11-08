@@ -1026,6 +1026,7 @@ void GameScene::draw3D() const {
         if (!flatMenu && !flatDemo && !flatDome && !MR::isFirstPersonCamera() && !transit && !arriving) {
             flags |= PORT_GX_CAMERA_DIORAMA;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
+            if (flight && flyingIn) flags |= PORT_GX_CAMERA_FLY_IN;
             if (MR::isStageFileSelect() || domeSelect) flags |= PORT_GX_CAMERA_MENU;
             if (domeSelect) flags |= PORT_GX_CAMERA_DOME;
             if (opening) flags |= PORT_GX_CAMERA_OVERVIEW;

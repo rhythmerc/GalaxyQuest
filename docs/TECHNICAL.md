@@ -43,6 +43,14 @@ Technical notes for people working on the port. For playing, see the
   everywhere by the camera editor's *Follow flights* at Everywhere (`dev_flight_follow`),
   for one zone's launches by a `flight-follow` camera tweak (the
   inspector's *Follow flights from here*).
+- Flying into a galaxy (`PORT_GX_CAMERA_FLY_IN`) the facing tracks his
+  heading closely (no dead zone, 0.3 s, up to 3 rad/s), his back at a
+  steady angle; elsewhere as below. His speed is measured afresh after a
+  jump (over 15000 units/s in an update: the view coming back to him from
+  an opening's shot set the fly-in's facing the wrong way round, then it
+  hung at his side as the loose follow caught up), and trusted after six
+  updates. A launch star without a shoot path is followed (framing one
+  crashed the game).
 - Through a flight (a launch star's, or the flight into a galaxy) the
   world faces the way Mario flies, measured from his movement along the
   ground: as he gets going (over 600 units/s) a blink puts the view behind

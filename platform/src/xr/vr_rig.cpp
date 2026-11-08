@@ -176,17 +176,28 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         xm::Vec3 p = vec(cam.player);
         if (rig.flightPrevValid) {
             xm::Vec3 v = (p - rig.flightPrev) * (1.0f / dt);
-            rig.flightVel = rig.flightVel + (v - rig.flightVel) * blend(dt, 0.25f);
+            if (xm::length(v) > 15000.0f) {
+                // A jump, not a flight (put elsewhere, or the view coming
+                // back to him from an opening's shot): measured afresh.  Taken
+                // in, it set the fly-in's facing the wrong way round.
+                rig.flightVel = {0, 0, 0};
+                rig.flightSamples = 0;
+            } else {
+                rig.flightVel = rig.flightVel + (v - rig.flightVel) * blend(dt, 0.25f);
+                rig.flightSamples++;
+            }
         }
         rig.flightPrev = p;
         rig.flightPrevValid = true;
     } else if (!player) {
         rig.flightVel = {0, 0, 0};
         rig.flightPrevValid = false;
+        rig.flightSamples = 0;
     }
     if (!flying) rig.flightAligned = false;
     xm::Vec3 flightAlong = flatten(rig.flightVel, rig.valid ? rig.up : up);
-    bool flightHeading = flying && centre && rig.flightPrevValid && xm::length(flightAlong) > params.flightAlignSpeed;
+    // (Only after a few updates measured: a tenth of a second at 60 Hz.)
+    bool flightHeading = flying && centre && rig.flightPrevValid && rig.flightSamples >= 6 && xm::length(flightAlong) > params.flightAlignSpeed;
     xm::Vec3 flightDir = flightHeading ? xm::normalize(flightAlong) : fwd;
     // A launch star's path known at the launch (PORT_GX_CAMERA_FLIGHT_PATH,
     // words 34-39 a line along it): its heading from the start, not measured
@@ -652,12 +663,17 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             // Loosely after the way he flies: only the part past the dead
             // zone, eased, and not faster than flightTrackRate.
             xm::Vec3 fl = flatten(f, rig.up), dir = flatten(flightDir, rig.up);
+            // (Flying into a galaxy: closely, his back at a steady angle.)
+            bool flyIn = (cam.flags & PORT_GX_CAMERA_FLY_IN) != 0;
+            float deadZone = flyIn ? 0.0f : params.flightTrackDeadZone;
+            float halfLife = flyIn ? params.flyInTrackHalfLife : params.flightTrackHalfLife;
+            float rate = flyIn ? params.flyInTrackRate : params.flightTrackRate;
             if (xm::length(fl) > 1e-3f && xm::length(dir) > 1e-3f) {
                 fl = xm::normalize(fl);
                 dir = xm::normalize(dir);
                 float off = angleBetween(fl, dir);
-                if (off > params.flightTrackDeadZone) {
-                    float step = fminf((off - params.flightTrackDeadZone) * blend(dt, params.flightTrackHalfLife), params.flightTrackRate * dt);
+                if (off > deadZone) {
+                    float step = fminf((off - deadZone) * blend(dt, halfLife), rate * dt);
                     xm::Vec3 axis = xm::cross(fl, dir);
                     if (xm::length(axis) > 1e-6f) f = turn(fl, xm::normalize(axis), step);
                 }

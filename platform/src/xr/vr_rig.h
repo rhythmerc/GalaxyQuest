@@ -83,6 +83,10 @@ struct RigParams {
     float flightTrackDeadZone = 0.44f;       // radians (25 deg)
     float flightTrackHalfLife = 1.2f;        // seconds
     float flightTrackRate = 0.79f;           // radians per second (45 deg)
+    // Flying into a galaxy (PORT_GX_CAMERA_FLY_IN): behind his back at a
+    // steady angle, so his heading is tracked closely, with no dead zone.
+    float flyInTrackHalfLife = 0.3f;         // seconds
+    float flyInTrackRate = 3.0f;             // radians per second
     float landingTurnRate = 1.57f;           // radians per second (90 deg)
     float landingMaxLag = 2.6f;              // radians (150 deg)
     // Away on a far point the game camera shows (PORT_GX_CAMERA_CENTRE_PLAYER
@@ -178,6 +182,7 @@ struct RigState {
     // last target it was measured from, and whether the facing was set.
     xm::Vec3 flightVel{0, 0, 0}, flightPrev{0, 0, 0};
     bool flightPrevValid = false, flightAligned = false;
+    int flightSamples = 0;  // updates measured since the last restart (a jump restarts it)
     // On a far point the game camera shows instead of Mario, or turned to a
     // demo's camera, the facing and up to come back to (homeValid), and the
     // point the camera watched last update.

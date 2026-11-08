@@ -1,8 +1,12 @@
 // Video interface: the retrace clock driving the game's frame pacing.
 // The frame shown to the player is chosen by the renderer from the XFB the
-// game flips to here.  In the headset the display times the retraces
-// (port_vi_retrace, every second refresh at 120 Hz); otherwise, and as a
-// fallback, a free-running 59.94 Hz clock does.
+// game flips to here.  A 59.94 Hz clock keeps the game at its own pace.  In
+// the headset at 120 Hz the display times the retraces while it keeps up
+// (port_vi_retrace, every second refresh), so each game frame is on screen
+// for two refreshes; when it falls behind (a GPU too slow for the frame, a
+// Quest 2, a headset saving battery), the clock raises the retraces it is
+// late for, so the game keeps its speed and only the picture drops frames.
+// (At 72 and 90 Hz the clock alone times them.)
 #include <string.h>
 
 #include <atomic>
@@ -27,6 +31,15 @@ static bool sInited;
 static std::atomic<int> sPaused{0};
 static std::atomic<int64_t> sExternalAt{0};  // host time of the last display-timed retrace
 static std::atomic<int64_t> sRaisedAt{0};    // host time of the last retrace raised
+// NTSC / EURGB60 field rate.
+static const int64_t kPeriod = 16683350;  // ns (1001/60000 s)
+// When the next retrace is due on the game's own clock.  A display-timed
+// retrace sets it a period on; the clock raises the retrace itself once it is
+// kGrace past due, so a display a little late (the frame loop's own jitter)
+// keeps the pace.
+static std::atomic<int64_t> sDueAt{0};
+static const int64_t kGrace = kPeriod / 4;
+static std::atomic<int> sClockCovered{0};  // retraces the clock raised for a late display (logged)
 
 // Raises the retrace interrupt, unless one was raised less than 8 ms ago: as
 // on the console, retraces are a field apart.  When the display takes the
@@ -40,15 +53,16 @@ static std::atomic<int> sFast{0};
 static std::atomic<int> sWaiting{0};
 static std::atomic<u32> sFramesDone{0};  // port_vi_frame_done: the game is about to wait
 
-static void raiseRetrace() {
+static bool raiseRetrace() {
     int64_t now = port_host_time_ns();
     int64_t last = sRaisedAt.load();
     // (In lockstep the headless loop raises one per game frame, after the
     // last is done, as fast as the game goes: no gap needed.)
     if ((now - last < 8000000 && !sLockstep.load() && !sFast.load()) || !sRaisedAt.compare_exchange_strong(last, now)) {
-        return;
+        return false;
     }
     port_irq_raise(PORT_IRQ_VI);
+    return true;
 }
 
 // Implemented by the renderer: show the frame the game copied to `xfb`.
@@ -76,11 +90,11 @@ static void viIrq() {
 // above).
 
 static void viClock() {
-    // NTSC / EURGB60 field rate.
-    const int64_t period = 16683350;  // ns (1001/60000 s)
-    int64_t next = port_host_time_ns() + period;
     u32 fastRaisedAt = ~0u, fastDone = 0;
+    int64_t loggedAt = port_host_time_ns();
+    u32 loggedCount = sRetraceCount;
     for (;;) {
+        int64_t now = port_host_time_ns();
         if (sFast.load()) {
             u32 done = sFramesDone.load();
             if ((sWaiting.load() > 0 || done != fastDone) && sRetraceCount != fastRaisedAt) {
@@ -89,35 +103,68 @@ static void viClock() {
                 raiseRetrace();
             }
             port_host_sleep_ns(50000);
-            next = port_host_time_ns() + period;
+            sDueAt.store(port_host_time_ns() + kPeriod);
             continue;
         }
-        int64_t now = port_host_time_ns();
-        if (next > now) {
-            port_host_sleep_ns(next - now);
+        if (sPaused.load() || sLockstep.load()) {
+            sDueAt.store(now + kPeriod);  // no retrace: the game stays in VIWaitForRetrace
+            port_host_sleep_ns(kPeriod / 4);
+            continue;
         }
-        next += period;
-        now = port_host_time_ns();
-        if (now > next + period * 4) {
-            next = now + period;  // resync after a long stall instead of bursting
+        int64_t due = sDueAt.load();
+        if (now < due + kGrace) {
+            // (Short naps: a display-timed retrace moves the due time.)
+            int64_t wait = due + kGrace - now;
+            port_host_sleep_ns(wait < 2000000 ? wait : 2000000);
+            continue;
         }
-        if (sPaused.load() || sLockstep.load() || sFast.load()) {
-            continue;  // no retrace: the game stays in VIWaitForRetrace
+        // Due and not raised: the clock's own pace, or a resync after a long
+        // stall (a pause, the app in the background) instead of a burst.
+        int64_t next = now - due > kPeriod * 4 ? now + kPeriod : due + kPeriod;
+        if (!sDueAt.compare_exchange_strong(due, next)) {
+            continue;  // the display raised one meanwhile
         }
-        if (now - sExternalAt.load() < period * 4) {
-            continue;  // the display times the retraces
+        bool displayActive = now - sExternalAt.load() < 1000000000ll;
+        if (raiseRetrace() && displayActive) {
+            sClockCovered.fetch_add(1);
         }
-        raiseRetrace();
+        if (now - loggedAt > 10000000000ll) {
+            int covered = sClockCovered.exchange(0);
+            u32 count = sRetraceCount;
+            if (covered > 0) {
+                port_log("vi: the display fell behind: the clock raised %d of the last 10 s's %u retraces (%.1f a second)", covered, count - loggedCount,
+                         (count - loggedCount) * 1e9 / (double)(now - loggedAt));
+            }
+            loggedAt = now;
+            loggedCount = count;
+        }
     }
 }
 
 extern "C" {
 
 void port_vi_retrace(void) {
-    sExternalAt.store(port_host_time_ns());
-    if (!sPaused.load()) {
-        raiseRetrace();
+    int64_t now = port_host_time_ns();
+    int64_t prev = sExternalAt.exchange(now);
+    if (sPaused.load()) {
+        return;
     }
+    if (sLockstep.load() || sFast.load()) {
+        raiseRetrace();  // headless: one game frame per call
+        return;
+    }
+    // Too early for the next retrace: the clock has raised this one already
+    // (the display is behind).
+    int64_t due = sDueAt.load();
+    if (now < due - kPeriod / 4 || !raiseRetrace()) {
+        return;
+    }
+    // The display sets the phase while it keeps a steady pace (its 60 Hz is a
+    // touch faster than the clock's 59.94, so it is a little early); late, or
+    // at an uneven pace, it keeps the clock's, and the clock raises what it
+    // misses: the game neither loses time nor gains it.
+    bool steady = prev != 0 && now - prev < kPeriod * 11 / 10;
+    sDueAt.store(now < due && steady ? now + kPeriod : due + kPeriod);
 }
 
 void port_set_paused(int paused) {

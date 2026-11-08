@@ -560,6 +560,17 @@ In the diorama:
   the GPU. At other refresh rates (thermal throttling drops to 72 Hz) both
   eyes are rendered every refresh and the game keeps a free-running
   59.94 Hz clock.
+- The game's speed does not hang on the display's (`vi.cpp`): the 59.94 Hz
+  clock keeps a due time for the next retrace even while the display times
+  them. A display retrace on time (or a little early: the display's 60 Hz
+  is a touch faster) raises it and sets the phase; when the display is more
+  than a quarter of a frame late (a refresh missed: a GPU too slow, a
+  Quest 2, a headset saving battery), the clock raises the retrace itself
+  and keeps its own cadence, and the display's late one is skipped. The
+  game stays at full speed and only the picture drops frames (before, each
+  missed refresh delayed the game, which ran slow). The log reports
+  `vi: the display fell behind` with the retraces the clock raised and the
+  game's rate, every 10 s while it happens.
 - Application SpaceWarp (`XR_FB_space_warp`, the `space_warp` setting, on
   by default at 120 Hz): the runtime runs the frame loop at 60 Hz; each
   frame renders both eyes plus, per eye, motion vectors (`GL_RGBA16F`) and

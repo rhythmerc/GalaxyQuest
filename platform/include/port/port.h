@@ -125,8 +125,9 @@ void port_set_paused(int paused);
 int port_is_paused(void);
 
 // A video retrace timed by the headset's display (vi.cpp).  While these keep
-// coming, the free-running 59.94 Hz clock stays quiet, so every game frame
-// stays on screen for the same whole number of display refreshes.
+// coming on time, the 59.94 Hz clock stays quiet, so every game frame stays
+// on screen for the same whole number of display refreshes; the clock raises
+// the ones the display is late for, so the game keeps its speed.
 void port_vi_retrace(void);
 // Headless only: retraces come from port_vi_retrace alone (the game advances
 // a frame per call), or from the VI clock again.

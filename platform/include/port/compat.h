@@ -119,16 +119,21 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
-#define PORT_GX_CAMERA_WORDS 74
+#define PORT_GX_CAMERA_WORDS 75
 // Word 73 of the camera record: more hints (PORT_GX_CAMERA2_*).
 // A star's grab (the game's PowerStarGet shots): the VR view on Mario, level
 // with his gravity, facing him head on (his front towards the player), so
 // he poses at the player; in and out behind a blink.
 #define PORT_GX_CAMERA2_FACE_PLAYER 1
-// The first camera of a stage just entered: the VR view begins afresh there
-// (the game camera's facing), keeping nothing of the last stage's (the dome
-// came back from a galaxy turned by the galaxy's facing).
-#define PORT_GX_CAMERA2_NEW_SCENE 2
+// A room the VR view faces as it did on first entering it, whenever it is
+// come back to (the Observatory's dome: after a star its return demo left
+// the view facing 40 degrees off).
+#define PORT_GX_CAMERA2_ENTRY_FACING 2
+// Word 74 of the camera record: the stage's key (a hash of its name).  The
+// VR view begins afresh in a stage it changes to (the game camera's facing,
+// nothing of the last stage's: the dome came back from a galaxy turned by
+// the galaxy's facing), and keeps each stage's facing on first entering it
+// (the rig's stageFacing).
 // Word 25 of the camera record: presentation hints.
 #define PORT_GX_CAMERA_VR_VIEW 1     // gameplay: show the scene in the VR view
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus

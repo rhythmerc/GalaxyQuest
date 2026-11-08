@@ -56,6 +56,7 @@ struct CameraInfo {
     float fovy;       // degrees
     uint32_t flags;   // PORT_GX_CAMERA_* hints
     uint32_t flags2 = 0;  // PORT_GX_CAMERA2_* hints (word 73)
+    uint32_t stageKey = 0;  // the stage (a hash of its name; word 74)
     float aspect;     // width / height of the game's projection
     float player[3];  // player centre (world), with PORT_GX_CAMERA_PLAYER
     float playerUp[3];  // against the player's gravity (world); zero while it has none

@@ -15,6 +15,8 @@
 #include "../gx/gl_renderer.h"
 #include "xmath.h"
 
+#include <unordered_map>
+
 namespace vr {
 
 struct RigParams {
@@ -28,6 +30,7 @@ struct RigParams {
     float minEyeElevation = 0.17f;           // radians (10 deg): the eye above Mario's horizon; below, the up catches up
     float maxUpLag = 1.75f;                  // radians (100 deg): the up trailing further snaps behind a blink
     float maxCatchUpRate = 2.0f;             // radians per second the up turns at most while catching up
+    float shotDrop = 0.17f;                  // radians (10 deg): a held shot's watched point below straight ahead
     float gravityTurnRate = 2.1f;            // radians per second (120 deg): smooth gravity turns at most (PORT_GX_CAMERA_GRAVITY_SMOOTH)
     bool turnWithCamera = false;             // the old way: the yaw follows the game camera, smoothed
     float jumpDeadZone = 350.0f;             // game units Mario rises off the ground before the world follows
@@ -129,6 +132,13 @@ struct RigState {
     // (PORT_GX_CAMERA_HOLD).
     xm::Mat4 lastStage = xm::Mat4::identity();
     bool lastStageValid = false;
+    // Each stage's facing on first entering it (its key: CameraInfo::
+    // stageKey), the "normal" orientation of a room: one kept so
+    // (PORT_GX_CAMERA2_ENTRY_FACING, the dome) faces that again on coming
+    // back, not as a demo's camera last did (the return after a star).
+    std::unordered_map<uint32_t, xm::Vec3> stageFacing;
+    uint32_t stageKey = 0;        // the stage of the last update (CameraInfo::stageKey; a change: a new stage)
+    bool stageFresh = false;      // no gameplay frame yet since the stage began
     bool snapped = false;  // the last update jumped instead of gliding
     // Why it jumped (the event log): "first", "moved" (the target jumped
     // snapAmount game units), "gravity" (Mario's up jumped snapAmount

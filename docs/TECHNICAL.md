@@ -58,6 +58,15 @@ Technical notes for people working on the port. For playing, see the
   its last placement). The dome's departure for a galaxy ("Mario flies
   out") is one: its camera went to the galaxy, to Mario, round him and out
   to the floor, four blinks in three seconds before the star select.
+- Held shots (demos as the game camera's shots) put its watched point
+  10 degrees below straight ahead (`RigParams::shotDrop`), mid-view, not
+  where Mario stands in play (25-30 degrees down): the Dino Piranha's
+  opening had its egg at the bottom edge under an empty sky.
+- Each stage's facing on first entering it is kept (word 74, the stage's
+  key; the rig's `stageFacing`), and the rig starts afresh in a stage it
+  changes to. The Observatory's dome (`PORT_GX_CAMERA2_ENTRY_FACING`) faces
+  that again whenever it is come back to: after a star its return demo
+  left the view facing 40 degrees off (replay 20261108-094024 mark 4).
 - A star's grab (`PORT_GX_CAMERA2_FACE_PLAYER`, word 73: the game's
   `PowerStarGet` and `GrandStarGet` shots): the VR view stays on Mario,
   level with his gravity, and turns behind one blink to face his front, so

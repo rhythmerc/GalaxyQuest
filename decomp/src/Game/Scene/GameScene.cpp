@@ -1669,15 +1669,14 @@ void GameScene::draw3D() const {
             }
         }
         memcpy(&cam[25], &flags, 4);
+        u32 stageKey = 0;
         {
-            static char sLastStage[64] = "";
             const char* stageNow = MR::getCurrentStageName();
-            if (stageNow != nullptr && strcmp(stageNow, sLastStage) != 0) {
-                snprintf(sLastStage, sizeof(sLastStage), "%s", stageNow);
-                flags2 |= PORT_GX_CAMERA2_NEW_SCENE;
-            }
+            if (stageNow != nullptr) stageKey = VrTweaks::shotId(stageNow);
+            if (stageNow != nullptr && strcmp(stageNow, "AstroDome") == 0) flags2 |= PORT_GX_CAMERA2_ENTRY_FACING;
         }
         memcpy(&cam[73], &flags2, 4);
+        memcpy(&cam[74], &stageKey, 4);
         cam[26] = MR::getAspect();
         // A galaxy's scenario select, drawn over this scene, hands the VR
         // layer its own camera (ScenarioSelectScene::draw) while its stars

@@ -1843,6 +1843,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 memcpy(&cam.world, c + 58, 4);
                 memcpy(cam.pose, c + 59, 14 * 4);
                 cam.flags2 = c[73];
+                cam.stageKey = c[74];
             }
             c += kCameraWords;
             break;

@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "port/port.h"
+
 namespace vr {
 
 namespace {
@@ -87,11 +89,13 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // (Nor shown away from Mario still: held through the dome's departure,
     // the view was "away" into Good Egg's opening shots, which then kept the
     // dome's up instead of taking the shot's, the planet tilted.)
-    if (cam.flags2 & PORT_GX_CAMERA2_NEW_SCENE) {
+    if (cam.stageKey != 0 && cam.stageKey != rig.stageKey) {
+        rig.stageKey = cam.stageKey;
         rig.valid = false;
         rig.homeValid = false;
         rig.event = false;
         rig.away = false;
+        rig.stageFresh = true;
     }
     // Held (PORT_GX_CAMERA_HOLD): the world stays exactly where it was.
     if ((cam.flags & PORT_GX_CAMERA_HOLD) && rig.valid && rig.lastStageValid) {
@@ -574,7 +578,30 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             rig.forward = fwd;  // a new area: the game camera's yaw
         }
         if (!flightAlign) rig.up = up;
+        // A room kept as first entered (PORT_GX_CAMERA2_ENTRY_FACING): on
+        // Mario for the first time since coming back, its facing from then
+        // (the dome after a star came back as the return demo's camera
+        // last faced, 40 degrees off).
+        if (rig.stageFresh && centre && !flight && (cam.flags2 & PORT_GX_CAMERA2_ENTRY_FACING)) {
+            auto it = rig.stageFacing.find(cam.stageKey);
+            xm::Vec3 f = it != rig.stageFacing.end() ? flatten(it->second, up) : xm::Vec3{0, 0, 0};
+            if (xm::length(f) > 1e-3f) {
+                rig.forward = xm::normalize(f);
+                port_log("vr event: facing as on first entering stage %08x", cam.stageKey);
+            }
+        }
         rig.valid = true;
+    }
+    // The stage's first gameplay frame (on Mario, no demo, not flying): its
+    // facing, kept for coming back to it (only the first time it is
+    // entered).
+    if (rig.stageFresh && rig.valid && centre && !event && !flying && cam.stageKey != 0) {
+        rig.stageFresh = false;
+        if (rig.stageFacing.emplace(cam.stageKey, rig.forward).second) {
+            if (cam.flags2 & PORT_GX_CAMERA2_ENTRY_FACING) {
+                port_log("vr event: stage %08x's facing kept: %.0f deg", cam.stageKey, atan2f(rig.forward.x, rig.forward.z) * 57.29578f);
+            }
+        }
     }
     if (!cut && flip) {
         // The yaw carried over to the new up (the world keeps its facing).
@@ -821,7 +848,10 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // it (on the point it watches, facing as it does, scaled to its distance
     // above, and from its height: the stage tilted so the point stays
     // ahead, as a fixed view's), set at its blink and held still through
-    // it, however the camera moves within the shot.
+    // it, however the camera moves within the shot.  The point is put
+    // shotDrop below straight ahead, mid-view, not where Mario stands in
+    // play (the anchor's 25-30 degrees below): there the Dino Piranha's
+    // opening had its egg at the bottom edge under an empty sky.
     if (shots) {
         if (rig.snapped || !rig.shotValid) {
             xm::Vec3 a = params.anchor * (params.scale * 500.0f);
@@ -841,10 +871,9 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         {
             xm::Vec3 a = params.anchor * (params.scale * 500.0f);
             float d0 = sqrtf(a.y * a.y + a.z * a.z);
-            float e0 = atan2f(-a.y, -a.z);
             float ev = rig.shotElevation;
             rig.shotAnchor = {a.x, -d0 * sinf(ev), -d0 * cosf(ev)};
-            rig.shotTilt = ev - e0;
+            rig.shotTilt = ev - params.shotDrop;
         }
         rig.pivot = rig.shotPivot;
         rig.up = rig.shotUp;

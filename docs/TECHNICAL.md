@@ -713,6 +713,13 @@ In the VR view:
   recorded (`PETARI_MV_AB=shadow`) is identical outside the HUD (whose
   edges differ in any A/B). Observatory orb view on the Quest 3 (scale
   1.0, foveation high): 13.1-13.3 ms a frame before, 11.0 after.
+  On by default again since 2026-11-08: SpaceWarp's motion pass ends with
+  the stencil test passing only Mario's tag (`GL_EQUAL`), and the eyes'
+  pass set it back to `GL_ALWAYS` only at its first draw writing the tags;
+  the outline, the first thing drawn in its target and writing no depth,
+  failed it on the cleared stencil, so on the headset nothing of it was
+  drawn (the desktop has no motion pass). The eyes now set the test at
+  their start and the motion pass leaves it at `GL_ALWAYS`.
 - Per-pass GPU time on the Quest: `adb shell ovrgpuprofiler -e com.galaxy.quest`
   (detailed mode, for apps started after it), start the app, then
   `ovrgpuprofiler -t 0.2` (a render stage trace: each surface, its bins and
@@ -1040,6 +1047,8 @@ controlled with environment variables:
 | `PETARI_GLSWEEP="t0,period,steps[,from,to]"` | Perf bisection: from t0 s, every `period` s the frame stops after a growing share of its draws (from `from` to `to`, 0-1); each step logged, read with the runtime counters |
 | `PETARI_NOCOPY=1` / `=f<n>` | Skip the frame's EFB copies (all, or only copy format n: 4 RGB565, 7 A8) |
 | `PETARI_BATCHSTATS=n` | Every nth frame: GX draws, GL batches, shader keys, vertices and indices, and what ended each batch (logged as `batches:`; Observatory orb view: ~37,500 GX draws in ~370 batches, ~190k vertices) |
+| `PETARI_GLDEBUG=1` | Headset: a GL debug context; the driver's errors and warnings go to the log (the first 200) |
+| `PETARI_SHADOW_DUMP_AT=<time spec>` | The Dev panel's *Dump the shadow's copies* then (headset: into `shadowdump/<n>/` beside the log, `PETARI_SHADOW_DUMP_COUNT` dumps half a second apart; desktop: `./shadowdump`), with each outline draw's GL state and what it left logged |
 | `PETARI_MSAA_PROBE=1` | At start, test whether a multisampled target's depth outlives a render pass break, for each way of attaching it (logged; on the Quest 3 all keep it) |
 | `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |
 | `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |

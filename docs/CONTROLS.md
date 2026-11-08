@@ -387,14 +387,13 @@ rendering, saved like the rest (`dev_*` lines).
   The controllers, the laser and star bits work as usual; Mario himself is
   not drawn. A global switch only: never a place's.
 
-- **Shadow outline apart** (off): Mario's shadow outline is drawn before
+- **Shadow outline apart** (on): Mario's shadow outline is drawn before
   the eyes' picture instead of in its corner, sparing the GPU a break
-  (about 0.7 ms). Off by default since 2026-11-06: with it on, his shadow
-  went missing on the Quest (not reproduced on the desktop, which has no
-  framebuffer fetch). To tell why, watch his shadow as he jumps with it on
-  and *Shadow fetch* off (if it comes back: fetch in one long pass), or
-  with fetch on and the render scale fixed (if it comes back: the part
-  target used at another scale than it was made at).
+  (about 0.7 ms). It was off from 2026-11-06 to 2026-11-08 while his
+  shadow went missing with it on the Quest: SpaceWarp's motion pass left
+  the stencil test set to pass only on Mario's tag, and the outline, the
+  first thing drawn in its target, failed it everywhere (the desktop has
+  no motion pass). Fixed; turn it off to compare.
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
 - **Outline apart: from the corner** (off): with *Shadow outline apart*

@@ -460,7 +460,7 @@ bool sScreenEffects = false;  // the depth of field blur and heat haze in the VR
 // Dev panel switches (see gpu::setShadowPrepass and the others).
 // (The shadow outline apart is off by default: with it on, Mario's shadow
 // went missing on the Quest, not on the desktop; see docs/CONTROLS.md.)
-bool sDevShadowPrepass = false, sDevShadowFetch = true, sDevShadowStripFull = false;
+bool sDevShadowPrepass = true, sDevShadowFetch = true, sDevShadowStripFull = false;
 // Dev: the runtime's foveation (XR_FB_foveation) centres on the whole eye
 // image, but with dynamic resolution the eye is drawn in its lower left
 // corner, so the full-detail area sits up and to the right of the lens
@@ -3165,6 +3165,7 @@ void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint dept
         glStencilFunc(GL_EQUAL, 1, 0xFF);
         motionPass(prevViewProj * playerDelta * ndcToStage, -1.0f, 1.0f);
         glDisable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, 0, 0xFF);  // (not left for the next frame's eyes)
         glStencilMask(0xFF);
         // The HUD panel, where it covers the view, stays in the room (unless
         // it is a compositor layer of its own).

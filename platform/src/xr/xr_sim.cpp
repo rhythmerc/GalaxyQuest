@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <string>
@@ -361,6 +362,18 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         }
         vr::beginFrame(fi);
         vr::setEyeImage(sTex[0], kW, kH);
+        {
+            // PETARI_SHADOW_DUMP_AT=<time spec>: as on the headset (xr_app.cpp),
+            // once, into ./shadowdump.
+            static const char* sDumpAt = getenv("PETARI_SHADOW_DUMP_AT");
+            static bool sDumped = false;
+            if (sDumpAt && *sDumpAt && !sDumped && port_test_reached(sDumpAt, nullptr)) {
+                sDumped = true;
+                mkdir("shadowdump", 0770);
+                gpu::requestEyeCopyDump("shadowdump");
+                port_log("PETARI_SHADOW_DUMP_AT %s: dumping the shadow's copies to ./shadowdump", sDumpAt);
+            }
+        }
         vr::prepareEyes(fi);
         for (int e = 0; e < 2; e++) {
             sUsed = vr::renderEye(e, fi, sFbo[e], kW, kH);

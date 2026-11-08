@@ -34,7 +34,7 @@ int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLS
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
 bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
-std::atomic<bool> gShadowPrepass{false}, gShadowFetch{true}, gShadowStripFull{false};
+std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true}, gShadowStripFull{false};
 std::atomic<bool> gHidePlayer{false};  // setHidePlayer: the first-person view leaves Mario out of the VR eyes
 // requestEyeCopyDump: the next VR render dumps its copies into this folder.
 std::atomic<bool> gEyeDumpRequested{false};
@@ -2537,6 +2537,11 @@ void Renderer::Impl::drawEyeMask(EfbTarget& t, bool multiview, int eyeIndex) {
 
 EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* first, int* last, Renderer& r) {
     const std::vector<Item>& items = cur->items;
+    // (Why not, in a dump's log: see requestEyeCopyDump.)
+    auto why = [&](const char* reason) -> EfbTarget* {
+        if (eyeDumping) port_log("gl: Mario's shadow outline not drawn apart this frame: %s", reason);
+        return nullptr;
+    };
     int b = -1, e = -1;
     bool inHud = false;
     for (int i = 0; i < (int)items.size(); i++) {
@@ -2544,13 +2549,13 @@ EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* fir
         if (it.type != IT_MARKER) continue;
         if (it.marker == MARK_HUD_BEGIN || it.marker == MARK_HUD_END) inHud = it.marker == MARK_HUD_BEGIN;
         if (it.marker == MARK_SHADOW_STRIP_BEGIN) {
-            if (b >= 0 || inHud) return nullptr;  // one section, in the scene
+            if (b >= 0 || inHud) return why("a second section, or one in the HUD");  // one section, in the scene
             b = i;
         } else if (it.marker == MARK_SHADOW_STRIP_END && b >= 0 && e < 0) {
             e = i;
         }
     }
-    if (b < 0 || e < 0) return nullptr;
+    if (b < 0 || e < 0) return why("no outline section this frame");
     // What the section copies, in native EFB pixels (top-left origin): what
     // its draws leave elsewhere is not kept (its circle mask is drawn with
     // a full-screen viewport, inside the outline's square).
@@ -2558,23 +2563,23 @@ EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* fir
     bool copies = false;
     for (int i = b + 1; i < e; i++) {
         const Item& it = items[i];
-        if (it.type == IT_MARKER) return nullptr;
+        if (it.type == IT_MARKER) return why("a marker inside the section");
         if (it.type == IT_COPY) {
-            if ((it.copy[9] >> 14) & 1) return nullptr;  // a display copy
+            if ((it.copy[9] >> 14) & 1) return why("a display copy in the section");  // a display copy
             int cx = (int)(it.copy[1] & 0x3FF), cy = (int)((it.copy[1] >> 10) & 0x3FF);
             int cw = (int)(it.copy[2] & 0x3FF) + 1, ch = (int)((it.copy[2] >> 10) & 0x3FF) + 1;
             x0 = std::min(x0, cx), y0 = std::min(y0, cy), x1 = std::max(x1, cx + cw), y1 = std::max(y1, cy + ch);
             copies = true;
         } else if (it.type == IT_DRAW) {
-            if (it.useVr || it.hud) return nullptr;
+            if (it.useVr || it.hud) return why("a VR or HUD draw in the section");
             for (int u = 0; u < 8; u++) {
-                if ((it.texMask & (1u << u)) && it.tex[u] != ~0u && (it.tex[u] & 0x80000000u)) return nullptr;
+                if ((it.texMask & (1u << u)) && it.tex[u] != ~0u && (it.tex[u] & 0x80000000u)) return why("a draw in the section samples a copy");
             }
         }
     }
     int nw = (int)cur->nativeW, nh = (int)cur->nativeH;
     x0 = std::max(x0, 0), y0 = std::max(y0, 0), x1 = std::min(x1, nw), y1 = std::min(y1, nh);
-    if (!copies || x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > nw * nh / 4) return nullptr;
+    if (!copies || x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > nw * nh / 4) return why("no copy, or one larger than a quarter of the EFB");
     // In efb's pixels (GL origin bottom-left), a pixel to spare each side.
     float fx = (float)efb.width / (float)nw, fy = (float)efb.height / (float)nh;
     int px0 = std::max(0, (int)floorf(x0 * fx) - 1), px1 = std::min(efb.width, (int)ceilf(x1 * fx) + 1);
@@ -2587,7 +2592,7 @@ EfbTarget* Renderer::Impl::prepareStrip(EfbTarget& efb, bool multiview, int* fir
         py0 = 0;
     }
     int w = px1 - px0, h = py1 - py0;
-    if (w <= 0 || h <= 0) return nullptr;
+    if (w <= 0 || h <= 0) return why("an empty part");
     int layers = multiview ? 2 : 1;
     EfbTarget& s = stripTarget;
     if (!s.fbo || s.layers != layers || s.samples != efb.samples || s.texW < w || s.texH < h) {
@@ -2721,7 +2726,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     int curBalloon = -1;  // the balloon being drawn into its target
     for (int k = 0; k < kMaxBalloons; k++) balloonDraws[k] = 0;
     if (tagPlayer) {
+        // The test always passes: draws only write the tags.  Set here, not
+        // left to the first draw that writes them: SpaceWarp's motion pass
+        // ends with GL_EQUAL, and what comes before that draw (Mario's shadow
+        // outline drawn apart, a sky drawn first) failed it on the cleared
+        // stencil and was never drawn (only on the headset: the desktop has
+        // no motion pass).
         glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, 0, 0xFF);
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
     }
 
@@ -3214,6 +3226,22 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             ordinalLoc = firstOrdinalLoc(prog);
         }
         glUniform1ui(ordinalLoc, it.firstOrdinal);
+        if (eyeDumping && strip && cur == strip) {
+            // (A dump: each outline draw's state, to compare the headset's.)
+            GLint vp[4], sc[4], fbo = 0, depthFunc = 0;
+            GLboolean cm[4], depthMask = 0;
+            glGetIntegerv(GL_VIEWPORT, vp);
+            glGetIntegerv(GL_SCISSOR_BOX, sc);
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+            glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+            glGetBooleanv(GL_COLOR_WRITEMASK, cm);
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+            port_log("gl: outline draw item %d: fbo %d (strip %u) vp %d,%d %dx%d scissor %s %d,%d %dx%d mask %d%d%d%d depth %s func 0x%x write %d "
+                     "cull %s blend %s prog %u idx %u prim 0x%x fetch %d player %d",
+                     index, fbo, strip->fbo, vp[0], vp[1], vp[2], vp[3], glIsEnabled(GL_SCISSOR_TEST) ? "on" : "off", sc[0], sc[1], sc[2], sc[3], cm[0],
+                     cm[1], cm[2], cm[3], glIsEnabled(GL_DEPTH_TEST) ? "on" : "off", depthFunc, depthMask, glIsEnabled(GL_CULL_FACE) ? "on" : "off",
+                     glIsEnabled(GL_BLEND) ? "on" : "off", prog, it.idxCount, it.prim, (int)this->cur->uids[it.uid].fetchTex, (int)it.player);
+        }
         for (int u = 0; u < 8; u++) {
             u32 tr = it.tex[u];
             if (!(it.texMask & (1u << u)) || tr == ~0u) {
@@ -3235,6 +3263,20 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
         glBindVertexBuffer(0, vbo, (GLintptr)it.firstWord * 4, (GLsizei)(vtxWords(it.flags) * 4));
         glDrawElements(it.prim, (GLsizei)it.idxCount, GL_UNSIGNED_INT, (const void*)((uintptr_t)it.idxOffset * 4));
+        if (eyeDumping && strip && cur == strip) {
+            // (A dump: what each outline draw left in layer 0, alpha and colour.)
+            int w = strip->texWidth(), h = strip->texHeight();
+            std::vector<u8> px((size_t)w * h * 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, strip->readFbo(0));
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            glBindFramebuffer(GL_FRAMEBUFFER, strip->fbo);
+            int alpha = 0, changed = 0;
+            for (size_t i = 0; i < px.size(); i += 4) {
+                if (px[i + 3]) alpha++;
+                if (px[i] != px[0] || px[i + 1] != px[1] || px[i + 2] != px[2]) changed++;
+            }
+            port_log("gl: after outline draw item %d: %d pixels with alpha, %d of another colour than the first", index, alpha, changed);
+        }
     }
     glBindVertexArray(0);
     glDisable(GL_SCISSOR_TEST);

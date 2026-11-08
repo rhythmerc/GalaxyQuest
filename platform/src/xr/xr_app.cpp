@@ -284,7 +284,11 @@ void initEgl(App& a) {
     if (!eglChooseConfig(a.display, cfgAttr, &a.config, 1, &num) || num == 0) {
         port_fatal("eglChooseConfig failed");
     }
-    const EGLint ctxAttr[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 2, EGL_NONE};
+    // PETARI_GLDEBUG=1 (petari_debug.env): a debug context whose errors and
+    // warnings go to the log (the first 200), with the GL call's thread
+    // stopped in it (synchronous), to find what the driver refuses.
+    const bool glDebug = getenv("PETARI_GLDEBUG") != nullptr;
+    const EGLint ctxAttr[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 2, glDebug ? EGL_CONTEXT_OPENGL_DEBUG : EGL_NONE, EGL_TRUE, EGL_NONE};
     a.context = eglCreateContext(a.display, a.config, EGL_NO_CONTEXT, ctxAttr);
     if (a.context == EGL_NO_CONTEXT) {
         port_fatal("eglCreateContext failed: 0x%x", eglGetError());
@@ -293,6 +297,18 @@ void initEgl(App& a) {
     a.surface = eglCreatePbufferSurface(a.display, a.config, pbAttr);
     eglMakeCurrent(a.display, a.surface, a.surface, a.context);
     port_log("GL: %s / %s / %s", glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
+    if (glDebug) {
+        glEnable(GL_DEBUG_OUTPUT);
+        glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+        glDebugMessageCallback(
+            [](GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei, const GLchar* msg, const void*) {
+                if (severity == GL_DEBUG_SEVERITY_NOTIFICATION) return;
+                static std::atomic<int> count{0};
+                if (count++ < 200) port_log("gl debug (source 0x%x type 0x%x id %u severity 0x%x): %s", source, type, id, severity, msg);
+            },
+            nullptr);
+        port_log("GL: debug output on (PETARI_GLDEBUG)");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,6 +1214,27 @@ void updateInput(App& a, XrTime time) {
         port_test_summary();
         port_log("PETARI_EXIT_AT %s reached: exiting", sExitAt);
         _exit(0);
+    }
+    // PETARI_SHADOW_DUMP_AT=<time spec> (petari_debug.env): the Dev panel's
+    // "Dump the shadow's copies" then, and every half second after it
+    // PETARI_SHADOW_DUMP_COUNT times in all (default 1), into
+    // shadowdump/<n>/ next to the log (tests of Mario's shadow on the
+    // headset).
+    static const char* sShadowDumpAt = getenv("PETARI_SHADOW_DUMP_AT");
+    static int sShadowDumps = 0;
+    static int64_t sShadowDumpNs = 0;
+    if (sShadowDumpAt && *sShadowDumpAt && port_test_reached(sShadowDumpAt, nullptr)) {
+        static const int sCount = getenv("PETARI_SHADOW_DUMP_COUNT") ? atoi(getenv("PETARI_SHADOW_DUMP_COUNT")) : 1;
+        int64_t now = port_host_time_ns();
+        if (sShadowDumps < sCount && (sShadowDumps == 0 || now - sShadowDumpNs >= 500000000)) {
+            sShadowDumpNs = now;
+            std::string dir = gExtDir + "/shadowdump";
+            mkdir(dir.c_str(), 0770);
+            dir += "/" + std::to_string(sShadowDumps++);
+            mkdir(dir.c_str(), 0770);
+            gpu::requestEyeCopyDump(dir.c_str());
+            port_log("PETARI_SHADOW_DUMP_AT %s: dumping the shadow's copies to %s", sShadowDumpAt, dir.c_str());
+        }
     }
     if (gScriptCount > 0) {
         portApplyInputScript(gScript, gScriptCount, (int)((port_host_time_ns() - gBootNs) / 1000000), &pad, port_test_anchor_ms);

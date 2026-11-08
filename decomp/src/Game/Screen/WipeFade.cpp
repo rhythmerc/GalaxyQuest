@@ -37,7 +37,7 @@ void WipeFade::draw() const {
 
 #ifdef TARGET_PC
     port_vr_wipe(0, alpha, (u32)mFillColor.r << 16 | (u32)mFillColor.g << 8 | mFillColor.b);
-    if (port_vr_diorama()) {
+    if (port_vr_view_shown()) {
         return;
     }
 #endif

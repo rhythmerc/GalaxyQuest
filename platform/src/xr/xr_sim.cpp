@@ -221,7 +221,7 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
     static const float sBudget = getenv("PETARI_XRSIM_BUDGET") ? (float)atof(getenv("PETARI_XRSIM_BUDGET")) : 0.0f;
     fi.eyeBudgetMs = sBudget;
     // Right controller held low and to the right, aiming just past the
-    // diorama's anchor.  PETARI_XRSIM_AIM="<range>:x,y,z[:A];..." aims it at
+    // VR view's anchor.  PETARI_XRSIM_AIM="<range>:x,y,z[:A];..." aims it at
     // stage point x,y,z instead for a time range (docs/TESTING.md: "10-12",
     // "play+3-4"), holding A with :A, e.g. at the settings panel beside the
     // pause menu.
@@ -243,7 +243,7 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             }
         }
     }
-    // PETARI_XRSIM_TURN="<time>:dir;...": snap turns of the diorama (the
+    // PETARI_XRSIM_TURN="<time>:dir;...": snap turns of the VR view (the
     // right stick in the headset) at a time ("40", "play+2"), dir 1 right,
     // -1 left, in order.
     if (const char* turns = getenv("PETARI_XRSIM_TURN")) {

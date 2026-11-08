@@ -644,12 +644,12 @@ namespace {
         *o = 0;
     }
 
-    // The diorama's event log (always on, a line per change, for working
+    // The VR view's event log (always on, a line per change, for working
     // through the game's events): the presentation and why it is flat, and
     // the game camera in use.
     void logVrEvents(u32 flags, s32 pointerMode) {
         static u32 sLoggedFlat = ~0u;
-        u32 flat = flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_FLAT_DEMO | PORT_GX_CAMERA_FLAT_TRANSIT | PORT_GX_CAMERA_FLAT_ARRIVING |
+        u32 flat = flags & (PORT_GX_CAMERA_VR_VIEW | PORT_GX_CAMERA_FLAT_DEMO | PORT_GX_CAMERA_FLAT_TRANSIT | PORT_GX_CAMERA_FLAT_ARRIVING |
                             PORT_GX_CAMERA_FLAT_FIRST_PERSON | PORT_GX_CAMERA_FLAT_DOME | PORT_GX_CAMERA_FLAT_FILE_SELECT | PORT_GX_CAMERA_POINTER_UI |
                             PORT_GX_CAMERA_FLIGHT | PORT_GX_CAMERA_OVERVIEW | PORT_GX_CAMERA_MENU);
         const DemoDirector* demo = DemoFunction::getDemoDirector();
@@ -675,7 +675,7 @@ namespace {
             if (flags & PORT_GX_CAMERA_FLIGHT) strcat(why, " launch star flight");
             if (flags & PORT_GX_CAMERA_OVERVIEW) strcat(why, " opening shots");
             if ((flags & PORT_GX_CAMERA_MENU) && (pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger)) strcat(why, " dome");
-            port_log("vr event: %s%s%s, pointer %s (mode %d), stage %s", (flags & PORT_GX_CAMERA_DIORAMA) ? "diorama" : "flat screen",
+            port_log("vr event: %s%s%s, pointer %s (mode %d), stage %s", (flags & PORT_GX_CAMERA_VR_VIEW) ? "VR view" : "flat screen",
                      why[0] ? ":" : "", why, (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world", (int)pointerMode, stage);
         }
         // The game camera, when it changes.
@@ -772,7 +772,7 @@ namespace {
         TVec3f camUp(view.mMtx[1][0], view.mMtx[1][1], view.mMtx[1][2]);
         f32 upDot = camUp.dot(up);
         f32 upOff = acosf(upDot > 1.0f ? 1.0f : (upDot < -1.0f ? -1.0f : upDot)) * 57.29578f;
-        OSReport("camlog: %s %s %s, watch %.0f up %.0f out, camera %.0f %.0f %.0f up %.2f %.2f %.2f (%.0f deg off his), player %.0f %.0f %.0f up %.2f %.2f %.2f%s, diorama on %s, %s\n", kind,
+        OSReport("camlog: %s %s %s, watch %.0f up %.0f out, camera %.0f %.0f %.0f up %.2f %.2f %.2f (%.0f deg off his), player %.0f %.0f %.0f up %.2f %.2f %.2f%s, VR view on %s, %s\n", kind,
                  type, id, wUp, wSide.length(), cam.x, cam.y, cam.z, camUp.x, camUp.y, camUp.z, upOff, player.x, player.y, player.z, up.x, up.y, up.z,
                  (flags & PORT_GX_CAMERA_GROUNDED) ? " on the ground" : "", (flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "the player" : "the watched point",
                  eyeText);
@@ -944,11 +944,11 @@ void GameScene::draw3D() const {
         bool flatDome = domeSelect && sFlatDome;
         // The first-person view looks out through Mario's eyes: also flat.
         // So are scripted transits (port_vr_transit_begin) while Mario is
-        // still bound to the object carrying him: in the diorama he would
+        // still bound to the object carrying him: in the VR view he would
         // leave the view mid-flight, while the world turned with the gravity
         // of every planet he passed, and a pipe through a planet would put
         // the viewer inside it (the game camera pulls back to show it whole).
-        // Launch stars and pipes are the exception now: the diorama follows
+        // Launch stars and pipes are the exception now: the VR view follows
         // Mario through a launch star's flight, the world shrunk and its up
         // held still (PORT_GX_CAMERA_FLIGHT), and goes to a pipe's exit
         // behind a blink (PORT_GX_CAMERA_TELEPORT).  The flat screen stays
@@ -992,10 +992,10 @@ void GameScene::draw3D() const {
                 carried = true;  // launch stars and pipes, the only transits so far
             }
         }
-        // A galaxy's opening shots: in the diorama, on the point each shot
+        // A galaxy's opening shots: in the VR view, on the point each shot
         // watches behind a blink, the world scaled to the shot
         // (PORT_GX_CAMERA_OVERVIEW).  Mario's flight into the galaxy: as a
-        // launch star's, the diorama following him, until he lands.
+        // launch star's, the VR view following him, until he lands.
         // (PETARI_FLAT_ARRIVING=1: both on the flat screen, as before.)
         static const bool sFlatArriving = getenv("PETARI_FLAT_ARRIVING") != nullptr;
         bool opening = isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera));
@@ -1005,15 +1005,15 @@ void GameScene::draw3D() const {
             flight = true;
             carried = true;
         }
-        // The title and file select: in the diorama too (PETARI_FLAT_MENU=1:
+        // The title and file select: in the VR view too (PETARI_FLAT_MENU=1:
         // on the flat screen, as before).
         static const bool sFlatMenu = getenv("PETARI_FLAT_MENU") != nullptr;
         bool flatMenu = sFlatMenu && MR::isStageFileSelect();
         // Demos (cutscenes, and conversations: TalkDirector's
-        // "\x89\xef\x98\x62", "talk") stay in the diorama.  While the demo's
-        // camera watches a point near Mario the diorama stays on him and does
+        // "\x89\xef\x98\x62", "talk") stay in the VR view.  While the demo's
+        // camera watches a point near Mario the VR view stays on him and does
         // not move; once it watches something far away (a star appearing
-        // elsewhere, a boss across the arena) the diorama goes there behind
+        // elsewhere, a boss across the arena) the VR view goes there behind
         // a blink, and back to Mario behind another (sShowingElsewhere
         // below, the rig's "away").  PETARI_FLAT_DEMO=1: demos other than
         // talks on the flat screen, as before; PETARI_FLAT_TALK=1: talks too.
@@ -1024,7 +1024,7 @@ void GameScene::draw3D() const {
         bool talkDemo = demoName != nullptr && strcmp(demoName, "\x89\xef\x98\x62") == 0;
         bool flatDemo = MR::isDemoActive() && (talkDemo ? sFlatTalk : sFlatDemo);
         if (!flatMenu && !flatDemo && !flatDome && !MR::isFirstPersonCamera() && !transit && !arriving) {
-            flags |= PORT_GX_CAMERA_DIORAMA;
+            flags |= PORT_GX_CAMERA_VR_VIEW;
             if (flight) flags |= PORT_GX_CAMERA_FLIGHT;
             if (flight && flyingIn) flags |= PORT_GX_CAMERA_FLY_IN;
             if (MR::isStageFileSelect() || domeSelect) flags |= PORT_GX_CAMERA_MENU;
@@ -1047,7 +1047,7 @@ void GameScene::draw3D() const {
         cam[33] = 0.0f;
         // The camera tweaks (VrTweaks: platform/data/vr_camera.txt and the
         // inspector's overlay; docs/TECHNICAL.md, "Camera tweaks") say where
-        // the diorama does what:
+        // the VR view does what:
         // - tower: turns round a structure the game camera circles (the
         //   CAM_TYPE_*TOWER cameras), with Mario, as that camera does; not
         //   every tower camera (the whole Comet Observatory is one, and the
@@ -1107,7 +1107,7 @@ void GameScene::draw3D() const {
             }
             cam[46] = (f32)sRecentres;
             cam[47] = cam[48] = cam[49] = cam[50] = cam[51] = 0.0f;  // the planet view's own settings here (none)
-            cam[52] = 0.0f;                                          // the diorama's own distance here (none)
+            cam[52] = 0.0f;                                          // the VR view's own distance here (none)
             cam[53] = cam[54] = cam[55] = cam[56] = cam[57] = cam[58] = 0.0f;  // its offset, turn, tilt, world size here (none)
             for (s32 k = 59; k < 73; k++) cam[k] = 0.0f;                    // no view held (PORT_GX_CAMERA_POSE)
         }
@@ -1205,7 +1205,7 @@ void GameScene::draw3D() const {
                 sContext.shot = shot;
                 escapeName(shotName, sContext.shotName, sizeof(sContext.shotName));
             }
-            // The diorama's distance here, of the global one (a "zoom" tweak).
+            // The VR view's distance here, of the global one (a "zoom" tweak).
             const VrTweaks::Entry* zoomTweak = VrTweaks::find(VrTweaks::kZoom, stage, zone, atId, shot);
             if (VrTweaks::isOn(zoomTweak) && zoomTweak->zoomDistance > 0.0f) {
                 cam[52] = sContext.zoomDistance = zoomTweak->zoomDistance;
@@ -1220,7 +1220,7 @@ void GameScene::draw3D() const {
             const VrTweaks::Entry* demoTweak = zone != nullptr ? VrTweaks::find(VrTweaks::kDemo, stage, zone, atId) : nullptr;
             sDemoShots = VrTweaks::isOn(demoTweak);
             if (sDemoShots) snprintf(sContext.demo, sizeof(sContext.demo), "demo-shots");
-            // The diorama's framing here (the camera editor's offset, turn,
+            // The VR view's framing here (the camera editor's offset, turn,
             // tilt and world size; words 53-58), and where each camera value
             // comes from, for the editor.
             const VrTweaks::Entry* offsetTweak = VrTweaks::find(VrTweaks::kOffset, stage, zone, atId, shot);
@@ -1352,7 +1352,7 @@ void GameScene::draw3D() const {
         }
         // Carried along a path (a vine to the next planet;
         // port_vr_transit_begin_span), and until Mario is on the ground
-        // after it: the diorama shows the whole path, held still.
+        // after it: the VR view shows the whole path, held still.
         {
             static bool sSpan = false;
             static f32 sSpanFrom[3], sSpanTo[3];
@@ -1412,7 +1412,7 @@ void GameScene::draw3D() const {
             cam[27] = player->x;
             cam[28] = player->y;
             cam[29] = player->z;
-            // The diorama keeps this up: the camera's own idea of up
+            // The VR view keeps this up: the camera's own idea of up
             // (its watch-up vector) flips during some camera modes.  It is
             // the gravity field where Mario is (radial round a planet,
             // constant over flat ground), not his own gravity, which leans
@@ -1433,7 +1433,7 @@ void GameScene::draw3D() const {
             cam[30] = -gravity->x;
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
-            // A level zone (level-faces, level-entrance): the up the diorama holds there
+            // A level zone (level-faces, level-entrance): the up the VR view holds there
             // (PORT_GX_CAMERA_LEVEL, words 40-42).
             // An entrance zone holds the up he came in with.
             // (Taken once he is on the ground in it: coming in through a pipe
@@ -1487,7 +1487,7 @@ void GameScene::draw3D() const {
                 cam[41] = held.y;
                 cam[42] = held.z;
             }
-            // The planet's radius, for the diorama's small planet view: only
+            // The planet's radius, for the VR view's small planet view: only
             // a sphere's gravity (PointGravity) makes one, its radius
             // Mario's distance from its centre, taken as he stands on it.
             // It holds while he is on other gravity near it (a pillar or a
@@ -1576,11 +1576,11 @@ void GameScene::draw3D() const {
             if (MR::isOnGroundPlayer()) {
                 flags |= PORT_GX_CAMERA_GROUNDED;
             }
-            // The diorama centres Mario, except while the game camera shows
+            // The VR view centres Mario, except while the game camera shows
             // something else: the galaxy's opening shots, and event cameras
             // (a demo's) watching a point really far from him (over 8000
             // units: a star's grab, shown away from the planet; the
-            // Observatory's return): the diorama goes there behind a blink.
+            // Observatory's return): the VR view goes there behind a blink.
             // Nearer, as a star or a vine appearing on the planet or a boss
             // coming in, it stays on him without cuts (it was 2500: those
             // cut away and back), and the player looks round for it.
@@ -1589,7 +1589,7 @@ void GameScene::draw3D() const {
             bool eventCamera = director->getCurrentCameraMan() == director->mCameraManEvent;
             f32 watchDistance = pose->mWatchPos.distance(*player);
             // (A launch star's flight camera watches the far end of the
-            // flight: the diorama stays on Mario through it, the rig's own
+            // flight: the VR view stays on Mario through it, the rig's own
             // flight follow, and until he is back on the ground after it,
             // while that camera may still be on.)
             static bool sAfterCarried = false;
@@ -1604,7 +1604,7 @@ void GameScene::draw3D() const {
             if (!sShowingElsewhere && !isNerve(GET_NERVE(GameScene, GameSceneScenarioOpeningCamera))) {
                 flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             }
-            // A demo's camera turned far from the diorama's facing (Mario
+            // A demo's camera turned far from the VR view's facing (Mario
             // posing with a star, facing the camera) is followed behind a
             // blink, and the facing comes back after it (the rig's "facing").
             if (eventCamera && !sAfterCarried) {
@@ -1651,7 +1651,7 @@ void GameScene::draw3D() const {
         }
         // The presentation and the game camera as they change, for the log.
         logVrEvents(flags, pointerMode);
-        port_vr_set_frame_diorama((flags & PORT_GX_CAMERA_DIORAMA) != 0);
+        port_vr_set_frame_vr_view((flags & PORT_GX_CAMERA_VR_VIEW) != 0);
     }
 #endif
     MR::loadProjectionMtx();

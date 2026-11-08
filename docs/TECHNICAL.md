@@ -5,8 +5,10 @@ Technical notes for people working on the port. For playing, see the
 
 ## Presentation in the headset
 
-- Gameplay is shown as a **diorama**. Mario stands on a tabletop-sized world
-  about 1.5 m in front of you and 0.8 m below eye level, at 1/500 scale.
+- Gameplay is shown in the **VR view**: the game world rendered in real VR
+  around you, not on a screen, with its cameras (following, fixed, tower
+  and others) placing it. Mario stands about 1.5 m in front of you and
+  0.8 m below eye level, at 1/500 scale.
   You look around it and lean in with your own head, much like Max Mustard or
   Astro Bot. The camera never becomes first person, and the game camera's
   pitch and roll never move your view.
@@ -16,17 +18,17 @@ Technical notes for people working on the port. For playing, see the
   around the player): the right stick turns it in 45 degree steps behind a
   short blink, and a new area starts from the game camera's facing. A
   sudden change of gravity (a switch, a room's wall becoming the floor)
-  also happens behind a blink. The stick follows the diorama rather than
+  also happens behind a blink. The stick follows the VR view rather than
   the game camera's screen: pushing it forward always moves Mario away from
   you, even where the game camera turns upside down on small planets.
   Ordinary jumps don't move the world; it follows once Mario is 0.7 m above
   where he left the ground.
-- A galaxy's opening shots play in the diorama, on the point each shot
+- A galaxy's opening shots play in the VR view, on the point each shot
   watches (`PORT_GX_CAMERA_OVERVIEW`): a blink at each cut, the world
   scaled so you are as far from that point as the game camera is (the shot
   reads as a model in front of you), its facing and up held through the
   shot. Mario's flight into the galaxy is treated as a launch star's
-  flight: the diorama follows him, shrunk, until he lands.
+  flight: the VR view follows him, shrunk, until he lands.
 - A launch star's flight is shown whole where it is short enough
   (`SpinDriverShootPath::calcVrFraming`: the path's bounds at the launch,
   `port_vr_transit_flight_framing`; GameScene's `PORT_GX_CAMERA_FLIGHT_PATH`
@@ -63,13 +65,13 @@ Technical notes for people working on the port. For playing, see the
   opening shots in the middle of the flight in faces his heading at once:
   one blink, not two (in lockstep, 0.8 s of black before).
   `PETARI_FLAT_ARRIVING=1` puts both back on the virtual screen (once the
-  diorama flew the world around you through them).
-- Cutscenes (DemoDirector demos) and conversations stay in the diorama,
+  VR view flew the world around you through them).
+- Cutscenes (DemoDirector demos) and conversations stay in the VR view,
   in the gameplay view, without cuts: a star or a vine appearing on the
   planet, a boss coming in and its fight's demos play where they are, and
   the player looks round for them. Only a demo watching a point over 8000
   units from Mario (a star's grab, shown away from the planet; the
-  Observatory's return) sends the diorama there behind a blink, facing as
+  Observatory's return) sends the VR view there behind a blink, facing as
   the camera does, its up held still, scaled so the eye is as far from the
   point as the game camera (from a quarter to twice the usual size), and
   without the small planet view; a cut of the camera (its watched point
@@ -77,12 +79,12 @@ Technical notes for people working on the port. For playing, see the
   Mario it blinks back to the facing from before. The rig logs these as
   `away`, `shot` and `back`. (Until 2026-11-06 demos watching over 2500
   units went away, and a demo's camera facing over 75 degrees from the
-  diorama's was followed behind a blink, `facing`, and back after it,
+  VR view's was followed behind a blink, `facing`, and back after it,
   `home`: the user found those cuts awkward everywhere. `RigParams::
   eventTurns` brings the facing ones back.) A boss's roar and other
   screen blurs from the screen's centre (`MR::startCenterScreenBlur`, a
-  flat picture effect) are left out of the diorama.
-- Camera tweaks: which places get which of the diorama's camera behaviours
+  flat picture effect) are left out of the VR view.
+- Camera tweaks: which places get which of the VR view's camera behaviours
   below (towers, fixed views, level horizons, no small planet view) is
   data, not code. `platform/data/vr_camera.txt` (compiled in; its header
   gives the format: stage, zone, camera areas, behaviour, parameters) is
@@ -154,15 +156,15 @@ Technical notes for people working on the port. For playing, see the
 - Per zone, the small planet view's settings (a `planet size= vantage=
   below= far= near=` tweak) go to the rig in the camera record (words
   47-51; 0: the global), over `RigParams` for that frame, and so does the
-  diorama's distance (a `zoom distance=` tweak, word 52: a share of the
+  VR view's distance (a `zoom distance=` tweak, word 52: a share of the
   global anchor, its height with it, so the view keeps its angle and
   only zooms). `vr_game.cpp` eases all six (0.35 s time constant), taken
-  at once only when the diorama starts afresh: one planet can lie across
+  at once only when the VR view starts afresh: one planet can lie across
   two zones (Good Egg's planetoid between `StarEggRoadZone` and
   `ReverseGravityTowerZone`), and swapping them in a frame swung the eye
   round Mario at each crossing (replay 20261107-125608, mark 1).
 - Demo shots (a `demo-shots` tweak, `PORT_GX_CAMERA_SHOTS`): in that zone
-  every demo camera sends the diorama away, as the far demos do, and the
+  every demo camera sends the VR view away, as the far demos do, and the
   rig frames each shot as the camera has it (on its watched point, facing
   as it does, scaled to its distance, from its height with the stage
   tilted as a fixed view's) and holds it still until the next cut, which
@@ -211,7 +213,7 @@ Technical notes for people working on the port. For playing, see the
 - A fixed view, in chosen rooms (`GameScene`'s `kFixedView`: stage, zone
   and camera areas; Good Egg's walled room is `EggStarGalaxy`
   `MysteryGravityRoomZone` `c:000a`, with its side walls `c:000b` and
-  `c:000c`): the room held still, as a diorama you stand in, instead of
+  `c:000c`): the room held still around you, instead of
   following Mario (`PORT_GX_CAMERA_FIXED_VIEW`; words 34-36 the eye, 37-39
   the room's centre, 40-42 its up). The room is the one whose camera area
   Mario is in (the `CubeCamera` area at his position, not the camera's
@@ -241,7 +243,7 @@ Technical notes for people working on the port. For playing, see the
   framed from its corner kept changing as the camera areas did, and came on
   only after the pipe's exit.)
 - Level, in chosen zones (`GameScene`'s `kLevelZones`, stage and zone):
-  the diorama holds a horizon there (`PORT_GX_CAMERA_LEVEL`, words 40-42)
+  the VR view holds a horizon there (`PORT_GX_CAMERA_LEVEL`, words 40-42)
   instead of following Mario's gravity everywhere. Two ways:
   - faces (`DiskGardenZone`, Good Egg's first planet, a disc with a pillar
     under it; `SoramameZone`, its bean planet and disc planetoid): a
@@ -293,11 +295,11 @@ Technical notes for people working on the port. For playing, see the
   Egg's first planet it switched on and off as he walked.
   `PETARI_FLAT_DEMO=1` puts cutscenes back on the virtual screen
   (`PETARI_FLAT_TALK=1` conversations too). A launch star's own flight
-  camera never sends the diorama away: it stays on Mario through the
+  camera never sends the VR view away: it stays on Mario through the
   flight and until he is back on the ground.
 - The giant screen (a switch on the VR settings panel, `giant_screen`)
   plays the whole game on a 16:9 virtual screen from the game's own camera
-  instead of the diorama (the default at first start): 5.33 m wide,
+  instead of the VR view (the default at first start): 5.33 m wide,
   `screen_distance` away (4.5 m by default; a slider on the settings
   panel's Screen tab). The game draws its 16:9 picture
   squeezed into its 640x456 frame (the
@@ -353,8 +355,8 @@ Technical notes for people working on the port. For playing, see the
   model's size. Other orthographic draws (post effects) are not shifted,
   screen-space texgens (water, heat haze) follow the
   shifted position, and each picture keeps its own EFB copies, as the
-  diorama's eyes do.
-- The app's space (screen, diorama, panels, controllers) is the runtime's
+  VR view's eyes do.
+- The app's space (screen, VR view, panels, controllers) is the runtime's
   LOCAL space moved to the head and turned to where it faces (about the
   vertical only) on the first tracked frame of each session, at launch and
   when the headset is put back on, and again when the player recentres
@@ -367,7 +369,7 @@ Technical notes for people working on the port. For playing, see the
   1 m in front of you.
 - The first-person view appears on a large virtual screen. Changes
   between the two presentations fade through black.
-- Scene changes from the diorama (into an Observatory dome and out, a
+- Scene changes from the VR view (into an Observatory dome and out, a
   galaxy's start) never show the virtual screen: the load's frames have
   no camera, and the renderer passes them over and keeps the last scene
   (`Renderer::setHoldForCamera`; the eyes are still drawn from the current
@@ -375,7 +377,7 @@ Technical notes for people working on the port. For playing, see the
   new scene has settled for 0.3 s, and fades in on it in whichever
   presentation it wants. The picture of the last scene the game draws
   under the wipe (`SystemWipeHolder::drawGameScreenCapture`, flat: black
-  but for the HUD) is skipped in the diorama. The boot is handled the
+  but for the HUD) is skipped in the VR view. The boot is handled the
   same way: black from launch until the title has settled, then a fade
   in, where the title used to come up on the virtual screen first
   (`PETARI_SHOW_STRAP=1`: the screen from the start, with the strap
@@ -386,12 +388,12 @@ Technical notes for people working on the port. For playing, see the
   its view filling the HUD panel, so the pointer on the panel lands on
   the galaxy you aim at (`PETARI_FLAT_DOME=1`: on the virtual screen).
 - The right Touch Plus controller is the Wii Remote pointer. In gameplay you
-  aim it into the diorama to collect star bits, and the star bits you shoot
+  aim it into the VR view to collect star bits, and the star bits you shoot
   leave from it. On menus it points at the HUD panel or the virtual screen.
 - The headset refreshes at 120 Hz and the game runs at 60 Hz. With Meta's
   Application SpaceWarp the game's frames go to the headset with motion
   vectors, and the headset synthesizes the refresh in between: the world
-  gliding past as the diorama follows Mario no longer shows each frame
+  gliding past as the VR view follows Mario no longer shows each frame
   twice (a doubled, smeared look on grass and flowers). Without it (the
   `space_warp` setting) each game frame stays up for exactly two
   refreshes. The render resolution adapts to the GPU load (dynamic
@@ -413,7 +415,7 @@ runner described below):
 - the prologue and ending movies (THP), with sound
 - Wii Remote and Nunchuk emulation driven by Touch Plus, including tilt for
   the Star Ball and Ray surfing
-- the diorama rig, HUD panel, virtual screen, giant screen, and culling
+- the VR view rig, HUD panel, virtual screen, giant screen, and culling
   against the headset's view
 
 Known gaps:
@@ -447,10 +449,10 @@ Known gaps:
 | Graphics | `platform/src/gx/` | The GX FIFO is recorded per frame (`gx_recorder.cpp`) and replayed with generated GLSL (`gl_shadergen.cpp`, `gl_renderer.cpp`). Display lists are decoded once and reused while they and their vertex data are unchanged. Draws are batched through storage buffers. A worker thread prepares frames, and a compile thread plus an on-disk binary cache avoid shader stalls |
 | Audio | `platform/src/audio/` | High-level emulation of the DSP mixer (AFC ADPCM, PCM, resampling, filters, volume ramps, FX delay lines). It renders one 80-sample sub-frame each time the game has updated the voices, as the console's DSP does: streamed music relies on following its voices that closely to loop. The game's audio blocks go into a ring that AAudio's callback drains at 48 kHz; the emulated audio interface starts a new block whenever about 32 ms remain queued, so the headset's audio clock paces the game's audio |
 | Movies | `platform/src/sdk/thp_video.cpp` | Portable THP decoder (the SDK's is Broadway assembly). It writes Y/U/V straight into GX I8 textures, which the game's own TEV setup converts to RGB. 640x368 frames take about 1.7 ms on the Quest CPU. `tools/thp_test/` checks it on the PC |
-| VR | `platform/src/xr/` | OpenXR app (`xr_app.cpp`), diorama rig (`vr_rig.cpp`), presentation (`vr_game.cpp`) |
+| VR | `platform/src/xr/` | OpenXR app (`xr_app.cpp`), VR view rig (`vr_rig.cpp`), presentation (`vr_game.cpp`) |
 
 The game records its camera, Mario's position and hints (whether the
-diorama is allowed, and whether the pointer is on a menu) into the GX stream
+VR view is allowed, and whether the pointer is on a menu) into the GX stream
 from `GameScene::draw3D`. It also brackets `draw2D` with HUD markers, and
 `GameSystem::draw` brackets what it draws over the scene the same way (the
 save and error windows, the pointer's cursor, the system wipe: drawn into
@@ -458,9 +460,9 @@ the eyes' images instead, the save window covered the whole view out of
 the pointer's reach). The renderer draws the perspective 3D scene through
 each eye's VR matrices and sends the HUD draws to a separate panel.
 
-In the diorama:
+In the VR view:
 
-- The diorama holds Mario at its anchor, not the point the game camera
+- The VR view holds Mario at its anchor, not the point the game camera
   watches: that point leads, trails or frames things for a camera 10-20 m
   away, while the VR eye sits a fixed distance from the anchor. Around the
   Dino Piranha's planet (Good Egg Galaxy, 840 units in radius) the
@@ -469,7 +471,7 @@ In the diorama:
   (`PETARI_CAMLOG`). The game says when to follow the watched point
   instead (`PORT_GX_CAMERA_CENTRE_PLAYER` off): a galaxy's opening shots,
   and event cameras watching a point over 2500 units from Mario (the
-  diorama goes there and back behind blinks; not while a launch star
+  VR view goes there and back behind blinks; not while a launch star
   carries Mario or until he lands after it). The game
   camera's own jump damping is replaced by the rig's: the pivot stays at
   the height Mario left the ground from (`PORT_GX_CAMERA_GROUNDED`) until
@@ -478,19 +480,19 @@ In the diorama:
   by at most about 12 degrees instead of 30-55, which had put the eye
   below his horizon.
 - The game's letterbox bars (`CinemaFrame`, shown through a galaxy's whole
-  opening) are left out of the diorama; the frame closing to black and
+  opening) are left out of the VR view; the frame closing to black and
   opening from it becomes a fade of the whole view (`port_vr_wipe`).
 - After a miss, Bowser's face closing the picture (`WipeKoopa`) is a fade
   of the whole view to black too (it closed as a flat layout on the HUD
   panel in front of the lit world). The lives left ticking down are drawn
   while the next scene loads, on frames without a camera, which the
-  diorama passes over: `GameSequenceProgress::draw` marks those frames
+  VR view passes over: `GameSequenceProgress::draw` marks those frames
   (`PORT_GX_MARK_HUD_OVER_BLACK`), and once the scene change is black the
   VR layer takes them after all (`Renderer::setTakeHudOverBlack`) and
   shows their 2D on the HUD panel over the black (`sHudOverBlack`).
 - A comet mission's screen filter (`GalaxyCometScreenFilter`, a tint over
   the whole TV picture, darkest in the middle of its top) is left out of
-  the diorama too: on the HUD panel it was a black patch in the middle of
+  the VR view too: on the HUD panel it was a black patch in the middle of
   the view. On the virtual screen it is drawn as on a TV.
 - On the giant screen no laser is drawn from the controller (the game's
   cursor is on the screen); it shows only while the ray is on one of the VR
@@ -527,7 +529,7 @@ In the diorama:
   at, as the Wii's pointer depth (read from the drawn frame, models
   included) hid it. Map surfaces do not hide targets that way: the
   collision includes invisible walls. Shot star bits leave from the
-  controller instead of from beside the game camera, which in the diorama
+  controller instead of from beside the game camera, which in the VR view
   is behind the player's head, and fly to the laser's end.
 - The game draws its models through display lists, most of them strips of
   a few vertices (Good Egg Galaxy: about 18,000 draws in 500 list calls a
@@ -578,7 +580,7 @@ In the diorama:
   compositor synthesizes every other refresh from them. With it the doubled
   image goes away: at 120 Hz a frame shown on two refreshes of a
   low-persistence display is seen twice in the same place while the eye
-  follows the world moving past, so everything the diorama scrolls looked
+  follows the world moving past, so everything the VR view scrolls looked
   smeared. Motion vectors are this frame's normalized device coordinates
   minus the last frame's for the point seen at each pixel, the head's
   motion included (as in Meta's samples). They are worked out from the
@@ -592,7 +594,7 @@ In the diorama:
   centre instead. The HUD panel and the virtual screen stay put in the
   room. Enemies and other objects that move on their own still move at 60
   frames a second (their pixels get the motion of the world around them).
-  Frames after a rig jump, a change between the diorama and the virtual
+  Frames after a rig jump, a change between the VR view and the virtual
   screen, or a warp of Mario are marked not to be extrapolated. The eyes
   always go to the same pair of swapchains: the compositor keeps its
   SpaceWarp state per eye swapchain, and alternating between two sets (as
@@ -613,7 +615,7 @@ In the diorama:
   the display's own density in the middle). Targets exactly the size
   rendered matter on this tiled GPU: rendering part of a larger target
   still loads and stores the whole of it in every render pass. The scale
-  steps down when the frame loop misses refreshes in the diorama, or when
+  steps down when the frame loop misses refreshes in the VR view, or when
   GPU timer queries on the eyes come close to the refresh. Both ways it
   goes by a model ms = k * (fixed + scale^2): only the pixel part changes
   with the scale. The fixed share is learned from the scale's own changes
@@ -636,7 +638,7 @@ In the diorama:
   predicted).
 - Direct rendering (`vr::setEyeImage`, `PETARI_DIRECT=0` turns it off):
   the eye swapchains have both eyes as the two layers of each image, and
-  the diorama's multiview pass renders straight into the lower left of
+  the VR view's multiview pass renders straight into the lower left of
   them at the render scale (`Renderer::createExternalTarget` /
   `attachColor`: depth of its own, the image as color; EFB copies
   normalize by the texture's size). The game's colours are sRGB-encoded
@@ -671,7 +673,7 @@ In the diorama:
   draw). No copies at all: 11.6 ms; half-size copies save only 0.7 ms
   (the pass breaks are the cost, not the copies). No bloom, depth of
   field or heat haze in that view; the `screen_effects` setting leaves
-  the last two out of the diorama anyway.
+  the last two out of the VR view anyway.
 - The VR eyes keep their pass whole past Mario's shadow (`gpu::setShadowPrepass`,
   `gpu::setShadowFetch`; markers `PORT_GX_MARK_SHADOW_STRIP_*` and
   `PORT_GX_MARK_FETCH_*` in the decomp): his silhouette strip is drawn and
@@ -728,7 +730,7 @@ In the diorama:
   off; `PETARI_VRSHOT_FULL` saves VR shots at full size (the coarse bins
   show at the edges). An earlier headless test found no
   gain, but it foveated a single-view target the game never renders the
-  diorama into. A missed refresh counts only when the frame loop's own work
+  VR view into. A missed refresh counts only when the frame loop's own work
   was not late (it took under three quarters of the refresh) and the
   session has focus: in a play session the GPU needed 2.6-3.6 ms of the
   8.3 ms per eye, yet refreshes the CPU missed held the scale at 0.8-1.05.
@@ -738,7 +740,7 @@ In the diorama:
   stays there. Most of an eye's cost does not depend on its size (the
   game's draws and EFB copies: headless, an eye takes about 9 ms at
   0.8x and 1.0x, 12 ms at 1.25x).
-- The diorama goes to the compositor at its render size, as the lower
+- The VR view goes to the compositor at its render size, as the lower
   left part of the swapchain image (`imageRect`): the compositor scales it
   to the display once, instead of after a bilinear pass in the app. The
   virtual screen still fills the whole image. Meta Quest Super Resolution
@@ -755,7 +757,7 @@ In the diorama:
   around the screen the eye images are cleared to transparent black instead
   of the dark (premultiplied alpha; the laser and the skip ring blend into
   them as before), so the room shows there. The clear's alpha fades over
-  0.3 s when the setting changes. The diorama's eye images are opaque. In
+  0.3 s when the setting changes. The VR view's eye images are opaque. In
   the headless simulator a flat grey-green stands for the room. Measured
   in the headset (unworn, Good Egg on the giant screen, SpaceWarp on): the
   compositor's GPU time goes from 1.9 ms a refresh to 3.1-4.2 ms and the
@@ -793,7 +795,7 @@ In the diorama:
   (`PETARI_FIXED_SCALE`, Good Egg start), a frame costs 17.4 ms of GPU at
   0.8, 23.2 at 1.0, 27.0 at 1.1 and 32.5 at 1.25.
 - The `msaa` setting (on by default;
-  `PETARI_MSAA=0|2|4` overrides it) gives the diorama's eye targets 2x
+  `PETARI_MSAA=0|2|4` overrides it) gives the VR view's eye targets 2x
   MSAA. They render to their textures multisampled
   (`GL_EXT_multisampled_render_to_texture2` eye by eye,
   `GL_OVR_multiview_multisampled_render_to_texture` with multiview): the
@@ -834,9 +836,9 @@ In the diorama:
 - Characters are lit as seen from the headset: the game's actor lights are
   mostly "FollowCamera" lights, placed in view space, and the rim light
   (`GX_LIGHT2`, alpha channel) sits on the camera. Lit from the game
-  camera, a face seen from the front in the diorama took the rim across it
+  camera, a face seen from the front in the VR view took the rim across it
   and looked white. `LightFunction` places those lights relative to the
-  headset while the diorama is shown (`port_vr_cull_view`), and the vertex
+  headset while the VR view is shown (`port_vr_cull_view`), and the vertex
   shader moves any remaining light at the view space origin to the eye.
 - A dome's galaxy choice is shown from the game camera as the file select
   is (`PORT_GX_CAMERA_MENU` with `PORT_GX_CAMERA_DOME`). The galaxies are
@@ -860,7 +862,7 @@ In the diorama:
   opening shots under the leaving layout are its again. It is shown from
   that camera as the file select is: its stars in front of you, its 2D
   between HUD markers on the HUD panel. Its backdrop, a flat picture,
-  showed as a rectangle with edges in the diorama: there the
+  showed as a rectangle with edges in the VR view: there the
   Observatory dome's sky (`AstroDomeSkyA`, stationed for it) goes all
   round instead, its zenith ahead, drawn first from a draw buffer of its
   own between sky markers, in its own colours
@@ -871,14 +873,14 @@ In the diorama:
   the whole view: the scene controller reports that fade covered
   (`port_vr_wipe_covered`) before drawing the scenario select, whose own
   wipes still count.
-- Switching between the diorama and the virtual screen waits until the
-  wish has held 0.3 s, and the diorama goes dark while a frame has no
+- Switching between the VR view and the virtual screen waits until the
+  wish has held 0.3 s, and the VR view goes dark while a frame has no
   camera: scene changes (entering a terrace, the title's start) had single
   frames without one that flashed the virtual screen.
 - So are launch and sling star flights (from the launch until the star lets
   go of Mario) and trips through pipes: the objects report themselves with
   `port_vr_transit_begin`. The game camera frames those on its own terms. A
-  flight crosses space faster than the diorama follows, while the world
+  flight crosses space faster than the VR view follows, while the world
   turned with the gravity of each planet on the way, and for a pipe the
   camera pulls back to show the whole planet, which put the viewer inside
   it.
@@ -887,7 +889,7 @@ In the diorama:
   Mario launching from a dome into a galaxy's star select, filled the
   whole view with white). A camera cut's cover (`CameraCover`: a picture
   of the frame before the cut, drawn flat over a few frames) is skipped in
-  the diorama, which blinks for cuts itself; on the HUD panel it flashed
+  the VR view, which blinks for cuts itself; on the HUD panel it flashed
   like the virtual screen. A closed one leaves a marker in the frame
   (`PORT_GX_MARK_WIPE`): the HUD drawn before it is erased (it is under
   the wipe), and what is drawn after it (the save prompt on returning from
@@ -906,10 +908,10 @@ In the diorama:
   so both eyes saw the same reflection, painted on at the surface's depth
   (the red gem in Good Egg's rocks). The renderer recognises them (a
   normal's 2x4 matrix that, with the position matrix's rotation undone,
-  keeps to the view's xy; `Builder::envTexGens`) and in the diorama the
+  keeps to the view's xy; `Builder::envTexGens`) and in the VR view the
   shader swaps in the normal of the eye's own reflected ray, so each eye
   gets its highlight, and it moves with the head.
-- Skies are modelled around the game camera, which in the diorama is
+- Skies are modelled around the game camera, which in the VR view is
   metres from your eyes; the game marks their draws and the renderer draws
   them around the eye, at the far plane.
 - The game pauses whenever the headset session loses input focus (headset
@@ -969,7 +971,7 @@ In the diorama:
   camera round Mario the way the D-pad is pressed, so the view turns the
   other way. With the setting, `CameraLocalUtil`'s two tests of the D-pad
   for the camera swap sides (so do the two arrows of the camera guide,
-  `CameraInfo`), and the diorama's snap turn takes the other sign: pushing
+  `CameraInfo`), and the VR view's snap turn takes the other sign: pushing
   the right stick right turns the view to the right. Pages and menus read
   the D-pad themselves and keep their sides.
 - The settings (`petari_vr.ini`): one table in `vr_game.cpp`
@@ -1001,7 +1003,7 @@ controlled with environment variables:
 | `PETARI_VRTEST`, `PETARI_VRHEAD="x,y,z,yaw,pitch"`, `PETARI_VRSIZE=WxH[,WxH...]`, `PETARI_FOVEATE=gain[,gain...]` | Also render the frame through the VR rig; time an eye at each size (and with fixed foveation at each gain, 0 = none) |
 | `PETARI_GLSTEPS=a,b,...`, `PETARI_GLITEMS=n`, `PETARI_DUMP=n`, `PETARI_COPYDUMP=dir`, `PETARI_COPYDUMP_EYE=1` | Partial renders (also of the VR test view), batch list of every nth prepared frame (1: all; markers, depth state and the player tag per batch), register dump with the first n textures (default 16), EFB copies as PNGs (of the left eye with `PETARI_COPYDUMP_EYE`) |
 | `PETARI_STAGE="Galaxy[:scenario]"` | Enter that galaxy two seconds into ordinary gameplay (e.g. `HeavensDoorGalaxy:1`; `@EggStarGalaxy` goes through its scenario select, as a dome does, which the plain form runs hidden); `tools/galaxy_tour.sh` runs a list of galaxies and collects captures and crash reports in `out/tour/` |
-| `PETARI_LOCKSTEP_FROM=spec`, `PETARI_LOCKSTEP_SHOT=n` | Headless with `PETARI_XRSIM`: from the spec on (after the first capture), the game advances one frame per simulated headset frame (both on a 60 Hz clock, `port_vi_lockstep`), however slowly the pictures render, so motion (the diorama's follow, flights, blinks) reads as in the headset, and `PETARI_INPUT` and the test clock run on game time from then; every n frames (6) one is saved as `shots/lock_NNNNN_xr.png` |
+| `PETARI_LOCKSTEP_FROM=spec`, `PETARI_LOCKSTEP_SHOT=n` | Headless with `PETARI_XRSIM`: from the spec on (after the first capture), the game advances one frame per simulated headset frame (both on a 60 Hz clock, `port_vi_lockstep`), however slowly the pictures render, so motion (the VR view's follow, flights, blinks) reads as in the headset, and `PETARI_INPUT` and the test clock run on game time from then; every n frames (6) one is saved as `shots/lock_NNNNN_xr.png` |
 | `PETARI_RECORD=<folder>`, `PETARI_REPLAY=<folder>`, `PETARI_REPLAY_MARK_AT=spec`, `PETARI_REPLAY_LEAD=s` | Replays (`port/replay.h`; TESTING.md, Replays): record a tape of what the game reads each frame (with the saves and settings it began with), or play one back; a test mark; the `leadN` milestones' lead before each mark (5 s). The headset records each session itself (`record_replays`) |
 | `PETARI_FAST_UNTIL=spec` | Headless: until then the game runs unbound, a retrace as soon as each frame is done (`port_vi_fast`), nothing drawn, the clock on game time; then on as usual from that time. Replays reach their marks this way |
 | `PETARI_MOVIE=n` | Play movie n (0 = PrologueA .. 6 = EndingB) two seconds into gameplay in a stage with a movie player (the castle garden or the observatory) |
@@ -1013,7 +1015,7 @@ controlled with environment variables:
 | `PETARI_MSAA_PROBE=1` | At start, test whether a multisampled target's depth outlives a render pass break, for each way of attaching it (logged; on the Quest 3 all keep it) |
 | `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |
 | `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |
-| `PETARI_DIRECT=0` | Composite the diorama into the eye images instead of rendering it straight into them |
+| `PETARI_DIRECT=0` | Composite the VR view into the eye images instead of rendering it straight into them |
 | `PETARI_NO_FOVEATION=1` | Leave `XR_FB_foveation` off (the eye swapchains made without it) |
 | `PETARI_VRSHOT_FULL=1` | VR shots (`PETARI_VRSHOT_MS`) at full size instead of half |
 | `PETARI_FOVEA="fx,fy,gain,area"` | `GL_QCOM_texture_foveated` parameters for every layer of the eye targets (eye-by-eye paths) |
@@ -1036,8 +1038,8 @@ controlled with environment variables:
 | `PETARI_XRSIM_SWAPSCALE=s` | Size of `PETARI_XRSIM`'s swapchain images relative to the recommended eye size (default the `resolution` setting, at most 1.25), e.g. larger than the render size to time the composite's scaling |
 | `PETARI_FIXED_SCALE="t:scale;..."` | Hold the VR render scale at each value from t s after boot on (instead of the dynamic resolution), to time the eyes at each scale; also read from `petari_debug.env` |
 | `PETARI_XRSIM_LAYERS=1` | In `PETARI_XRSIM`, send the HUD and settings panels out as UI layers as the headset does, and composite their images into the captures in the compositor's stead |
-| `PETARI_XRSIM_TURN="t:dir;..."` | In `PETARI_XRSIM`, snap-turn the diorama at time spec t (docs/TESTING.md) (the right stick in the headset; dir 1 right, -1 left) |
-| `PETARI_XRSIM_STEPS=n`, `PETARI_XRSIM_SMALL=1`, `PETARI_RIGLOG=1` | Display frames simulated per `PETARI_XRSIM` capture (default 40; 1 with `PETARI_XRSIM_FPS` for a continuous sequence); save only the left eye at half size; log diorama rig jumps and fast turns |
+| `PETARI_XRSIM_TURN="t:dir;..."` | In `PETARI_XRSIM`, snap-turn the VR view at time spec t (docs/TESTING.md) (the right stick in the headset; dir 1 right, -1 left) |
+| `PETARI_XRSIM_STEPS=n`, `PETARI_XRSIM_SMALL=1`, `PETARI_RIGLOG=1` | Display frames simulated per `PETARI_XRSIM` capture (default 40; 1 with `PETARI_XRSIM_FPS` for a continuous sequence); save only the left eye at half size; log VR view rig jumps and fast turns |
 | `PETARI_ASYNC=1`, `PETARI_NOCOPY=1` | Use the worker-thread renderer path; perf experiments |
 | `PETARI_DLCHECK=1`, `PETARI_NODLCACHE=1` | Decode every draw the display list cache supplies as well and log any difference; turn the cache off |
 | `PETARI_XRSIM_AIM="t0-t1:x,y,z[:A];..."`, `PETARI_VRINI=path` | Aim the simulated controller at stage point x,y,z over a time range (`12-13`, `play+6-7`; only on rendered frames, so with `PETARI_XRSIM_FPS`), holding A with `:A` (to work the VR settings panel); the settings file `PETARI_XRSIM` reads and the panel writes |

@@ -15,10 +15,10 @@ controllers are mapped onto them like this. The mapping lives in
 | Right trigger | B | Shoot star bits, back/cancel in menus |
 | Right controller aim | Pointer | Collect star bits, grab Pull Stars, point at menus (in play: while the right grip is held) |
 | Left trigger | Z | Crouch, ground pound, long / backflip jumps (with A) |
-| Left grip | C | Put the camera behind Mario: in the diorama, the view turns to face the way he does (smoothly up to *Recentre smoothly up to*, else behind a blink) |
+| Left grip | C | Put the camera behind Mario: in the VR view, the view turns to face the way he does (smoothly up to *Recentre smoothly up to*, else behind a blink) |
 | Menu (left) | + | Pause menu (one press) |
 | X | − | Pause menu (one press) |
-| Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
+| Right stick left / right | D-pad left / right | In the VR view: turn it a step (45°) round Mario, behind a short blink. On the giant screen: turn the game camera around Mario in steps, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
 | Right stick up | D-pad up | First-person look (shown on the virtual screen); page up in lists |
 | Right grip | — | The pointer while playing: it only exists while you squeeze (past about a third). Let go and the laser and the game's cursor are gone, as if the Wii Remote pointed off the screen: nothing is collected, grabbed or shot. Held, the laser is as opaque as you squeeze. Menus and the VR panels always have the pointer. In an observatory dome's galaxy choice, hold it to grab the view and turn it, wherever the laser points (A only picks the galaxy pointed at) |
 | Right stick down | D-pad down | Page down in lists |
@@ -49,7 +49,7 @@ laser never counts as a shake.
   title, file select, pause menu, yes/no prompts, scenario select, the
   observatory's galaxy choice) and the VR settings panel always have the
   pointer, grip or not.
-- **In gameplay (diorama):** a laser and reticle show where the right
+- **In gameplay (VR view):** a laser and reticle show where the right
   controller aims; the game's own cursor is hidden. Star bits, Pull Stars
   and enemies respond to the laser itself, near or far. The reticle swells
   and the controller ticks when the laser touches one. The laser stops at
@@ -69,7 +69,7 @@ laser never counts as a shake.
 
 ## View
 
-- The screen, the diorama and the HUD panel are placed straight ahead of
+- The screen, the VR view and the HUD panel are placed straight ahead of
   where you are and face when the game starts, and again when you put the
   headset back on. To recentre at any time, hold the Meta button on the
   right controller.
@@ -85,7 +85,7 @@ laser never counts as a shake.
   galaxies' names float next to them.
 - Arriving in a galaxy, its opening shots appear as small models in front
   of you, and the view follows Mario's flight in.
-- Cutscenes play in the diorama. When one shows something far from Mario,
+- Cutscenes play in the VR view. When one shows something far from Mario,
   the view blinks over to it, and blinks back to Mario when it's done. When
   a cutscene's camera turns to look at Mario from another side (as he
   poses with a star), the view blinks round to it, and back afterwards.
@@ -142,12 +142,12 @@ fight's demo), to hold the game still and open the camera editor; hold it
 again, press it briefly, or click *Resume* to go on. (In these builds a
 short press of Menu opens the pause menu as you let go of it.) Nothing
 moves and the sound is off while it is open, but the scene is still drawn
-from the diorama's camera, so every change shows at once; look round
+from the VR view's camera, so every change shows at once; look round
 freely.
 
 Two panels stand either side of where you were looking:
 
-- **Camera** (left): every camera value of the diorama here in one list.
+- **Camera** (left): every camera value of the VR view here in one list.
   *Edit for* says where changes go: **Everywhere** (the global settings,
   saved in `petari_vr.ini`: distance, height, tilt, world size, the small
   planet view and its tuning, seeing through scenery, following flights),
@@ -172,8 +172,8 @@ Two panels stand either side of where you were looking:
 
 Changes ease in over about a second, as crossing into the place would.
 
-**Placing the diorama by hand:** squeeze the right grip with the laser off
-the panels and move your hand: the diorama moves with it (at a zone or an
+**Placing the VR view by hand:** squeeze the right grip with the laser off
+the panels and move your hand: the VR view moves with it (at a zone or an
 area being edited); twist your hand to turn it, push the left stick up or
 down to bring it nearer or send it further. It is written there (*Move*,
 *Turn left*, *Distance*) as you let go.
@@ -198,8 +198,8 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 **Screen**
 
 - **Giant screen** (on by default) plays the game on a big 16:9 virtual
-  screen from the game's own camera, as on a TV; off, the game is a
-  diorama in front of you.
+  screen from the game's own camera, as on a TV; off, the game plays in
+  the VR view, the world around you.
 - **Screen distance**: how far away the screen is, 2.5 m to 10 m in steps
   of 0.5 m, 4.5 m by default. Drag the slider or use − and +; the mark
   under the slider is the default. The screen is 5.33 m wide, so it spans
@@ -212,7 +212,7 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   too. It stays as you set it when you recentre the view.
 - **Passthrough** (off by default) shows your own room around the giant
   screen, through the headset's cameras, instead of the dark. It fades in
-  and out as you switch it. It only shows on the giant screen: the diorama
+  and out as you switch it. It only shows on the giant screen: the VR view
   fills the whole view with the game's world. The headset draws the room on
   every refresh, which takes some of the GPU's time.
 - **Stereoscopic 3D** (off by default) shows the giant screen's picture in
@@ -222,7 +222,7 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   comes out towards you. The HUD, the text and the menus float in front of
   the scene; the pointer's star cursor lies on whatever it points at in the
   scene (and with the menus while you point at those). The switch does
-  nothing while the giant screen is off (the diorama is 3D anyway).
+  nothing while the giant screen is off (the VR view is 3D anyway).
 - **3D depth** (1.75 by default, 0.25 to 3) is how deep that 3D is. Around
   0.5 the whole scene stays behind the screen, like a window, and the
   effect is slight: a screen 4.5 m away leaves little room for depth behind
@@ -237,13 +237,13 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   game each frame instead of one, so each is a little smaller; 1 is
   sharpest, but frames come late in busy scenes.
 
-**Diorama**
+**VR view**
 
-- **Diorama distance**: how far in front of you Mario stands, 0.6 m to 4 m,
+- **Distance**: how far in front of you Mario stands, 0.6 m to 4 m,
   1.5 m by default (slider, or − and + for 10 cm).
 - **Height**: how far below your eyes he stands, 0.8 m by default.
 - **View tilt** (off by default, −20 to 90 degrees in steps of 5): the
-  diorama is below your eyes, so you look down at Mario the whole time. A
+  world is below your eyes, so you look down at Mario the whole time. A
   tilt lifts the whole world round your head, as the screen's own does
   (above): about 30 degrees brings Mario straight ahead, so you can play
   without bending your neck and see past a planet's horizon; more is for
@@ -295,7 +295,7 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   the edges of the view in less detail than the middle, where the lenses
   blur it anyway, so the GPU has more time for the rest. Higher saves more
   but the edges look softer.
-- **Anti-aliasing** (on by default) smooths the diorama's edges with 2x
+- **Anti-aliasing** (on by default) smooths the VR view's edges with 2x
   MSAA. It takes effect at once, to compare.
 - **Lowest resolution** (0.80 by default) is as far as the game may lower
   its render resolution when the GPU is busy; "Now" shows the resolution it
@@ -339,7 +339,7 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   game reads it when it starts, so a change shows the next time you start
   the app (the panel says so until then).
 - **Invert camera** (on by default): pushing the right stick to the right
-  turns the view to the right, in the diorama and on the giant screen (the
+  turns the view to the right, in the VR view and on the giant screen (the
   camera itself goes round Mario to the left). Off, the stick moves the
   camera the way you push it, as the Wii's D-pad did. It only swaps the
   camera's turns: the D-pad's left and right still turn pages the usual
@@ -365,7 +365,7 @@ or down while pointing at the panel.
 
 The camera's values, globally and for each place (the horizon, the small
 planet view and its tuning, turning round towers, fixed views, demo shots,
-seeing through scenery, following flights, the diorama's distance, offset,
+seeing through scenery, following flights, the VR view's distance, offset,
 turn, tilt and world size) are in the camera editor (a long press of Menu;
 see *Camera editor* above), which replaced the Camera tab and its
 inspector. Its lines go to `vr_camera.txt` beside `petari_vr.ini`, apply at
@@ -423,17 +423,17 @@ show the ground's radius under Mario now and how far the view is in.
 
 - **Vanilla camera** (off, `dev_vanilla_camera`): in play your view is the
   game's own camera, exactly as the TV showed it: its turns, scripted
-  shots, pitch and all, at the diorama's world size. You can look around
-  from it. The diorama's rig (following, levelling, blinks, the
+  shots, pitch and all, at the VR view's world size. You can look around
+  from it. The VR view's rig (following, levelling, blinks, the
   small-planet view) is not used, the right stick moves the game's camera
   as the Wii's D-pad did, and the left stick moves Mario relative to the
-  game's camera. For comparing the original camera work with the diorama's.
+  game's camera. For comparing the original camera work with the VR view's.
 
 - **Planet size** (0.40): the planet's radius in the view, as a share of
   Mario's distance from you. Larger values make it bigger.
 - **Vantage** (25°): how high above Mario's horizon you look down on him.
 - **Centre below** (8°): how far below straight ahead the planet's centre
-  sits. The whole diorama tilts round your head to put it there.
+  sits. The whole VR view tilts round your head to put it there.
 - **Far radius** (4500) and **Near radius** (2200), in game units: the
   view begins on planets smaller than the far radius and is fully in at
   the near one. Megaleg's Moon's first planet measures about 2000. Only
@@ -508,23 +508,23 @@ refresh_rate = 120
 # world moving past (as the view follows Mario) looks sharp instead of
 # doubled. 0 shows each game frame twice instead.
 space_warp = 1
-# The game's depth of field blur and heat haze in the diorama (they stay on
+# The game's depth of field blur and heat haze in the VR view (they stay on
 # the giant screen). Off by default: each copies the whole picture, which
 # costs the Quest about 4 ms a frame in the Comet Observatory.
 screen_effects = 0
-# 2x MSAA (anti-aliasing) on the diorama: smoother edges, 0 turns it off.
+# 2x MSAA (anti-aliasing) on the VR view: smoother edges, 0 turns it off.
 # In the heaviest places it costs about 1.7 ms a frame (some resolution).
 msaa = 1
 # Foveated rendering: less detail towards the edges of the view, for
 # speed. 0 off, 1 low, 2 medium, 3 high.
 foveation = 2
 # Play on a giant 16:9 screen from the game's own camera (1, the default)
-# or in the diorama (0), and how far away that screen is, in metres (it is
+# or in the VR view (0), and how far away that screen is, in metres (it is
 # 5.33 m wide: 61 degrees across at 4.5 m, 30 degrees at 10 m).
 giant_screen = 1
 screen_distance = 4.5
 # How far the view is lifted (pitched up round your head), in degrees, on
-# the giant screen and in the diorama (-45 to 90, 0 = off): to play looking
+# the giant screen and in the VR view (-45 to 90, 0 = off): to play looking
 # straight ahead instead of down, reclined or lying down.
 screen_tilt = 0
 diorama_tilt = 0
@@ -548,7 +548,7 @@ stereo_resolution = 0.8
 # The folder of the game's files, as chosen on the setup screen (the app's
 # own files/game when there is no such line).
 # game_path = /storage/emulated/0/Download/cooked
-# 1 turns the diorama with the game camera as it swings round Mario (as
+# 1 turns the VR view with the game camera as it swings round Mario (as
 # early versions did); 0 keeps the world's facing, and the right stick
 # turns it in 45 degree steps.
 turn_with_camera = 0
@@ -578,5 +578,5 @@ work runs late, a lower resolution would not help.
 With SpaceWarp on, a line `vr: SpaceWarp: N frames with motion vectors in
 the last 10 s, M not to extrapolate` follows every 10 s (about 600 frames,
 the game's 60 a second; the frames not to extrapolate are cuts, such as the
-fade between the diorama and the virtual screen), and
+fade between the VR view and the virtual screen), and
 `adb logcat -s VrApi` shows `FPS=60/120` and `ASW=120, Type=App` (the frames a second shown, the synthesized ones included).

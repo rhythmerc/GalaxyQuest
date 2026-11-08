@@ -6,7 +6,7 @@ surface.  The moon planets use a scaled generic stone (MayaStone_00 in their
 groupinfo) that runs smoothly over every crater, 20-90 units above the crater
 floors; the cratered asteroid of Gateway Galaxy's star chips puts a lid over
 its small craters, up to 160 units above their floors.  On a TV nobody sees
-it; in the VR diorama Mario visibly walks on air across each crater.  For
+it; in the VR view Mario visibly walks on air across each crater.  For
 these archives the cook replaces the KCL with one built from the model's
 triangles, and the polygon attributes (.pa) with one row per new triangle,
 copied from the nearest original triangle.

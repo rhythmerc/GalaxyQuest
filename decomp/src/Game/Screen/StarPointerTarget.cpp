@@ -36,7 +36,7 @@ bool StarPointerTarget::isPointing(const TVec2f& rPointerPos, f32 zMargin, f32 r
     calcPosition(&worldPos);
 #ifdef TARGET_PC
     {
-        // In the VR diorama the player aims a ray from the controller, which
+        // In the VR view the player aims a ray from the controller, which
         // does not start at the game camera: the target is pointed at when
         // the ray passes within its radius, widened by the cursor's margin
         // (screen pixels of the game camera, taken as an angle).

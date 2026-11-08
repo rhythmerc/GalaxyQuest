@@ -4,7 +4,7 @@
 // GameSystem::frameLoop draws but runs nothing, port_vr_editor_frozen) and
 // opens two panels round the player, leaving the frozen scene in front:
 //
-// - Camera (left): every camera value of the diorama here in one list, each
+// - Camera (left): every camera value of the VR view here in one list, each
 //   with the value in use, where it comes from (a chip: All, the global
 //   settings; Zone; Area, a camera area) and its controls.  "Edit for"
 //   chooses where changes go: Everywhere (the global settings, saved in
@@ -139,7 +139,7 @@ bool rowShown(int row) {
     if (sScope == kEverywhere) return kGlobalKey[row] != nullptr;
     // (A shot: its framing only.)
     if (sScope == kShot) return row == kRowDistance || (row >= kRowUp && row <= kRowWorld);
-    if (row == kRowHeight) return false;  // (a place moves the diorama with the offsets)
+    if (row == kRowHeight) return false;  // (a place moves the VR view with the offsets)
     if (row == kRowTower) return towerHere();
     if (row == kRowView) return sScope == kZone || sCtx.area >= 0;
     if (row >= kRowPlanetSize && row <= kRowPlanetNear) return strcmp(sCtx.planet, "planet-off") != 0;
@@ -349,10 +349,10 @@ bool rowOwned(int row) {
 }
 
 // ---------------------------------------------------------------------------
-// Grabbing the diorama (the right grip away from the panels)
+// Grabbing the VR view (the right grip away from the panels)
 // ---------------------------------------------------------------------------
 struct Grab {
-    bool held = false;     // the grip is held on the diorama
+    bool held = false;     // the grip is held on the VR view
     bool showing = false;  // its values shown (held, or written and not back yet)
     xm::Vec3 from{0, 0, 0};
     float fromYaw = 0.0f;
@@ -639,7 +639,7 @@ void drawWhere() {
     y += 40.0f;
     c.text(32, y, kFontSmall, "Right grip, away from the panels: move the", kDim);
     y += 34.0f;
-    c.text(32, y, kFontSmall, "diorama, twist to turn it; left stick: distance", kDim);
+    c.text(32, y, kFontSmall, "VR view, twist to turn it; left stick: distance", kDim);
     // Resume.
     float y0 = p.h - 96.0f;
     c.roundRect(32, y0, p.w - 32, y0 + 64, 32.0f, fillFor(kWherePanel, kActResume, 0));

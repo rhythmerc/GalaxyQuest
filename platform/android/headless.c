@@ -103,7 +103,7 @@ static long long nowMs(void) {
 
 // The input thread: feeds controller 0 every 4 ms, so presses land on time
 // however long a snapshot keeps the main thread (a simulated headset
-// snapshot of the diorama takes seconds).  In lockstep the main thread
+// snapshot of the VR view takes seconds).  In lockstep the main thread
 // feeds it per game frame instead.
 static PortInputEvent gEvents[1024];
 static int gEventCount;
@@ -287,7 +287,7 @@ int main(int argc, char** argv) {
     void (*xrsimFn)(const char*, int, float, float) = (void (*)(const char*, int, float, float))dlsym(lib, "port_headless_xrsim");
     // PETARI_LOCKSTEP_FROM=<s>: from then on the game advances one frame per
     // simulated headset frame (both on a 60 Hz clock), however slowly the
-    // pictures render, so what moves (the diorama's follow, blinks) reads
+    // pictures render, so what moves (the VR view's follow, blinks) reads
     // as in the headset; every PETARI_LOCKSTEP_SHOT frames (6) one is saved.
     // Needs PETARI_XRSIM.
     // A time spec ("30", "play+1"); lockFrom is the clock (s) it was reached at.

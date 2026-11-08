@@ -365,9 +365,9 @@ namespace MR {
     void startCenterScreenBlur(s32 time, f32 offset, u8 alpha, s32 fadeIn, s32 fadeOut) {
 #ifdef TARGET_PC
         // A flat picture of the frame smeared out from the screen's centre
-        // (a boss's roar): in the diorama it showed as a broken overlay on
+        // (a boss's roar): in the VR view it showed as a broken overlay on
         // the view.  Left out there, as the other screen effects are.
-        if (port_vr_diorama()) {
+        if (port_vr_view_shown()) {
             return;
         }
 #endif

@@ -34,7 +34,7 @@ void CinemaFrame::appear() {
 }
 
 #ifdef TARGET_PC
-// In the VR diorama the letterbox bars would only frame the HUD panel in
+// In the VR view the letterbox bars would only frame the HUD panel in
 // front of it (they stayed up through a galaxy's whole opening), so they are
 // left out; the frame's black (closing to it and opening from it, around the
 // fly-in) darkens the whole view instead, like the game's fades.  On the
@@ -42,7 +42,7 @@ void CinemaFrame::appear() {
 // closes to black or opens from it.
 void CinemaFrame::draw() const {
     f32 black = getBlackRate();
-    if (port_vr_diorama()) {
+    if (port_vr_view_shown()) {
         if (black > 0.0f) {
             port_vr_wipe(0, black, 0x000000);
         }

@@ -9,7 +9,7 @@ import os
 import struct
 import sys
 
-IDS = {1: 'pad0', 2: 'pad1', 3: 'pad2', 4: 'pad3', 8: 'skip_a', 9: 'diorama', 10: 'screen_effects', 11: 'cull_view',
+IDS = {1: 'pad0', 2: 'pad1', 3: 'pad2', 4: 'pad3', 8: 'skip_a', 9: 'VR view', 10: 'screen_effects', 11: 'cull_view',
        12: 'move_axes', 13: 'pointer_in_world', 14: 'pointer_ray', 15: 'target_ray', 16: 'dome_grab', 17: 'cursor_hidden',
        18: 'skip_take', 19: 'skip_fast_forward', 20: 'skip_interrupt', 21: 'pause_request', 22: 'camera_inverted', 23: 'real_a'}
 PAD = struct.Struct('<iIff3f3fi3fiffff')  # PortPadState

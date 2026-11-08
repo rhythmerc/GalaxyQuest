@@ -1,4 +1,4 @@
-// VR camera rig: places the game world in the player's space as a diorama.
+// VR camera rig: places the game world in the player's space for the VR view.
 //
 // Mario is held near a fixed anchor in front of the player and the world is
 // scaled down around him (without Mario, the point the game camera watches).
@@ -42,8 +42,8 @@ struct RigParams {
     bool relevelBlink = false;
     // Small planets (curved ground): the world shrinks until the planet's
     // radius is curvePlanetRadius times Mario's distance from the eye (the
-    // same size in the view whatever the diorama's distance), the eye goes
-    // to curveElevation above Mario's horizon, and the whole diorama tilts
+    // same size in the view whatever the VR view's distance), the eye goes
+    // to curveElevation above Mario's horizon, and the whole VR view tilts
     // round the player's head (a camera tilted down) until the planet's
     // centre is curveCentreBelow under straight ahead: the planet sits in
     // front of the player, seen from above, not under the view.  The ground's
@@ -63,7 +63,7 @@ struct RigParams {
     // stage tilted round the head (radians, its far side down), on top of
     // everything else.
     float viewTurn = 0.0f, viewTilt = 0.0f;
-    // and the diorama moved (metres at world size 1, stage axes: right, up,
+    // and the VR view moved (metres at world size 1, stage axes: right, up,
     // towards the player), in every mode but a view held as set.
     xm::Vec3 viewOffset{0.0f, 0.0f, 0.0f};
     // A launch star's flight (PORT_GX_CAMERA_FLIGHT): the world's up holds,
@@ -94,7 +94,7 @@ struct RigParams {
     // camera, shown behind a blink.
     float shotCutDistance = 400.0f;          // game units
     // A demo's camera (PORT_GX_CAMERA_EVENT) facing this far from the
-    // diorama's facing: with eventTurns, the diorama turns to it behind a
+    // VR view's facing: with eventTurns, the VR view turns to it behind a
     // blink, and back to the facing from before the demo after it.  Off:
     // demos play in the gameplay view, without cuts (the player looks round
     // for a star appearing, a vine growing, a boss coming in).
@@ -102,7 +102,7 @@ struct RigParams {
     float eventTurnAngle = 1.31f;            // radians (75 deg)
     // Round a structure the game camera circles, where GameScene marks it
     // (PORT_GX_CAMERA_TOWER: chosen tower camera areas, not every one; the
-    // whole Observatory is one): the diorama faces the structure's axis from
+    // whole Observatory is one): the VR view faces the structure's axis from
     // Mario's side as he goes round it, as the game camera does, so it never
     // comes between the player and him (outward from inside one,
     // PORT_GX_CAMERA_TOWER_INWARD).  Turned smoothly, eased (towerHalfLife)
@@ -130,7 +130,7 @@ struct RigState {
     // radians), "lag" (the up trailed his by snapAmount radians), "turn" (a
     // snap turn), "away" / "back" (to a far point the camera shows and back
     // to Mario, snapAmount game units), "shot" (that point jumped), "facing"
-    // (a demo's camera turned snapAmount radians from the diorama's facing),
+    // (a demo's camera turned snapAmount radians from the VR view's facing),
     // "home" (back to the facing from before a demo, snapAmount radians),
     // "flight" (behind Mario as a flight gets going, snapAmount radians),
     // "view" (into or out of a fixed view, snapAmount game units), "span"
@@ -167,7 +167,7 @@ struct RigState {
     float viewTurn = 0.0f;     // RigParams::viewTurn this update (the axes turned by it)
     bool pose = false;         // a view held as set (PORT_GX_CAMERA_POSE)
     float groundRadius = 1e9f;  // the ground's radius in use this update (1e9: flat)
-    // The diorama tilted round the head (radians; positive: what is ahead
+    // The VR view tilted round the head (radians; positive: what is ahead
     // rises), on small planets.  The stage is tilt * (anchor + the world).
     float tilt = 0.0f;
     // Where Mario is held and the world's scale this update (the params'

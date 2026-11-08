@@ -64,8 +64,8 @@ struct CameraInfo {
     float playerFront[3] = {0, 0, 0};  // Mario's facing (world), with PORT_GX_CAMERA_PLAYER
     float recentres = 0.0f;           // the player's requests for the view behind Mario so far (C)
     float planet[5] = {0, 0, 0, 0, 0};  // the small planet view's settings here (words 47-51; 0: the global)
-    float zoom = 0.0f;                  // the diorama's distance here, of the global one (word 52; 0: the global)
-    float offset[3] = {0, 0, 0};        // the diorama moved here, metres (words 53-55)
+    float zoom = 0.0f;                  // the VR view's distance here, of the global one (word 52; 0: the global)
+    float offset[3] = {0, 0, 0};        // the VR view moved here, metres (words 53-55)
     float turn = 0.0f, tilt = 0.0f;     // its facing turned and tilted here, degrees (56, 57)
     float world = 0.0f;                 // its world size here, of the global one (58; 0: the global)
     float pose[14] = {};                // with PORT_GX_CAMERA_POSE: the view held (words 59-72)

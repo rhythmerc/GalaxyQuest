@@ -12,7 +12,7 @@
 
 **Play Super Mario Galaxy in virtual reality, natively on Meta Quest 2, 3 and 3S.**
 
-Mario's universe becomes a living diorama in front of you: planets float at
+Mario's universe is around you in real VR, not on a screen: planets float at
 arm's length, you lean in to look around them, and you aim at star bits with
 your own hand. If you prefer the original camera, the whole game also plays
 on a giant virtual screen, just like on a TV.
@@ -23,7 +23,7 @@ is compiled for the headset's processor. A new platform layer stands in for
 the Wii's hardware (graphics, sound, controllers, saves) and presents the
 game in VR through OpenXR.
 
-![Mario on a pirate ship in the diorama view](docs/images/diorama.jpg)
+![Mario on a pirate ship in the VR view](docs/images/vr-view.jpg)
 
 > **You need your own copy of Super Mario Galaxy.** Neither this repository
 > nor the app contains any game data. You convert your own disc once (its
@@ -34,7 +34,7 @@ game in VR through OpenXR.
 
 | | On the Wii | In this port |
 |---|---|---|
-| Presentation | TV picture from the game camera | A 3D diorama in front of you, or a giant 16:9 virtual screen |
+| Presentation | TV picture from the game camera | The game world around you in VR (the VR view), or a giant 16:9 virtual screen |
 | Picture | 640x456 at 60 frames a second | Each eye rendered at about the headset's own resolution (it adapts to the load), shown at 120 Hz |
 | Pointing | Wii Remote pointer on the TV | A laser from the right controller that reaches into the world |
 | Spin | Shake the Wii Remote | B or Y, or a flick of either controller |
@@ -43,9 +43,8 @@ game in VR through OpenXR.
 | Luigi | After collecting all 120 stars | On any save file from the start |
 | Miis | Can be save file icons | Not available: pick one of the game's icons |
 
-**The diorama.** Each level is shown at 1/500 scale on an invisible
-tabletop, with Mario about 1.5 m in front of you and a little below eye
-level. The world follows him smoothly and turns with his gravity, so he
+**The VR view.** Each level is shown around you at 1/500 scale, with
+Mario about 1.5 m in front of you and a little below eye level. The world follows him smoothly and turns with his gravity, so he
 always stands upright, even when running round a tiny planet. You look
 around with your own head, and the right stick turns the view in 45 degree
 steps. When a wall comes between you and Mario, the part in the way fades
@@ -55,7 +54,7 @@ of you.
 
 **The giant screen.** The game starts on a giant 16:9 screen, from the
 game's own camera, as it did on a TV; switch *Giant screen* off in the VR
-settings (next to the pause menu) for the diorama. The settings panel also
+settings (next to the pause menu) for the VR view. The settings panel also
 sets how far away the screen is: 4.5 m by default, farther for a TV seen
 from the couch, nearer for a cinema. Switch *Stereoscopic 3D* on there and
 each eye gets its own picture, as in a 3D cinema: the game's world gets
@@ -381,7 +380,7 @@ the European disc, one from the American disc the American one.
 | Left trigger | Z | Crouch, ground pound, long and back flip jumps |
 | Left grip | C | Put the game camera behind Mario |
 | X or Menu | − and + | Pause menu (with the VR settings) |
-| Right stick left / right | D-pad | Turn the view round Mario: the diorama, or on the giant screen the game camera (*Invert camera* in the VR settings swaps the two sides) |
+| Right stick left / right | D-pad | Turn the view round Mario: the VR view, or on the giant screen the game camera (*Invert camera* in the VR settings swaps the two sides) |
 | Right stick up | D-pad up | First-person look |
 
 To recentre the view, hold the Meta button on the right controller. All the
@@ -438,7 +437,7 @@ the development tools (the headless test runner and its switches).
 
 ## Status
 
-The game plays from the prologue on, in the diorama and on the giant
+The game plays from the prologue on, in the VR view and on the giant
 screen, and all 44 galaxies load and play (checked with an automated tour
 of them). Known gaps:
 

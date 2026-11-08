@@ -992,7 +992,7 @@ void Mario::calcMoveDir(float stickX, float stickY, TVec3f* pMoveDir, bool isDis
         calcMoveDir25D(stickX, stickY, pMoveDir);
     } else if (!isDisableMove || !retainMoveDir(stickX, stickY, pMoveDir)) {
 #ifdef TARGET_PC
-        // In the VR diorama the stick follows the diorama's axes: the world
+        // In the VR view the stick follows the VR view's axes: the world
         // is always shown upright there, while the game camera (whose screen
         // axes the stick normally follows) may be upside down, which swapped
         // up with down and left with right.

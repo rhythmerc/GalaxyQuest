@@ -47,10 +47,10 @@ void CameraCover::movement() {
 void CameraCover::draw() const {
 #ifdef TARGET_PC
     // A camera cut is covered with a picture of the frame before it for a
-    // few frames: in the diorama that flat picture showed on the HUD panel,
+    // few frames: in the VR view that flat picture showed on the HUD panel,
     // a flash of the virtual screen (the cut into a galaxy's star flying
-    // in).  The diorama has its own blink for cuts.
-    if (_3C && port_vr_diorama()) {
+    // in).  The VR view has its own blink for cuts.
+    if (_3C && port_vr_view_shown()) {
         return;
     }
 #endif

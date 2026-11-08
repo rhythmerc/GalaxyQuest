@@ -61,11 +61,11 @@ void SystemWipeHolder::drawGameScreenCapture() const {
         return;
     }
 #ifdef TARGET_PC
-    // The picture of the last scene the wipe closes over: in the diorama
+    // The picture of the last scene the wipe closes over: in the VR view
     // it would be the flat picture (black but for the HUD) as a panel; the
     // presentation keeps the last scene itself in place instead (see
     // gpu::Renderer::setHoldForCamera).
-    if (port_vr_diorama()) {
+    if (port_vr_view_shown()) {
         return;
     }
 #endif

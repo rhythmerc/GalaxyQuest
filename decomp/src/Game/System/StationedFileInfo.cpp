@@ -198,7 +198,7 @@ namespace MR {
             "/ObjectData/ScenarioSelectSky.arc",
         },
 #ifdef TARGET_PC
-        // VR: the star select's sky in the diorama (ScenarioSelectLayout).
+        // VR: the star select's sky in the VR view (ScenarioSelectLayout).
         {
             StationedFileInfo::HEAP_TYPE_GDDR,
             StationedFileInfo::LOAD_TYPE_MOUNT_RESOURCE,

@@ -2,7 +2,7 @@
 // the VR layer and worked with the pointer (aim the right controller, press
 // A or the trigger).  It holds the settings of petari_vr.ini, on four tabs:
 // the giant screen (its distance and tilt, the room around it, its
-// stereoscopic 3D), the diorama (where Mario stands, the view's tilt, how
+// stereoscopic 3D), the VR view (where Mario stands, the view's tilt, how
 // the world follows him), the picture
 // (SpaceWarp, anti-aliasing, the render resolution, the
 // display's refresh rate) and the game (its language, the camera's turns,
@@ -97,9 +97,9 @@ void hintPassthrough(char* out, size_t size) {
     }
 }
 void hintStereo(char* out, size_t size) { hintScreenOnly(out, size, "A picture for each eye"); }
-void hintDiorama(char* out, size_t size) { snprintf(out, size, "%s", giantOn() ? "Used while the giant screen is off" : "How far away Mario stands, at world size 1.0"); }
+void hintVrView(char* out, size_t size) { snprintf(out, size, "%s", giantOn() ? "Used while the giant screen is off" : "How far away Mario stands, at world size 1.0"); }
 void hintScreenTilt(char* out, size_t size) { hintScreenOnly(out, size, "Lift it all to look up or lie back"); }
-void hintDioramaTilt(char* out, size_t size) {
+void hintVrViewTilt(char* out, size_t size) {
     snprintf(out, size, "%s", giantOn() ? "Used while the giant screen is off" : "Lift it all to look ahead, not down");
 }
 void hintScale(char* out, size_t size) {
@@ -177,7 +177,7 @@ void tiltText(float value, char* out, size_t size) {
 }
 
 const Item kScreenItems[] = {
-    {"giant_screen", "Giant screen", "Play on a big screen, no diorama", kSwitch},
+    {"giant_screen", "Giant screen", "Play on a big screen instead of the VR view", kSwitch},
     {"screen_distance", "Screen distance", "How far away the giant screen is", kSlider, 2.5f, 10.0f, 0.5f, "%.1f m", giantOn},
     {"screen_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, giantOn, hintScreenTilt, nullptr, tiltText},
     {"passthrough", "Passthrough", nullptr, kSwitch, 0, 0, 0, nullptr, passthroughUsable, hintPassthrough},
@@ -187,17 +187,17 @@ const Item kScreenItems[] = {
     {"stereo_resolution", "3D resolution", "Size of each eye's picture", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
 };
 void percentText(float value, char* out, size_t size) { snprintf(out, size, "%.0f%%", value * 100.0f); }
-const Item kDioramaItems[] = {
-    {"diorama_distance", "Diorama distance", nullptr, kSlider, 0.6f, 4.0f, 0.1f, "%.1f m", nullptr, hintDiorama},
+const Item kVrViewItems[] = {
+    {"diorama_distance", "Distance", nullptr, kSlider, 0.6f, 4.0f, 0.1f, "%.1f m", nullptr, hintVrView},
     {"diorama_height", "Height", "Mario below your eyes, at world size 1.0", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
-    {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintDioramaTilt, nullptr, tiltText},
+    {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintVrViewTilt, nullptr, tiltText},
     {"diorama_scale", "World size", "Mario's distance and height go with it", kStepper, 0.5f, 3.0f, 0.1f, "%.1f"},
     {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
     // The panel with the menus, pop-ups and the game's HUD (vr_game.cpp).
     {"hud_distance", "Menu distance", "Menus, pop-ups and the HUD; same size", kSlider, 0.6f, 4.0f, 0.1f, "%.1f m"},
     {"hud_size", "Menu size", "Of the menus, pop-ups and the HUD", kSlider, 0.5f, 2.0f, 0.05f, nullptr, nullptr, nullptr, nullptr, percentText},
 };
-// How the diorama moves with Mario (and what softens it).
+// How the VR view moves with Mario (and what softens it).
 const Item kComfortItems[] = {
     {"follow_smoothing", "Follow smoothing", "How gently the world follows Mario", kStepper, 0.0f, 0.5f, 0.02f, "%.2f s"},
     {"turn_smoothing", "Turn smoothing", "How gently it turns with gravity", kStepper, 0.0f, 1.5f, 0.05f, "%.2f s"},
@@ -283,7 +283,7 @@ const int kMaxItems = 24;  // on a tab (more than fit scroll: see layoutRows)
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 // (The developer tabs only with the developer tooling: GQ_DEV_TOOLS.)
-const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
+const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("VR view", kVrViewItems), TAB("Comfort", kComfortItems), TAB("Picture", kPictureItems),
                      TAB("Game", kGameItems)
 #ifdef GQ_DEV_TOOLS
                      ,
@@ -291,7 +291,7 @@ const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems),
 #endif
 };
 FITS(kScreenItems);
-FITS(kDioramaItems);
+FITS(kVrViewItems);
 FITS(kComfortItems);
 FITS(kPictureItems);
 FITS(kGameItems);

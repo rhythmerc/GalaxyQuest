@@ -15,7 +15,7 @@ public:
     virtual void appear();
     virtual void control();
 #ifdef TARGET_PC
-    // In the diorama: on the pointing controller, which shoots them.
+    // In the VR view: on the pointing controller, which shoots them.
     virtual void draw() const;
 #endif
 

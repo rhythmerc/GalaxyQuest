@@ -490,7 +490,7 @@ bool Plant::receiveOtherMsg(u32 msg, HitSensor* pSender, HitSensor* pReceiver) {
 
         mRider = pSender->mHost;
 #ifdef TARGET_PC
-        // Hanging on and carried up to the next planet: in the diorama one
+        // Hanging on and carried up to the next planet: in the VR view one
         // zoom out to the whole vine, held still, then one cut to Mario once
         // he has landed (port_vr_transit_begin_span), not following him as
         // the vine swings him round (three blinks and the world turning).

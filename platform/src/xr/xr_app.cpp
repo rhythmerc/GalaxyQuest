@@ -56,7 +56,7 @@
 extern "C" void port_boot(const char* dataRoot, const char* saveRoot);
 extern "C" void port_mem_set_reserved_window(uintptr_t base, size_t size);
 extern "C" void port_headless_write_png(const char* path, const unsigned char* rgba, int w, int h);
-extern "C" int port_vr_diorama(void);  // the diorama is on show (vr_game.cpp)
+extern "C" int port_vr_view_shown(void);  // the VR view is on show (vr_game.cpp)
 
 namespace {
 
@@ -118,7 +118,7 @@ struct App {
     bool focused = false;
     bool pausedInGameplay = false;  // focus was lost during ordinary gameplay
     uint32_t dpad = 0;              // D-pad direction held by the right stick
-    bool dpadTurned = false;        // that flick was a snap turn of the diorama, not the D-pad
+    bool dpadTurned = false;        // that flick was a snap turn of the VR view, not the D-pad
     bool aimTracked = true;         // the right controller's aim pose is known
     int lastRumble = 0;
     bool hasRefreshRate = false;
@@ -1090,7 +1090,7 @@ void updateInput(App& a, XrTime time) {
     // only exists while it is squeezed; menus always have it.  Set before
     // pointerFromRay below.
     vr::setPointerGrip(getFloat(a, a.gripAction, a.handPath[1]));
-    // Right stick: the D-pad.  In the diorama left/right turn it in steps
+    // Right stick: the D-pad.  In the VR view left/right turn it in steps
     // round Mario (a snap turn behind a blink; its yaw no longer follows the
     // game camera); elsewhere they turn the game camera.  With the
     // invert_camera setting both turn the other way (the game swaps the
@@ -1158,7 +1158,7 @@ void updateInput(App& a, XrTime time) {
     }
 
     // Pointer: where the right controller's aim ray meets the HUD panel (in
-    // the diorama) or the virtual screen (menus).  While it is on the VR
+    // the VR view) or the virtual screen (menus).  While it is on the VR
     // settings panel beside the pause menu, the game gets no pointer, and an
     // A press made there goes to the panel.  Which way is down from the
     // controller tilts the Wii remote where the game steers by tilt.
@@ -1230,7 +1230,7 @@ void updateInput(App& a, XrTime time) {
         pad.buttons = 0;
     }
     // The camera editor, while open, takes the pointer and every click (and
-    // the right grip away from its panels grabs the diorama); the game,
+    // the right grip away from its panels grabs the VR view); the game,
     // held still, gets nothing.
     vr::editorGrab(hands[1].tracked && hands[1].squeeze > 0.6f, hands[1].position, hands[1].orientation, sticks[0].y);
     float onEditor = vr::editorPointer(aimFrom, aimDir, (pad.buttons & (W_A | W_B)) != 0);
@@ -1348,7 +1348,7 @@ void updateFocus(App& a) {
     a.focused = focused;
     if (!focused) {
         uint32_t flags = gpu::renderer().camera().flags;
-        a.pausedInGameplay = (flags & PORT_GX_CAMERA_DIORAMA) && !(flags & PORT_GX_CAMERA_POINTER_UI);
+        a.pausedInGameplay = (flags & PORT_GX_CAMERA_VR_VIEW) && !(flags & PORT_GX_CAMERA_POINTER_UI);
         if (a.sessionRunning) {
             for (int h = 0; h < 2; h++) {
                 XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO};
@@ -1442,7 +1442,7 @@ void handleEvents(App& a, bool& quit) {
     }
 }
 
-// The app's space puts the screen (and the diorama) straight ahead of where
+// The app's space puts the screen (and the VR view) straight ahead of where
 // the player is when a session starts: at launch, and when the headset is
 // put back on.  The runtime's LOCAL space alone starts at the pose of the
 // player's last recentring, which may point anywhere by the time the game
@@ -1466,7 +1466,7 @@ void setAppSpace(App& a, const XrPosef& poseInLocal) {
 }
 
 // The view tilt (screen_tilt, diorama_tilt): the app's space is pitched up
-// about the head's position at its origin, so the whole scene (the diorama
+// about the head's position at its origin, so the whole scene (the VR view
 // or the screen, the panels, the pointer) is lifted together and the
 // controllers stay lined up with it.  Looking straight ahead (or lying
 // back) then shows what was below the eyes.

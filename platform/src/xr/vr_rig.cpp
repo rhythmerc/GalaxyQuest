@@ -71,7 +71,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     // Up is against Mario's gravity, so he always stands upright.  The
     // camera's watch-up vector is the fallback (while Mario has no gravity):
     // some camera modes report plain world up there, which turned the
-    // diorama (and with it the controls) upside down on small planets.
+    // VR view (and with it the controls) upside down on small planets.
     xm::Vec3 up = vec(cam.playerUp);
     if (!player || xm::length(up) < 0.5f) {
         up = vec(cam.watchUp);
@@ -90,7 +90,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     // The game camera showing something far from Mario (a demo's camera on
     // a star appearing elsewhere, a door opening; PORT_GX_CAMERA_CENTRE_PLAYER
-    // off while he is there): the diorama goes to the point it watches behind
+    // off while he is there): the VR view goes to the point it watches behind
     // a blink, facing as the camera does, and its up holds there (the
     // camera's up at the blink: a camera rolling through its shot does not
     // turn the world).  A cut of the camera (its watched point jumping) is
@@ -129,7 +129,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             up = xm::length(u) > 0.5f ? xm::normalize(u) : xm::normalize(camUp);
         }
     }
-    // The game camera's facing along the ground: the yaw the diorama takes on
+    // The game camera's facing along the ground: the yaw the VR view takes on
     // a cut.  The more the camera looks down, the more its up vector (the top
     // of the picture) says it: seen from straight above, as over the Dino
     // Piranha's planet, the view direction alone has no horizontal part.
@@ -139,7 +139,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     fwd = xm::normalize(fwd);
 
-    // The diorama holds Mario, not the point the game camera watches: that
+    // The VR view holds Mario, not the point the game camera watches: that
     // point leads, trails or frames things for a camera 10-20 m away, while
     // the player's eye sits a fixed distance from the anchor.  On a small
     // planet it trailed Mario through the planet (up to 1000 units below
@@ -212,7 +212,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         }
     }
 
-    // A demo's camera facing far from the diorama (Mario posing with a star
+    // A demo's camera facing far from the VR view (Mario posing with a star
     // towards it while the player sees his back): turned to its facing
     // behind a blink; after the demo, back to the facing from before it.
     bool event = (cam.flags & PORT_GX_CAMERA_EVENT) != 0 && !flight;
@@ -283,7 +283,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         out = out - axis * xm::dot(axis, out);
         xm::Vec3 f = flatten((cam.flags & PORT_GX_CAMERA_TOWER_INWARD) ? out : out * -1.0f, up);
         // A drum (CAM_TYPE_TRUNDLE) lying on its side, its axis level in the
-        // diorama: facing the axis would look down into it, so the facing is
+        // VR view: facing the axis would look down into it, so the facing is
         // along Mario's way round it, out crossed with the axis, as the game
         // camera looks (CameraTrundle::calc).  Standing (Good Egg's
         // ReverseGravityTowerZone c:0002, held upright by its entrance
@@ -351,7 +351,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     rig.curveAmount += (curveGoal - rig.curveAmount) * (curveNow ? 1.0f : blend(dt, 0.8f));
     // Mario's place and the world's scale for this update: on curved ground
     // the eye goes round him (same distance) to curveElevation, the world
-    // shrinks to fit the planet, and the diorama tilts round the head so the
+    // shrinks to fit the planet, and the VR view tilts round the head so the
     // planet is ahead of the player.
     // The anchor is set for the usual world size and goes with it: a bigger
     // world puts the eye as much further from Mario, so Mario keeps his
@@ -691,7 +691,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.turnRate = 0.0f;
     }
 
-    // A fixed view: the room held still, as a diorama the player stands
+    // A fixed view: the room held still around the player, who stands
     // in.  The room's centre is level ahead (at the eye's height: the room
     // vertically centred in the view), the eye where the game camera's
     // fixed eye is along the room's axis (GameScene puts it there): the

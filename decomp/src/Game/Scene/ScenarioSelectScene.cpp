@@ -192,7 +192,7 @@ void ScenarioSelectScene::draw() const {
             }
             cam[24] = fovy;
             u32 flags = sFlatScenario ? PORT_GX_CAMERA_FLAT_SCENARIO
-                                      : (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_MENU | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_SCENARIO);
+                                      : (PORT_GX_CAMERA_VR_VIEW | PORT_GX_CAMERA_MENU | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_SCENARIO);
             memcpy(&cam[25], &flags, 4);
             cam[26] = mCameraContext->getAspect();  // (MR::getAspect reads the game scene's, not there through a scene change)
             port_gx_camera(cam);
@@ -225,7 +225,7 @@ void ScenarioSelectScene::draw() const {
 }
 
 #ifdef TARGET_PC
-// The VR sky (in the diorama: ScenarioSelectLayout::mVrSky), first and as a
+// The VR sky (in the VR view: ScenarioSelectLayout::mVrSky), first and as a
 // sky (drawn round the eyes, infinitely far), in its own colours.
 void ScenarioSelectScene::drawVrSky() const {
     if (!mScenarioLayout->isVrSkyShown()) {

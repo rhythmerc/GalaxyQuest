@@ -75,7 +75,7 @@ void GalaxyNamePlate::setPos3D(const TVec3f& a1) {
 }
 
 #ifdef TARGET_PC
-// In the VR diorama a dome's plates hang in the room at their galaxies, as
+// In the VR view a dome's plates hang in the room at their galaxies, as
 // the talk balloons do at their speakers (the VR layer takes the panel out
 // of the HUD; without it the plate draws on the HUD as before).
 void GalaxyNamePlate::draw() const {

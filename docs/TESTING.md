@@ -16,7 +16,7 @@ ninja -C build-android -j6 game             # headset: libgame.so
 
 # Run a scenario on the desktop (headless, silent)
 tools/scenario.sh boot-observatory          # smoke test: title -> file 1 -> Observatory
-tools/scenario.sh good-egg-planet           # diorama view on Good Egg's first planet
+tools/scenario.sh good-egg-planet           # VR view on Good Egg's first planet
 tools/scenario.sh good-egg-planet PETARI_VRSET="giant_screen=0;msaa=0" NAME=ge-nomsaa
 
 # Look at the result
@@ -133,10 +133,10 @@ Put these together in a scenario file. All of them are hooks in
   overrides keys of `petari_vr.ini` without writing it (the keys are in
   `vr_game.cpp`'s settings table and `docs/CONTROLS.md`).
   `PETARI_VRINI=path` uses a whole other file. Use `giant_screen=0` for
-  the diorama and `1` for the giant screen.
+  the VR view and `1` for the giant screen.
 - **The view:** `PETARI_XRHEAD="yaw,pitch"` is the simulated head's
   direction (pitch -20 by default). `PETARI_XRSIM_TURN="play+3:1"` snap
-  turns the diorama.
+  turns the VR view.
 - **Camera tweaks:** `PETARI_VRCAMERA=<file>` is the overlay to use (by
   default `vr_camera.txt` beside the settings file;
   `tools/replay.sh` uses the recording's). `PETARI_XRSIM_TWEAK=
@@ -197,7 +197,7 @@ log has a line for every button change: `headless: 31.20 s buttons 0800`.
   the VR presentation with two simulated eyes, `shots/frame_NNN_xr.png`
   (both eyes side by side; `PETARI_XRSIM_SMALL=1` saves only the left eye
   at half size). A capture simulates 40 display frames
-  (`PETARI_XRSIM_STEPS`), so the diorama has settled. In the diorama this
+  (`PETARI_XRSIM_STEPS`), so the VR view has settled. In the VR view this
   takes seconds per capture: keep `PETARI_SHOT_MS` at 3000 or more.
 - **Motion:** `PETARI_LOCKSTEP_FROM=play+1` switches to lockstep: one game
   frame per simulated headset frame, on game time. The clock, the input
@@ -227,7 +227,7 @@ log has a line for every button change: `headless: 31.20 s buttons 0800`.
 3. **Logs** (`run.txt`):
    - `PETARI_POSLOG=1`: positions.
    - `PETARI_CAMLOG=1`: the game camera and the VR eye.
-   - `PETARI_RIGLOG=1`: diorama rig jumps and fast turns.
+   - `PETARI_RIGLOG=1`: VR view rig jumps and fast turns.
    - `PETARI_PERFLOG=1`: frame times.
    - `PETARI_NERVES=N`: state-machine changes.
    - `port:` lines are the hooks acting (`warping the player`,

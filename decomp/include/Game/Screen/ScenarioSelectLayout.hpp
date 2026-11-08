@@ -73,7 +73,7 @@ public:
     /* 0xA4 */ s32 _A4;
     /* 0xA8 */ s32 _A8;
 #ifdef TARGET_PC
-    // VR: in the diorama, a sky all round instead of mScenarioSky's flat
+    // VR: in the VR view, a sky all round instead of mScenarioSky's flat
     // picture (the Observatory dome's, as its galaxy choice has it).
     MultiSceneActor* mVrSky;
     MultiSceneActor* getShownSky() const;

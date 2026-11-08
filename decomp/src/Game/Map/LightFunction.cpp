@@ -172,7 +172,7 @@ namespace {
     }
 
 #ifdef TARGET_PC
-    // In the VR diorama the actors are seen from the headset, not from the
+    // In the VR view the actors are seen from the headset, not from the
     // game camera.  Lights that follow the camera (positions given in view
     // space: nearly all character lights) follow the headset instead, and
     // so does the rim light on the camera (GX_LIGHT2): lit from the game

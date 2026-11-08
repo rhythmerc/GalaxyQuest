@@ -144,7 +144,7 @@ bool sHasLastPose = false;
 void (*sApplySetting)(const char*, float) = nullptr;
 
 const char* idName(int id) {
-    static const char* names[] = {"?", "pad0", "pad1", "pad2", "pad3", "?", "?", "?", "skip_a", "diorama", "screen_effects", "cull_view",
+    static const char* names[] = {"?", "pad0", "pad1", "pad2", "pad3", "?", "?", "?", "skip_a", "VR view", "screen_effects", "cull_view",
                                   "move_axes", "pointer_in_world", "pointer_ray", "target_ray", "dome_grab", "cursor_hidden", "skip_take",
                                   "skip_fast_forward", "skip_interrupt", "pause_request", "camera_inverted", "real_a"};
     return id >= 0 && id < (int)(sizeof(names) / sizeof(names[0])) ? names[id] : "?";

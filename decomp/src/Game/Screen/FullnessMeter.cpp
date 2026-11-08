@@ -31,11 +31,11 @@ void FullnessMeter::init(const JMapInfoIter& rIter) {
 void FullnessMeter::control() {
     setTrans(MR::getStarPointerScreenPositionOrEdge(0));
 #ifdef TARGET_PC
-    // A hungry Luma's meter rides on the 2D cursor, which the diorama
+    // A hungry Luma's meter rides on the 2D cursor, which the VR view
     // leaves where it was (star bits are aimed with the controller's ray):
     // it hung on the HUD, so it is left out there (replay 20261107-125608,
     // marks 5-7).  The feeding goes on as usual.
-    if (port_vr_diorama()) {
+    if (port_vr_view_shown()) {
         MR::hideScreen(this);
         MR::hideScreen(mTargetCounter);
     } else if (!isNerve(GET_NERVE(FullnessMeter, FullnessMeterNrvEnd))) {

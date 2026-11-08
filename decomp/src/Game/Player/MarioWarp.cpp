@@ -312,7 +312,7 @@ bool MarioWarp::start() {
     _58 = 0;
 #ifdef TARGET_PC
     // A warp cube (a crater through its planet, _45 0) or a warp pod (1)
-    // carries Mario across to its pair: the diorama follows him as through
+    // carries Mario across to its pair: the VR view follows him as through
     // a launch star's flight, shrunk, so the eye stays outside the planet he
     // goes through (port_vr_transit_begin_free_flight; close() ends it).
     if (_45 == 0 || _45 == 1) {

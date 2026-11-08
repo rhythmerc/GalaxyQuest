@@ -25,7 +25,7 @@ public:
     virtual bool isTextAppearedAll();
 #ifdef TARGET_PC
     // Tells the renderer where the balloon is (port_gx_balloon) and marks
-    // its draws, for the diorama to show it at its speaker.
+    // its draws, for the VR view to show it at its speaker.
     virtual void draw() const;
     // The (A) button this balloon draws along with itself, if any.
     virtual const IconAButton* drawnAButton() const { return nullptr; }

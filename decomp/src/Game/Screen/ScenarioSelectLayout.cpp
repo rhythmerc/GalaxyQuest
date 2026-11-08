@@ -316,11 +316,11 @@ void ScenarioSelectLayout::calcViewAndEntryStarModel() {
 }
 
 #ifdef TARGET_PC
-// The flat picture fills a flat screen; in the diorama it shows as a
+// The flat picture fills a flat screen; in the VR view it shows as a
 // rectangle with edges, so the sky goes all round there.
 MultiSceneActor* ScenarioSelectLayout::getShownSky() const {
     static const bool sFlatScenario = getenv("PETARI_FLAT_SCENARIO") != nullptr;
-    return port_vr_diorama() && !sFlatScenario ? mVrSky : mScenarioSky;
+    return port_vr_view_shown() && !sFlatScenario ? mVrSky : mScenarioSky;
 }
 
 bool ScenarioSelectLayout::isVrSkyShown() const {

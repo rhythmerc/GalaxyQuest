@@ -249,7 +249,7 @@ void TalkStateNormal::updateButton() {
 
     mAButton->setTrans(playerScreenPos);
 #ifdef TARGET_PC
-    // In the diorama: just over the player's head, wherever the view is.
+    // In the VR view: just over the player's head, wherever the view is.
     TVec3f up2;
     MR::getPlayerUpVec(&up2);
     mAButton->setWorldAnchor(*MR::getPlayerCenterPos() + up2 * sPromptHeight);

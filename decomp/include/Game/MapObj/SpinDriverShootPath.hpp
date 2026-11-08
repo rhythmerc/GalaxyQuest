@@ -19,7 +19,7 @@ public:
     f32 getTotalLength() const;
     void calcClippingInfo(TVec3f*, f32*, f32, f32);
 #ifdef TARGET_PC
-    // The flight's framing for the VR diorama (port_vr_transit_flight_path):
+    // The flight's framing for the VR view (port_vr_transit_flight_path):
     // its bounds' centre, the line through it along the flight (start to
     // end) as long as their diagonal.
     void calcVrFraming(TVec3f* pFrom, TVec3f* pTo) const;

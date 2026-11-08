@@ -66,15 +66,15 @@ void init();
 //                     synthesizes every other frame from motion vectors
 //                     instead of showing each frame twice; 0 turns it off
 //   screen_effects    1 to keep the game's depth of field blur and heat
-//                     haze in the diorama (0, default: off there; each
+//                     haze in the VR view (0, default: off there; each
 //                     costs a copy of the whole picture, about 4 ms a
 //                     frame in the Comet Observatory)
 //   giant_screen      1 (default) to play on a giant virtual screen, from
-//                     the game's own camera; 0 for the diorama
+//                     the game's own camera; 0 for the VR view
 //   screen_distance   how far away the giant screen is, metres (4.5; it is
 //                     5.33 m wide, so 61 deg across at 4.5 m, 30 at 10 m)
 //   screen_tilt, diorama_tilt  how far the view is pitched up on the giant
-//                     screen and in the diorama, degrees, -45 .. 90 (0):
+//                     screen and in the VR view, degrees, -45 .. 90 (0):
 //                     the whole scene is lifted round the head, to play
 //                     looking straight ahead instead of down, or lying back
 //   stereo_screen     1 to show the giant screen's picture in stereoscopic
@@ -97,10 +97,10 @@ void init();
 //                     the screen 4.5 m away
 //   game_path         the folder of the game's files chosen on the setup
 //                     screen (empty: the app's own folder, files/game)
-//   turn_with_camera  1 to have the diorama turn with the game camera as it
+//   turn_with_camera  1 to have the VR view turn with the game camera as it
 //                     swings round Mario (0: the world keeps its facing; the
 //                     right stick turns it in steps)
-//   msaa              1 (default) for 2x MSAA on the diorama's eyes
+//   msaa              1 (default) for 2x MSAA on the VR view's eyes
 //                     ("Anti-aliasing" on the settings panel); 0 off.
 //                     PETARI_MSAA=0|2|4 overrides it (read at start)
 //   controllers       the player's controllers: 1 (default) solid, 2
@@ -169,9 +169,9 @@ bool passthroughAvailable();
 void setPassthroughAvailable(bool available);
 // SpaceWarp on (the setting, or the settings panel's switch since).
 bool spaceWarp();
-// A snap turn of the diorama: its view goes a step (45 deg) round Mario to
+// A snap turn of the VR view: its view goes a step (45 deg) round Mario to
 // the right (dir > 0) or the left, behind a blink.  Returns false (the
-// press is the game's D-pad then) unless the diorama is shown with its own
+// press is the game's D-pad then) unless the VR view is shown with its own
 // yaw (not turn_with_camera).
 bool snapTurn(int dir);
 // The render scale now (the dynamic resolution moves it between the
@@ -186,7 +186,7 @@ float hudDistance();
 // settings file in use.
 bool recordReplays();
 const std::string& settingsPath();
-// The ground's radius under Mario as the diorama takes it (game units;
+// The ground's radius under Mario as the VR view takes it (game units;
 // 1e9: flat), and how far the small-planet view is in (0..1).
 float groundRadius(float* view);
 
@@ -212,7 +212,7 @@ struct UiLayer {
 // otherwise).
 // kBalloonLayer + k: the frame's k-th talk balloon (or talk prompt, or the
 // star bit counter) taken out of the HUD, shown at its speaker (or on the
-// pointing controller) in the diorama.
+// pointing controller) in the VR view.
 const int kBalloonLayerCount = 8;  // talk balloons, the star bit counter, a dome's galaxy plates
 enum {
     kHudLayer,
@@ -259,19 +259,19 @@ void beginFrame(const FrameInfo& frame);
 void noteMissedRefreshes(int count);
 // Renders eye `eye` into `fbo` (a swapchain image, sRGB, width x height).
 // Returns the part of the image used, from its lower left corner: with
-// the diorama at its render size when that fits (the compositor scales it
+// the VR view at its render size when that fits (the compositor scales it
 // to the display in one step); otherwise the whole image.
 struct Extent {
     int width, height;
 };
 // Before rendering both eyes of `frame` with renderEye (not for eyes a
 // refresh apart, which see the head at different times): draws the
-// diorama's two eyes in one multiview pass where it can, so renderEye only
+// VR view's two eyes in one multiview pass where it can, so renderEye only
 // composites them.  Otherwise renderEye replays the frame for each eye.
 void prepareEyes(const FrameInfo& frame);
 // Direct rendering: before prepareEyes, the frame's eye image (both eyes as
 // the layers of a GL_TEXTURE_2D_ARRAY of texW x texH, sRGB; 0 for none).
-// Where it can, prepareEyes draws the diorama's multiview pass straight into
+// Where it can, prepareEyes draws the VR view's multiview pass straight into
 // the lower left of its layers (at the render scale, so no composite: the
 // compositor stretches the part rendered), and renderEye only draws the fade
 // and the controllers over it.  PETARI_DIRECT=0 turns it off.
@@ -299,7 +299,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
 // done, the frame's app-space delta pose (the room's pose in the game world
 // relative to the last frame's, as XrCompositionLayerSpaceWarpInfoFB wants
 // it); returns true when the compositor should not extrapolate from the
-// frame (the view changed as a whole: a cut, a fade between the diorama and
+// frame (the view changed as a whole: a cut, a fade between the VR view and
 // the virtual screen).
 void setMotionSize(int width, int height);
 void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint depthTex);
@@ -417,13 +417,13 @@ UiLayer editorLayer(int which);
 void editorDrawLayer(int which);
 void editorDraw(const xm::Mat4& viewProj);
 // The right grip each input update (squeezed, its pose in stage space) and
-// the left stick's y: squeezed away from the panels it grabs the diorama
+// the left stick's y: squeezed away from the panels it grabs the VR view
 // (moving and twisting it; the stick zooms), written to the scope edited
 // as it is let go.  While it is held, editorPreview gives the values to
 // show (true), not eased.
 void editorGrab(bool squeezed, xm::Vec3 position, xm::Quat orientation, float stickY);
 bool editorPreview(float offset[3], float* turnDeg, float* zoom);
-// The diorama's view now, as a held view's 14 numbers (the editor's "This
+// The VR view's view now, as a held view's 14 numbers (the editor's "This
 // view"; vr_rig.h rigPose).  False when there is none.
 bool currentRigPose(float out[14]);
 

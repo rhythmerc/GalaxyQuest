@@ -28,7 +28,7 @@ public:
 
 #ifdef TARGET_PC
     // Skipped while mDrawnBy draws it (a talk balloon, which puts it in its
-    // own world panel in the diorama); drawn by drawFromOwner then.  With a
+    // own world panel in the VR view); drawn by drawFromOwner then.  With a
     // world anchor (setWorldAnchor) it is a world panel of its own there.
     virtual void draw() const;
     void drawFromOwner() const;

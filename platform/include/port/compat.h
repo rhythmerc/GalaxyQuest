@@ -107,38 +107,38 @@ void port_input_use_tilt(float neutralPitchDeg);
 #define PORT_GX_MARK_FETCH_END 18
 // The frame draws 2D meant to be seen over the black of a scene change (the
 // lives left after a miss, drawn while the next scene loads): in the
-// diorama, once the view is black, the VR layer shows that frame's HUD over
+// VR view, once the view is black, the VR layer shows that frame's HUD over
 // the black instead of passing the camera-less frame over.
 #define PORT_GX_MARK_HUD_OVER_BLACK 19
 // A talk balloon about to be drawn (before PORT_GX_MARK_BALLOON_BEGIN):
 // words 0-2 the point it speaks from (world space), 3-6 its rectangle on the
 // screen (left, top, right, bottom; fractions of the screen from its top
 // left corner), 7 what it hangs from (PORT_GX_BALLOON_AT_*, as a float).
-// The diorama shows it there, as a panel in the world.
+// The VR view shows it there, as a panel in the world.
 #define PORT_GX_BALLOON_WORDS 8
 #define PORT_GX_BALLOON_AT_WORLD 0    // the point in words 0-2
 #define PORT_GX_BALLOON_AT_POINTER 1  // the pointing controller (words 0-2 unused)
 void port_gx_balloon(const float* balloon);
 #define PORT_GX_CAMERA_WORDS 73
 // Word 25 of the camera record: presentation hints.
-#define PORT_GX_CAMERA_DIORAMA 1     // gameplay: show the scene as a VR diorama
+#define PORT_GX_CAMERA_VR_VIEW 1     // gameplay: show the scene in the VR view
 #define PORT_GX_CAMERA_POINTER_UI 2  // the Wii pointer is used on 2D menus
 #define PORT_GX_CAMERA_PLAYER 4      // words 27-29 hold the player's centre, 30-32 its up (against gravity), in world space
 #define PORT_GX_CAMERA_OCCLUDED 8    // level geometry lies between the VR eye and the player
 #define PORT_GX_CAMERA_GROUNDED 16   // the player stands on the ground (not jumping, falling or swimming)
-#define PORT_GX_CAMERA_CENTRE_PLAYER 32  // the diorama centres the player (else the point the camera watches)
-// Why the frame is shown on the flat screen instead of the diorama (any
-// number of them; none while PORT_GX_CAMERA_DIORAMA is set).
+#define PORT_GX_CAMERA_CENTRE_PLAYER 32  // the VR view centres the player (else the point the camera watches)
+// Why the frame is shown on the flat screen instead of the VR view (any
+// number of them; none while PORT_GX_CAMERA_VR_VIEW is set).
 #define PORT_GX_CAMERA_FLAT_DEMO 64           // a demo runs (only with PETARI_FLAT_DEMO / PETARI_FLAT_TALK)
 #define PORT_GX_CAMERA_FLAT_TRANSIT 128       // a launch star, sling star or pipe carries Mario
 #define PORT_GX_CAMERA_FLAT_ARRIVING 256      // a galaxy's opening shots or Mario's flight in
 #define PORT_GX_CAMERA_FLAT_FIRST_PERSON 512  // the first-person view
 #define PORT_GX_CAMERA_FLAT_DOME 1024         // choosing a galaxy in an observatory dome
 #define PORT_GX_CAMERA_FLAT_FILE_SELECT 2048
-#define PORT_GX_CAMERA_FLIGHT 4096  // a launch star carries Mario (the diorama follows him through the flight)
+#define PORT_GX_CAMERA_FLIGHT 4096  // a launch star carries Mario (the VR view follows him through the flight)
 #define PORT_GX_CAMERA_TELEPORT 8192  // Mario was just moved elsewhere at once (port_vr_teleport)
 #define PORT_GX_CAMERA_MENU 16384     // the title, file select and a dome's galaxy choice: a scene composed for the game camera (shown from it)
-#define PORT_GX_CAMERA_OVERVIEW 32768 // a galaxy's opening shots: the diorama on each shot's point, scaled to the shot
+#define PORT_GX_CAMERA_OVERVIEW 32768 // a galaxy's opening shots: the VR view on each shot's point, scaled to the shot
 #define PORT_GX_CAMERA_EVENT 65536    // a demo's (event) camera is on (not a launch star's flight): its facing is followed by blinks
 #define PORT_GX_CAMERA_DOME 131072    // a dome's galaxy choice (with MENU): the galaxies are picked with the controller's 3D ray
 #define PORT_GX_CAMERA_FLAT_SCENARIO 262144  // a galaxy's scenario select on the virtual screen (PETARI_FLAT_SCENARIO=1)
@@ -152,11 +152,11 @@ void port_gx_balloon(const float* balloon);
 // A fixed view in a chosen room (camera areas round Mario): words 34-36
 // hold the eye (at the game camera's fixed eye's depth, on the room's
 // axis), 37-39 the room's centre, 40-42 the up to hold (the room's, as the
-// game camera's: not Mario's gravity).  The diorama puts the player's
+// game camera's: not Mario's gravity).  The VR view puts the player's
 // eyes there, level, still but for the head (instead of following Mario).
 #define PORT_GX_CAMERA_FIXED_VIEW 4194304
 // Level, in a chosen zone: words 40-42 hold the zone's up, which the
-// diorama keeps instead of Mario's gravity (as the game camera does there).
+// VR view keeps instead of Mario's gravity (as the game camera does there).
 #define PORT_GX_CAMERA_LEVEL 8388608
 // Carried along a path (port_vr_transit_begin_span), until Mario is on the
 // ground after it: words 34-36 its start, 37-39 its end.
@@ -167,9 +167,9 @@ void port_gx_balloon(const float* balloon);
 // skips the frame it came in.  Words 47-51: the small planet view's
 // settings where Mario is (a "planet" camera tweak; 0: the global one): size
 // (of Mario's distance), vantage and centre below (degrees), far and near
-// radius (game units).  Word 52: the diorama's distance where Mario is, of
+// radius (game units).  Word 52: the VR view's distance where Mario is, of
 // the global one (a "zoom" camera tweak; 0: the global).  Words 53-55: the
-// diorama moved there, metres at world size 1 (right, up, towards the
+// VR view moved there, metres at world size 1 (right, up, towards the
 // player; an "offset" tweak), 56: its facing turned, degrees ("turn"), 57:
 // tilted, degrees ("tilt"), 58: its world size, of the global one ("world";
 // 0: the global).
@@ -183,7 +183,7 @@ void port_gx_balloon(const float* balloon);
 // A launch star's flight whose path is known (port_vr_transit_flight_path),
 // until Mario is on the ground after it: words 34-36 and 37-39 its bounds as
 // a line along the flight (start to end).  With PORT_GX_CAMERA_SPAN too
-// (short enough to show whole): the diorama frames it, held still, side on;
+// (short enough to show whole): the VR view frames it, held still, side on;
 // without, it follows him facing the flight from the launch.
 #define PORT_GX_CAMERA_FLIGHT_PATH 134217728
 // A view held exactly as it was set (a "fixed-pose" camera tweak: the camera
@@ -200,17 +200,17 @@ void port_gx_balloon(const float* balloon);
 // left, up and forward axes and the position) and the tangents of the half
 // field of view.  Returns 0 when not rendering in VR.
 int port_vr_cull_view(float* cameraMtx, float* tanHalfX, float* tanHalfY);
-// The diorama's axes in game world space while it is shown: right, up
+// The VR view's axes in game world space while it is shown: right, up
 // (gravity at the camera's focus) and forward (away from the player).
 // Mario's movement follows them instead of the game camera's screen axes,
-// which differ once the camera turns upside down: the diorama always shows
-// the world upright.  Returns 0 when the diorama is not shown.
+// which differ once the camera turns upside down: the VR view always shows
+// the world upright.  Returns 0 when the VR view is not shown.
 int port_vr_move_axes(float* right, float* up, float* forward);
-// Nonzero while the player aims the pointer into the VR diorama; the game's
+// Nonzero while the player aims the pointer into the VR view; the game's
 // 2D cursor is hidden then (the VR layer draws a laser and reticle).
 int port_vr_pointer_in_world(void);
 // The pointing controller's aim ray in game world space (origin[3] and unit
-// dir[3]) while it points into the diorama; returns 0 otherwise.  Star
+// dir[3]) while it points into the VR view; returns 0 otherwise.  Star
 // pointer targets are hit-tested against it instead of the 2D cursor.
 int port_vr_pointer_ray(float* origin, float* dir);
 // The same ray for hit-testing star pointer targets: also while the 2D
@@ -234,7 +234,7 @@ void port_vr_pointer_target_at(float distance);
 // cursor (ButtonPaneController); in a dome the laser then ends on the HUD
 // panel instead of reaching past it to the galaxies.
 void port_vr_pointer_on_button(void);
-// A dome's galaxy choice in the VR diorama: 1 while the right grip is held
+// A dome's galaxy choice in the VR view: 1 while the right grip is held
 // (it grabs and turns the view instead of A, wherever the laser points),
 // 0 while not, -1 elsewhere (A grabs, as on the Wii).
 int port_vr_dome_grab(void);
@@ -246,35 +246,35 @@ int port_vr_pointer_cursor_hidden(void);
 void port_vr_pointer_touched(unsigned long long id);
 // Screen wipes, reported each frame one is drawn: kind 0 = fade to `rgb`,
 // 1 = ring closing on the player, 2 = ring closing on the screen centre;
-// closed = 0 (open) .. 1 (covered).  While the VR diorama is shown
-// (port_vr_diorama), the VR layer draws the wipe across the whole view and
+// closed = 0 (open) .. 1 (covered).  While the VR view is shown
+// (port_vr_view_shown), the VR layer draws the wipe across the whole view and
 // the game skips its 2D version, which would only cover the HUD panel.
 void port_vr_wipe(int kind, float closed, unsigned int rgb);
 // A scene drawn over what was drawn so far this frame (a galaxy's scenario
 // select over the closed fade of the scene beneath it): the wipes reported
 // so far this frame are covered; later reports count as usual.
 void port_vr_wipe_covered(void);
-int port_vr_diorama(void);
+int port_vr_view_shown(void);
 // Whether the game draws its depth of field blur and heat haze: not in the
-// diorama unless the screen_effects setting asks for them.  Each copies
+// VR view unless the screen_effects setting asks for them.  Each copies
 // the whole EFB, which on the Quest's tiler stores and reloads both eyes'
 // colour and depth: about 4 ms a frame in the Comet Observatory.
 int port_vr_screen_effects(void);
-// GameScene, each frame: whether this frame is for the diorama (its camera
+// GameScene, each frame: whether this frame is for the VR view (its camera
 // hint), so the 2D wipes and filters above skip themselves from that very
 // frame on, not only once the VR layer has switched (a frame or more
 // later: the title's opening fade showed as a dark box on the HUD panel).
-void port_vr_set_frame_diorama(int diorama);
+void port_vr_set_frame_vr_view(int vrView);
 
 // Scripted transits: launch and sling stars report themselves from the
 // launch until they let go of Mario, pipes from Mario stepping in until he
 // jumps out.  The game camera follows those with its own framing (a flight
 // across space, or the whole planet a pipe runs through), so while the
 // player is still bound to that object the VR layer shows the game camera
-// on the virtual screen instead of the diorama.
+// on the virtual screen instead of the VR view.
 void port_vr_transit_begin(const void* host);
 // A launch star's flight (SpinDriver, SuperSpinDriver): shown in the
-// diorama, which follows Mario through it (PORT_GX_CAMERA_FLIGHT); other
+// VR view, which follows Mario through it (PORT_GX_CAMERA_FLIGHT); other
 // transits (pipes) stay on the flat screen.
 void port_vr_transit_begin_flight(const void* host);
 void port_vr_transit_end(const void* host);  // only if `host` began it
@@ -282,10 +282,10 @@ const void* port_vr_transit_host(void);
 int port_vr_transit_is_flight(void);
 // A flight that does not hold Mario through the game's rush (a crater's
 // JumpHole launching him through its planet): the object ends it itself,
-// port_vr_transit_end; the diorama shows it as a launch star's flight.
+// port_vr_transit_end; the VR view shows it as a launch star's flight.
 void port_vr_transit_begin_free_flight(const void* host);
 // A transit along a path from `from` to `to` (world points; a vine carrying
-// Mario to the next planet): the diorama zooms out to show the whole path,
+// Mario to the next planet): the VR view zooms out to show the whole path,
 // held still, then cuts back to Mario once he has landed.  Ends as the
 // other transits do; port_vr_transit_span gives the path while it lasts.
 void port_vr_transit_begin_span(const void* host, const float* from, const float* to);
@@ -348,10 +348,10 @@ typedef struct PortVrContext {
     // The small planet view's settings of Mario's zone (a "planet" tweak; 0:
     // the global one), as in the camera record's words 47-51.
     float planetSize, planetVantage, planetBelow, planetFar, planetNear;
-    // The diorama's distance here, of the global one (a "zoom" tweak; 0:
+    // The VR view's distance here, of the global one (a "zoom" tweak; 0:
     // none), as in the camera record's word 52.
     float zoomDistance;
-    // As in words 53-58: the diorama's offset (metres), turn and tilt
+    // As in words 53-58: the VR view's offset (metres), turn and tilt
     // (degrees), world size (of the global; 0: none).
     float offset[3], turnYaw, tiltDeg, worldScale;
     // Where each camera value here comes from (PORT_VR_VALUE_*): 0 the
@@ -389,7 +389,7 @@ int port_vr_editor_frozen(void);
 int port_vr_tweak_clear(int scope, const char* group);
 int port_vr_transit_span(float* from, float* to);
 int port_vr_transit_is_free(void);
-// Mario was moved somewhere else at once (a pipe's exit): the diorama goes
+// Mario was moved somewhere else at once (a pipe's exit): the VR view goes
 // there behind a blink (PORT_GX_CAMERA_TELEPORT on the next camera) instead
 // of gliding through whatever lies between.  port_vr_take_teleport: 1 once
 // after each.

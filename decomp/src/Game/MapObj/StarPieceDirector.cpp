@@ -311,7 +311,7 @@ TVec3f StarPieceDirector::calcPosCameraShoot(s32 addOrSubXDir) {
 #ifdef TARGET_PC
     // VR: star bits leave from the pointing controller (just ahead of it,
     // on its laser) rather than from beside the game camera, which is
-    // somewhere behind the player's head in the diorama.
+    // somewhere behind the player's head in the VR view.
     f32 o[3], d[3];
     if (addOrSubXDir == WPAD_CHAN0 && port_vr_pointer_ray(o, d)) {
         return TVec3f(o[0] + d[0] * 40.0f, o[1] + d[1] * 40.0f, o[2] + d[2] * 40.0f);
@@ -489,7 +489,7 @@ bool StarPieceShooter::tryShoot() {
     // Off the screen the cursor stays where it was: the Wii's had run to the
     // screen's edge on the way, which stops shots, but the VR pointer is gone
     // where the right grip was let go.  So the pointer must be there: the
-    // aim ray in the diorama (none without the grip), else the cursor on
+    // aim ray in the VR view (none without the grip), else the cursor on
     // the screen.
     if (_A0 == WPAD_CHAN0) {
         f32 o[3], d[3];

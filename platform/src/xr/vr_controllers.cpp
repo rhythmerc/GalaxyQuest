@@ -13,7 +13,7 @@
 // Their base colour textures are KTX2 (Basis UASTC, Zstandard
 // supercompressed), transcoded to RGBA8 with Basis Universal.
 //
-// The controllers go over everything else in the eye image: the diorama is
+// The controllers go over everything else in the eye image: the VR view is
 // well away from the hands, so they skip its depth.  The eye images have a
 // depth buffer of their own for them (cleared at the start of each eye),
 // which sorts the controller's own surfaces: the trigger behind the front.

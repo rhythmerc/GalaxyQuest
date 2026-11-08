@@ -12,11 +12,11 @@ GalaxyCometScreenFilter::GalaxyCometScreenFilter() : LayoutActor("\x83\x52\x83\x
 
 #ifdef TARGET_PC
 // The filter tints the whole TV picture, darkest in the middle of its top.
-// In the VR diorama the game's 2D goes on a panel floating before the world,
+// In the VR view the game's 2D goes on a panel floating before the world,
 // where the filter was a black patch in the middle of the view with the
 // world showing all around it: left out there.
 void GalaxyCometScreenFilter::draw() const {
-    if (port_vr_diorama()) {
+    if (port_vr_view_shown()) {
         return;
     }
     LayoutActor::draw();

@@ -187,7 +187,7 @@ std::string genVertexShader(const ShaderUid& u) {
     o.w("  vec4 clipPos;\n");
     o.w("  if (vrDraw && (rflags & 2u) != 0u) {\n");
     // A sky is modelled around the game camera, which is metres away from
-    // the eye in the diorama: draw it around the eye, at the far plane.
+    // the eye in the VR view: draw it around the eye, at the far plane.
     o.w("    vec4 e = vec4(dot(vrView[0].xyz, pos), dot(vrView[1].xyz, pos), dot(vrView[2].xyz, pos), 0.0);\n");
     o.w("    clipPos = vec4(dot(vrProj[0], e), dot(vrProj[1], e), 0.0, dot(vrProj[3], e));\n");
     o.w("    clipPos.z = clipPos.w * 0.99999;\n");

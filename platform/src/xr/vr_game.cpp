@@ -1,7 +1,7 @@
 // Presents the game in the headset.
 //
 // Frames with a 3D camera (gameplay) are rendered per eye through the VR rig
-// (vr_rig.h): the world becomes a diorama in front of the player, and the
+// (vr_rig.h): the game world is placed around the player at a reduced scale, and the
 // HUD (the draws between the HUD markers) is rendered once into its own
 // target and shown on a panel in front of the player.  Frames without a
 // camera (logos, menus, movies) are shown on a virtual screen.
@@ -43,8 +43,8 @@ void main() {
 }
 )";
 
-// The composite of the diorama into the eye image.  Its first %s is the
-// common code, the second defines sourceColor(): the diorama's colour at the
+// The composite of the VR view into the eye image.  Its first %s is the
+// common code, the second defines sourceColor(): the VR view's colour at the
 // pixel (kBlitPlain).
 const char* kBlitFs = R"(#version 320 es
 precision mediump float;
@@ -269,7 +269,7 @@ struct BlitProgram {
 BlitProgram sBlit;
 BlitProgram sBlitLayered;  // the same from a layer of the multiview eyes
 
-// Multiview (GL_OVR_multiview2): both eyes of the diorama in one replay,
+// Multiview (GL_OVR_multiview2): both eyes of the VR view in one replay,
 // into the layers of sEyes (prepareEyes); renderEye then only composites its
 // layer.  PETARI_MULTIVIEW=0 turns it off.
 bool sMultiview = false;
@@ -327,7 +327,7 @@ int sWipeKind = 0;
 float sWipeClosed = 0.0f;
 unsigned int sWipeRgb = 0;
 uint64_t sWipeFrame = 0;  // game frame that drew the wipe
-std::atomic<int> sDioramaShown{0};
+std::atomic<int> sVrViewShown{0};
 float sWipeDim = 0.0f;  // how far the current eye's wipe has closed (panel, laser)
 
 // The wipe on the frame being shown: it holds while no newer frame arrives
@@ -357,7 +357,7 @@ std::atomic<int64_t> sReachAt{0};
 GLint sQuadTex, sQuadMvp, sQuadOpaque, sQuadBrightness, sQuadAlpha;
 
 // Fade through black when the presentation changes (virtual screen <->
-// diorama) or the rig jumps, so the world never switches under the player.
+// VR view) or the rig jumps, so the world never switches under the player.
 const float kFadeHalf = 0.2f;  // seconds out, then the same back in
 float sFade = 0.0f;            // 0 = fully visible, 1 = black
 float sVignette = 0.0f;        // current comfort vignette strength
@@ -395,7 +395,7 @@ float overlayBrightness() {
 gpu::EfbTarget sEye[2], sHud, sFlat;
 // World-space talk balloons (and the talk prompt): the renderer draws the
 // frame's first few balloons each into a target of its own instead of the
-// HUD, and the diorama shows the part each covers (crop: left, top, right,
+// HUD, and the VR view shows the part each covers (crop: left, top, right,
 // bottom, fractions from the top left) as a panel at its speaker, turned to
 // the player (kBalloonLayer + k).
 struct BalloonPanel {
@@ -456,7 +456,7 @@ bool sHighClocks = true;      // ask for Meta's SustainedHigh CPU/GPU levels
 // field of view, the union of theirs (xr_app.cpp); from the next start.
 bool sSymmetricFov = false;
 bool sSpaceWarp = true;       // Application SpaceWarp at 120 Hz
-bool sScreenEffects = false;  // the depth of field blur and heat haze in the diorama (port_vr_screen_effects)
+bool sScreenEffects = false;  // the depth of field blur and heat haze in the VR view (port_vr_screen_effects)
 // Dev panel switches (see gpu::setShadowPrepass and the others).
 // (The shadow outline apart is off by default: with it on, Mario's shadow
 // went missing on the Quest, not on the desktop; see docs/CONTROLS.md.)
@@ -486,13 +486,13 @@ bool sOwnFovKnown[2] = {false, false};
 float sOwnFov[2][4];  // tangents: left, right, down, up
 // Dev: the vanilla camera (dev_vanilla_camera).  In play the player's head
 // is the game camera, as the TV showed it (its turns, scripted shots and
-// pitch included), the world at the diorama's world size; the rig is not
+// pitch included), the world at the VR view's world size; the rig is not
 // used.  sVanillaShown: this frame was placed so (sWorldFromStage valid).
 bool sDevVanilla = false;
 bool sVanillaShown = false;
 xm::Mat4 sWorldFromStage = xm::Mat4::identity();
 float sStageScale = 1.0f / 500.0f;  // metres per game unit this frame
-// 2x MSAA on the diorama's eye targets (msaa).  It was off for a while:
+// 2x MSAA on the VR view's eye targets (msaa).  It was off for a while:
 // models drawn after an EFB copy vanished on the Quest 3, blamed on the
 // multisampled depth not outliving the pass break.  PETARI_MSAA_PROBE shows
 // it does, and the current renderer draws correctly with it (2026-11-03).
@@ -500,7 +500,7 @@ bool sMsaa = true;
 int sMsaaEnv = -1;            // PETARI_MSAA=0|2|4 (read at init): the samples whatever the setting; -1 none
 int sMsaaDebug = -1;          // vr::setEyeMsaa (the headless A/B check); -1 none
 float sMinScale = 0.8f;       // lowest render scale (min_resolution)
-// Fixed foveated rendering on the diorama's eye targets (foveation: 0 off,
+// Fixed foveated rendering on the VR view's eye targets (foveation: 0 off,
 // 1 low, 2 medium, 3 high; GL_QCOM_texture_foveated): the GPU renders the
 // tiles away from each eye's centre at a fraction of the resolution.
 int sFoveation = 2;
@@ -513,8 +513,8 @@ float sSkipHold = 1.0f;       // seconds A is held to skip a cutscene (skip_hold
 bool sInvertCamera = true;    // the right stick's turns swapped (invert_camera)
 float sSpinShakeStrength = 1.0f;  // controller speed needed to spin, relative to the original 2.5 m/s
 // How far the view is pitched up, degrees, on the giant screen and in the
-// diorama (screen_tilt, diorama_tilt; xr_app.cpp tilts the app's space).
-float sScreenTilt = 0.0f, sDioramaTilt = 0.0f;
+// VR view (screen_tilt, diorama_tilt; xr_app.cpp tilts the app's space).
+float sScreenTilt = 0.0f, sVrViewTilt = 0.0f;
 // The room around the giant screen instead of the dark (passthrough): the
 // eye images are see-through where nothing is drawn, over the headset's
 // passthrough layer (xr_app.cpp).
@@ -610,7 +610,7 @@ bool sFlatRightFresh = false;   // the right one was drawn since its layer last 
 bool sStereoFrame = false;      // the game frame on show is rendered as a stereo pair
 bool sStereoShown = false;      // the picture last finished for the screen is a stereo pair
 // The screen's 3D pictures (the giant screen's gameplay, a flight on the
-// virtual screen) follow the GPU's load as the diorama's eyes do: they are
+// virtual screen) follow the GPU's load as the VR view's eyes do: they are
 // drawn smaller while it cannot keep up (the screen's render scale, see
 // updateScale).  A smaller single picture goes into sFlatPair[0] and is
 // shown through the layer's image rectangle, as a pair's pictures are; menus
@@ -711,7 +711,7 @@ void ensureTarget(gpu::EfbTarget& t, int w, int h, int layers = 1, int samples =
     }
 }
 
-// The diorama's eye targets' MSAA samples (0: none).
+// The VR view's eye targets' MSAA samples (0: none).
 int eyeSamples() { return sMsaaDebug >= 0 ? sMsaaDebug : sMsaaEnv >= 0 ? sMsaaEnv : sMsaa ? 2 : 0; }
 
 // Fixed foveation on an eye target (sFoveation): full resolution within an
@@ -1016,7 +1016,7 @@ bool rayPanel(xm::Vec3 o, xm::Vec3 d, xm::Vec3 center, float width, float aspect
 
 
 // Headset view for the game's object culling (see port_vr_cull_view) and the
-// diorama's axes for Mario's movement (port_vr_move_axes), in world space.
+// VR view's axes for Mario's movement (port_vr_move_axes), in world space.
 std::mutex sCullLock;
 bool sCullValid = false;
 float sCullMtx[12], sCullTanX = 1.0f, sCullTanY = 1.0f;
@@ -1161,15 +1161,15 @@ extern "C" void port_vr_wipe_covered(void) {
 }
 
 namespace {
-std::atomic<int> sFrameDiorama{0};
+std::atomic<int> sFrameVrView{0};
 }  // namespace
 
-extern "C" void port_vr_set_frame_diorama(int diorama) { sFrameDiorama.store(diorama); }
+extern "C" void port_vr_set_frame_vr_view(int vrView) { sFrameVrView.store(vrView); }
 
-static int dioramaLive() { return sDioramaShown.load() || sFrameDiorama.load(); }
-extern "C" int port_vr_diorama(void) { return portReplayValue<int>(PORT_REPLAY_DIORAMA, [] { return dioramaLive(); }); }
+static int vrViewLive() { return sVrViewShown.load() || sFrameVrView.load(); }
+extern "C" int port_vr_view_shown(void) { return portReplayValue<int>(PORT_REPLAY_VR_VIEW, [] { return vrViewLive(); }); }
 extern "C" int port_vr_screen_effects(void) {
-    return portReplayValue<int>(PORT_REPLAY_SCREEN_EFFECTS, [] { return (int)(sScreenEffects || !dioramaLive()); });
+    return portReplayValue<int>(PORT_REPLAY_SCREEN_EFFECTS, [] { return (int)(sScreenEffects || !vrViewLive()); });
 }
 
 namespace {
@@ -1396,7 +1396,7 @@ vr::Setting sSettings[] = {
     {"snap_turn_blink", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.snapTurnBlink)},
     {"turn_speed", 30.0f, 720.0f, 0.0f, [] { return sRigParams.turnSpeed * 57.29578f; }, [](float x) { sRigParams.turnSpeed = x / 57.29578f; }},
     {"small_planet_view", 0.0f, 1.0f, 0.0f, NUMBER(sRigParams.smallPlanetView)},
-    {"diorama_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sDioramaTilt)},
+    {"diorama_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sVrViewTilt)},
     {"skip_hold", 0.0f, 10.0f, 0.0f, [] { return sSkipHold; },
      [](float x) {
          sSkipHold = x;
@@ -1588,7 +1588,7 @@ int refreshRates(float* rates, int max) {
 }
 bool invertCamera() { return sInvertCamera; }
 float spinShakeSpeed() { return 2.5f * sSpinShakeStrength; }
-float viewTilt() { return sGiantScreen ? sScreenTilt : sDioramaTilt; }
+float viewTilt() { return sGiantScreen ? sScreenTilt : sVrViewTilt; }
 bool passthroughWanted() { return sPassthrough && sGiantScreen; }
 float passthroughShown() { return sPassAmount; }
 bool passthroughAvailable() { return sPassAvailable; }
@@ -1618,7 +1618,7 @@ bool snapTurn(int dir) {
 // the middle of the view).  A target exactly the size rendered matters on
 // this tiled GPU: every render pass loads and stores its whole target.
 // The scale goes down as soon as the frame loop misses refreshes in the
-// diorama (the ground truth: the runtime holds the loop back when a
+// VR view (the ground truth: the runtime holds the loop back when a
 // refresh's GPU work, the compositor's included, overruns the refresh), or
 // when an eye's GPU time, measured with timer queries, comes close to the
 // refresh.  It goes back up a step at a time once the eyes have had
@@ -1634,7 +1634,7 @@ float sScale = 1.0f;  // current scale, relative to the recommended eye size
 // (2048x1152; each picture of a stereo pair is stereo_resolution times that).
 float sScreenScale = 1.0f;
 // Which of the two the frame on show is drawn at, and so which one the
-// GPU's load moves: the diorama's eyes, the screen's 3D picture, or neither
+// GPU's load moves: the VR view's eyes, the screen's 3D picture, or neither
 // (menus, movies).
 enum { kNoScale, kEyeScale, kScreenScale };
 int sScaled = kNoScale;
@@ -1652,7 +1652,7 @@ struct EyeTimer {
     GLuint query = 0;
     int eyes = 1;  // eyes the query spans (2: a multiview pass), each taken as an equal share
     bool pending = false;
-    bool diorama = false;  // timed an eye of the diorama (the scale applies there)
+    bool vrView = false;  // timed an eye of the VR view (the scale applies there)
     float scale = 0.0f;
 };
 EyeTimer sTimers[8];
@@ -1724,7 +1724,7 @@ void learnFixedRatio(float scale) {
     port_log("vr: render cost %.1f ms at %.2f, %.1f ms at %.2f: %.0f%% of it fixed at 1.0 (now taken as %.0f%%)", sBeforeMs, sqrtf(s1), after, scale,
              100.0f * ratio / (ratio + 1.0f), 100.0f * sFixedRatio / (sFixedRatio + 1.0f));
 }
-// Frames that missed refreshes in the diorama (noteMissedRefreshes), counted
+// Frames that missed refreshes in the VR view (noteMissedRefreshes), counted
 // while they come less than a second apart: one hitch (a shader compile) may
 // miss two refreshes at once, an overloaded GPU keeps missing them.
 int sMissed = 0;
@@ -1834,7 +1834,7 @@ int sLogAppGpuCount = 0, sLogCompGpuCount = 0, sLogUtilCount = 0;
 bool metricsActive() { return sMetricsAt >= 0.0 && sNow - sMetricsAt < 2.5; }
 
 void takeEyeTime(float ms, const EyeTimer& t) {
-    if (!t.diorama || fabsf(t.scale - sScale) > 0.001f) return;  // other presentation, or rendered before the last change
+    if (!t.vrView || fabsf(t.scale - sScale) > 0.001f) return;  // other presentation, or rendered before the last change
     if (metricsActive()) {
         // Judged by the runtime's counters instead; the timer only logs.
         sLogWorstMs = fmaxf(sLogWorstMs, ms);
@@ -1874,7 +1874,7 @@ void pollTimers() {
     }
 }
 
-void beginEyeTimer(bool diorama, int eyes = 1) {
+void beginEyeTimer(bool vrView, int eyes = 1) {
     if (!sTimersOk) return;
     EyeTimer& t = sTimers[sTimerNext];
     t.eyes = eyes;
@@ -1882,7 +1882,7 @@ void beginEyeTimer(bool diorama, int eyes = 1) {
         t.pending = false;  // never read: 8 eyes old, the GPU is far behind or the result was lost
     }
     glBeginQuery(kTimeElapsed, t.query);
-    t.diorama = diorama;
+    t.vrView = vrView;
     t.scale = sScale;
     sTimerActive = sTimerNext;
     sTimerNext = (sTimerNext + 1) % 8;
@@ -2062,7 +2062,7 @@ void updateScale(const vr::FrameInfo& frame, int scaled) {
 // a second go to the compositor with motion vectors and depth, and it
 // synthesizes the refresh in between from them, instead of showing each
 // frame twice: that doubled the image of everything moving across the view,
-// in the diorama the whole world while it follows Mario.  A motion vector
+// in the VR view the whole world while it follows Mario.  A motion vector
 // is how far the point seen at a pixel moved in normalized device
 // coordinates since the last frame, the head's motion included.  They are
 // worked out from the scene's depth, kept at the scene depth marker at the
@@ -2077,7 +2077,7 @@ namespace {
 struct MotionFrame {
     bool valid = false;
     double time = 0.0;     // display time, seconds
-    bool vr = false;       // the diorama (otherwise the virtual screen)
+    bool vr = false;       // the VR view (otherwise the virtual screen)
     bool snapped = false;  // the rig jumped
     xm::Mat4 eyeView[2];   // eye-from-stage
     xm::Mat4 stageFromWorld = xm::Mat4::identity();  // the rig
@@ -2172,7 +2172,7 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
     float compositor = compositorGpuMs > 0.0f ? compositorGpuMs : 0.0f;
     sMetricBudgetMs = (refreshMs - compositor) * refreshesPerFrame / eyesPerFrame;
     sMetricsAt = sNow;
-    // Frames drawn at a scale that follows the load only (the diorama, the
+    // Frames drawn at a scale that follows the load only (the VR view, the
     // screen's 3D pictures), at the current scale, and not just after a
     // change (the counter trails a frame or two).
     if (sScaled == kNoScale || sNow - sChangedAt < 0.3) return;
@@ -2287,8 +2287,8 @@ void init() {
 // refreshes), for port_perf_render.
 static int64_t sRenderNs = 0, sUploadNs = 0;
 
-// The diorama's event log (always on): each reset of the world (a jump
-// behind a blink) with its cause, and every 10 s of diorama how much its
+// The VR view's event log (always on): each reset of the world (a jump
+// behind a blink) with its cause, and every 10 s of VR view how much its
 // horizon tilted on its own (the world's up turning between resets)
 // against how much Mario's gravity turned.
 struct HorizonStats {
@@ -2304,10 +2304,10 @@ void logRig(bool wasValid, xm::Vec3 prevUp, float dt) {
             if (!strcmp(sRig.snapCause, "moved") || !strcmp(sRig.snapCause, "teleport") || !strcmp(sRig.snapCause, "away") ||
                 !strcmp(sRig.snapCause, "back") || !strcmp(sRig.snapCause, "shot") || !strcmp(sRig.snapCause, "view") ||
                 !strcmp(sRig.snapCause, "span")) {
-                port_log("vr event: diorama reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
+                port_log("vr event: VR view reset (%s %.0f units; %s)", sRig.snapCause, sRig.snapAmount,
                          (cam.flags & PORT_GX_CAMERA_CENTRE_PLAYER) ? "on Mario" : "on the camera's point");
             } else {
-                port_log("vr event: diorama reset (%s %.0f deg)", sRig.snapCause, sRig.snapAmount * 57.29578f);
+                port_log("vr event: VR view reset (%s %.0f deg)", sRig.snapCause, sRig.snapAmount * 57.29578f);
             }
         }
         return;
@@ -2341,9 +2341,9 @@ void beginFrame(const FrameInfo& frame) {
 
     gpu::Renderer& r = gpu::renderer();
     // Frames are prepared on the renderer's worker thread; this picks up the
-    // newest finished one.  In the diorama a scene load's frames (no camera)
+    // newest finished one.  In the VR view a scene load's frames (no camera)
     // are passed over: the last scene stays to fade out over (below).
-    // (Once a scene change from the diorama is black, a load's frame marked
+    // (Once a scene change from the VR view is black, a load's frame marked
     // to be seen over the black, the lives left after a miss, is taken.)
     static bool sSceneChange = getenv("PETARI_SHOW_STRAP") == nullptr;
     r.setHoldForCamera(sShownVrMode);
@@ -2353,12 +2353,12 @@ void beginFrame(const FrameInfo& frame) {
     }
     sUploadNs = port_host_time_ns() - frameStartNs;
     bool cameraOk = r.hasFrame() && r.camera().valid;
-    bool wantVr = cameraOk && (r.camera().flags & PORT_GX_CAMERA_DIORAMA) && !sGiantScreen;
+    bool wantVr = cameraOk && (r.camera().flags & PORT_GX_CAMERA_VR_VIEW) && !sGiantScreen;
     // Presentation changes happen at the darkest point of a fade, once the
     // wish has held for kSwitchDelay: scene changes (entering a terrace,
     // the title's start) have frames without a camera, or without the
-    // diorama's flag, which flashed the virtual screen.  Meanwhile the
-    // diorama without a camera stays dark.
+    // VR view's flag, which flashed the virtual screen.  Meanwhile the
+    // VR view without a camera stays dark.
     static bool sLastWant = false;
     static bool sLastCameraOk = false;
     static double sWantSince = 0.0;
@@ -2368,14 +2368,14 @@ void beginFrame(const FrameInfo& frame) {
         sLastCameraOk = cameraOk;
         sWantSince = now;
     }
-    // A scene change from the diorama (into a dome and out, a galaxy's
+    // A scene change from the VR view (into a dome and out, a galaxy's
     // start): the last scene fades to black, and the view stays black
     // through the load until the new scene has settled (kSwitchDelay), then
     // fades in on it, in whichever presentation it wants; never the virtual
     // screen in between.  (A load shorter than kLoadDelay just holds the
     // last frame.)  The boot is one too: black until the first scene with
     // a camera (the title) has settled, which otherwise came up on the
-    // virtual screen until the switch to the diorama (PETARI_SHOW_STRAP:
+    // virtual screen until the switch to the VR view (PETARI_SHOW_STRAP:
     // the screen from the start, the strap screen on it).
     const double kLoadDelay = 0.1;
     static double sHeldSince = -1.0;
@@ -2413,7 +2413,7 @@ void beginFrame(const FrameInfo& frame) {
             sFade = 1.0f;
             sFadingOut = false;
             sShownVrMode = wantVr;
-            sRig.valid = false;  // start the diorama framed on the player
+            sRig.valid = false;  // start the VR view framed on the player
         }
     } else if (sFade > 0.0f) {
         sFade -= dt / kFadeHalf;
@@ -2422,8 +2422,8 @@ void beginFrame(const FrameInfo& frame) {
     updateSkipIndicator(dt);
     sVrMode = sShownVrMode && r.hasFrame() && r.camera().valid;
     sHudOverBlack = sShownVrMode && sSceneChange && r.hasFrame() && !r.camera().valid && r.hudOverBlack();
-    sDioramaShown.store(sVrMode ? 1 : 0);
-    // Talk balloons at their speakers: in the diorama, with the HUD on a
+    sVrViewShown.store(sVrMode ? 1 : 0);
+    // Talk balloons at their speakers: in the VR view, with the HUD on a
     // layer of its own (PETARI_HUD_BALLOONS=1: on the HUD, as before).
     static const bool sHudBalloons = getenv("PETARI_HUD_BALLOONS") != nullptr;
     gpu::EfbTarget* balloonTargets[gpu::kMaxBalloons];
@@ -2433,7 +2433,7 @@ void beginFrame(const FrameInfo& frame) {
     bool worldBalloons = sVrMode && sUiLayers && !sHudBalloons && (!(r.camera().flags & PORT_GX_CAMERA_MENU) || (r.camera().flags & PORT_GX_CAMERA_DOME));
     r.setBalloonTargets(balloonTargets, worldBalloons ? gpu::kMaxBalloons : 0);
     // The room around the giant screen (passthrough) fades in and out with
-    // the setting; the diorama fills the view itself.
+    // the setting; the VR view fills the view itself.
     float room = sPassthrough && sPassAvailable && sGiantScreen && !sShownVrMode ? 1.0f : 0.0f;
     sPassAmount = room > sPassAmount ? fminf(room, sPassAmount + dt / 0.3f) : fmaxf(room, sPassAmount - dt / 0.3f);
     sVanillaShown = false;
@@ -2498,7 +2498,7 @@ void beginFrame(const FrameInfo& frame) {
         sStageScale = kUnit;
         sWorldFromStage = xm::inverse(stageFromWorld);
         sVanillaShown = true;  // (rays and culling through sWorldFromStage)
-        sRig.valid = false;    // the diorama starts afresh when switched back
+        sRig.valid = false;    // the VR view starts afresh when switched back
         sRig.turnRate = 0.0f;
         sVignette = 0.0f;
         sCutAmount = 0.0f;
@@ -2510,7 +2510,7 @@ void beginFrame(const FrameInfo& frame) {
         sStageFromView = xm::scale(sStageScale);
         sWorldFromStage = xm::inverse(sStageFromView * xm::fromRows3x4(r.camera().view));
         sVanillaShown = true;
-        sRig.valid = false;  // the diorama starts afresh when switched back
+        sRig.valid = false;  // the VR view starts afresh when switched back
         sRig.turnRate = 0.0f;
         sVignette = 0.0f;
         sCutAmount = 0.0f;
@@ -2528,7 +2528,7 @@ void beginFrame(const FrameInfo& frame) {
         if (planet[2] != 0.0f) rigParams.curveCentreBelow = planet[2] / 57.29578f;
         if (planet[3] > 0.0f) rigParams.curveFar = planet[3];
         if (planet[4] > 0.0f) rigParams.curveNear = planet[4];
-        // The diorama's distance here (a "zoom" tweak, word 52: of the
+        // The VR view's distance here (a "zoom" tweak, word 52: of the
         // global one), its height with it so the view keeps its angle.
         float zoom = r.camera().zoom > 0.0f ? r.camera().zoom : 1.0f;
         // Its own offset (metres), turn and tilt (degrees) and world size
@@ -2549,7 +2549,7 @@ void beginFrame(const FrameInfo& frame) {
         // (Good Egg's planetoid between StarEggRoadZone and
         // ReverseGravityTowerZone, only one with its own vantage), and each
         // crossing swung the eye round Mario in a frame.  Taken at once when
-        // the diorama starts afresh.
+        // the VR view starts afresh.
         {
             static float sEased[12];
             float* goal[12] = {&rigParams.curvePlanetRadius, &rigParams.curveElevation, &rigParams.curveCentreBelow, &rigParams.curveFar,
@@ -2596,7 +2596,7 @@ void beginFrame(const FrameInfo& frame) {
         std::lock_guard<std::mutex> lock(sCullLock);
         sCullValid = false;
     }
-    // The render scale of what the frame is: the diorama's eyes, or a 3D
+    // The render scale of what the frame is: the VR view's eyes, or a 3D
     // picture on the screen.
     bool screen3d = !sVrMode && r.hasFrame() && r.camera().valid;
     updateScale(frame, sVrMode ? kEyeScale : screen3d ? kScreenScale : kNoScale);
@@ -2666,7 +2666,7 @@ void beginFrame(const FrameInfo& frame) {
     sRenderNs = port_host_time_ns() - frameStartNs;
 }
 
-// The diorama's camera for one eye.
+// The VR view's camera for one eye.
 gpu::EyeView makeEyeView(int eye, const FrameInfo& frame) {
     gpu::Renderer& r = gpu::renderer();
     const EyeInfo& ei = frame.eyes[eye];
@@ -2907,7 +2907,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
     Extent used{width, height};
 
     if (r.hasFrame() && sVrMode) {
-        // The diorama goes out at its render size (the lower left part of
+        // The VR view goes out at its render size (the lower left part of
         // the image) and the compositor does the one scaling to the
         // display; bilinear here first only blurred it.  Not
         // while the settings panel is up: it and the pause menu are drawn
@@ -2930,7 +2930,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             }
             sSnapTaken[eye] = sMotionOn && r.snapshotTaken();
         }
-        // The diorama's picture: this eye's target, or its layer of sEyes.
+        // The VR view's picture: this eye's target, or its layer of sEyes.
         const gpu::EfbTarget& src = stereo ? sEyes : sEye[eye];
 
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -3200,7 +3200,7 @@ bool finishMotion(xm::Quat* deltaOrientation, xm::Vec3* deltaPosition) {
     bool cut = !sMotionPrev.valid || sMotionPrev.vr != sMotionCur.vr || sMotionCur.snapped || noSnapshot || sPlayerJumped;
     if (sMotionPrev.valid && sMotionPrev.vr && sMotionCur.vr) {
         // The room's pose in the world relative to the last frame's: the
-        // last frame's stage from this one's (a rigid motion: the diorama's
+        // last frame's stage from this one's (a rigid motion: the VR view's
         // scale cancels out).
         xm::Mat4 d = sMotionPrev.stageFromWorld * xm::inverse(sMotionCur.stageFromWorld);
         *deltaOrientation = xm::quatFromMatrix(d);
@@ -3356,7 +3356,7 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     const gpu::CameraInfo& cam = gpu::renderer().camera();
     sPointerInWorld = sVrMode && !(cam.flags & PORT_GX_CAMERA_POINTER_UI);
     if (sVrMode && !(cam.flags & PORT_GX_CAMERA_POINTER_UI)) {
-        // Aiming into the diorama: take the point of the ray nearest the
+        // Aiming into the VR view: take the point of the ray nearest the
         // watched point (Mario) and project it with the game camera, so the
         // game's pointer ray passes through what the player aims at.
         xm::Vec3 d = xm::normalize(dir);

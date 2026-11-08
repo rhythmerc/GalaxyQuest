@@ -266,7 +266,7 @@ namespace MR {
     // top left) round the panes of the layout that draw something, placed
     // as nw4r places them when it draws them.  Start from {1e9, 1e9, -1e9, -1e9}.
     void growLayoutScreenRect(const LayoutActor* pActor, f32* pRect);
-    // Marks the layout draws up to endWorldPanel as a panel the diorama
+    // Marks the layout draws up to endWorldPanel as a panel the VR view
     // shows at a world point (pAnchor: x, y, z; the panel's bottom edge sits
     // just above it), cut from the screen at pRect (as above).  Elsewhere
     // they stay on the HUD.

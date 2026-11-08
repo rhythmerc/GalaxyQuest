@@ -30,7 +30,7 @@
 #     demo-shots      demos as the game camera's shots, each held still
 #                     (blinks at its cuts), not in the gameplay view
 #     demo-off
-#     zoom            the diorama's distance here, of the global one:
+#     zoom            the VR view's distance here, of the global one:
 #                     distance=1.4 (the zone at Mario)
 #     zoom-off
 #     cutaway-off     never see through scenery to Mario here (Mario's
@@ -40,7 +40,7 @@
 #     flight-follow   launch star flights from here followed, not shown
 #                     whole (the zone at Mario as the star fires)
 #     flight-auto
-#     offset          the diorama moved here: x= right, y= up, z= nearer
+#     offset          the VR view moved here: x= right, y= up, z= nearer
 #                     (metres at world size 1; the camera editor)
 #     turn            its facing turned here: yaw= degrees to the left
 #     tilt            tilted here: deg= degrees, its far side down

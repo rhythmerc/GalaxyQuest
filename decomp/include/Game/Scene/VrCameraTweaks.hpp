@@ -2,7 +2,7 @@
 
 // The VR camera tweaks, parsed from their text (port_vr_tweaks_text; the
 // format is in platform/data/vr_camera.txt): which places get which of the
-// diorama's camera behaviours (GameScene::draw3D applies them).
+// VR view's camera behaviours (GameScene::draw3D applies them).
 #ifdef TARGET_PC
 #include <revolution/types.h>
 
@@ -23,9 +23,9 @@ namespace VrTweaks {
         // size (of Mario's distance), vantage and centre below (degrees),
         // far and near radius (game units).
         f32 planetSize, planetVantage, planetBelow, planetFar, planetNear;
-        // zoom: the diorama's distance here, of the global one (distance=).
+        // zoom: the VR view's distance here, of the global one (distance=).
         f32 zoomDistance;
-        // offset: the diorama moved from where it would be, metres at world
+        // offset: the VR view moved from where it would be, metres at world
         // size 1 (x= right, y= up, z= towards the player); turn: its facing
         // turned, degrees (yaw=, to the left); tilt: tilted, degrees (deg=,
         // its far side down); world: its size, of the global (scale=).

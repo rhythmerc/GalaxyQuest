@@ -59,7 +59,7 @@ namespace MR {
     // VR: the end of the pointing controller's laser in the world (the aim
     // ray's first map surface, or open space as far past the player as the
     // original aims star bits past its camera) and its distance along the
-    // ray.  Returns false while the pointer does not aim into the diorama.
+    // ray.  Returns false while the pointer does not aim into the VR view.
     bool calcVrPointerAimEnd(TVec3f* pEnd, f32* pReach, s32 channel);
     // VR: the laser stops at the star pointer targets it points at, not only
     // at the map.  Each target found pointed at (a visible actor's, or a
@@ -67,7 +67,7 @@ namespace MR {
     // enters its sphere, or its nearest point when it passes within the
     // cursor's margin only); StarPointerController takes the nearest each
     // frame (< 0: none, and none while the pointer does not aim into the
-    // diorama), which is then also the depth past which targets are hidden
+    // VR view), which is then also the depth past which targets are hidden
     // behind it, as the Wii's pointer depth hid them behind drawn models.
     void noteVrPointerTarget(const StarPointerTarget* pTarget);
     f32 takeVrPointerTargetHit(bool aiming);

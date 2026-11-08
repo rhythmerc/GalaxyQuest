@@ -48,7 +48,7 @@ void HeatHazeDirector::movement() {
     HazeCube* pHazeCube = static_cast< HazeCube* >(MR::getAreaObj("HazeCube", *MR::getPlayerPos()));
 #ifdef TARGET_PC
     if (!port_vr_screen_effects()) {
-        pHazeCube = nullptr;  // (the diorama: see port_vr_screen_effects)
+        pHazeCube = nullptr;  // (the VR view: see port_vr_screen_effects)
     }
 #endif
 

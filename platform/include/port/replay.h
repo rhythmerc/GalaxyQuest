@@ -34,7 +34,7 @@ extern "C" {
 enum {
     PORT_REPLAY_PAD0 = 1,  // + channel (0..3): the controller's state (PortPadState)
     PORT_REPLAY_SKIP_A = 8,
-    PORT_REPLAY_DIORAMA,
+    PORT_REPLAY_VR_VIEW,
     PORT_REPLAY_SCREEN_EFFECTS,
     PORT_REPLAY_CULL_VIEW,
     PORT_REPLAY_MOVE_AXES,

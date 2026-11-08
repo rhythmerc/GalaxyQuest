@@ -63,7 +63,7 @@ void StarPointerController::storeDataFromCallback(const f32* pProjectionParams, 
         // The port cannot read the EFB depth back (GXPeekZ reports the far
         // plane), so in scenes with collision, what the pointer is on comes
         // from casting its ray against the map instead: the controller's aim
-        // ray in the VR diorama, else the camera ray through the cursor.
+        // ray in the VR view, else the camera ray through the cursor.
         if (MR::isExistSceneObj(SceneObj_CollisionDirector)) {
             f32 o[3], d[3];
             bool vrRay = mPadChannel == WPAD_CHAN0 && port_vr_pointer_ray(o, d);

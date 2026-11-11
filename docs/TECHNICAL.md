@@ -751,6 +751,28 @@ In the VR view:
   the position's chain of reads (draw record, slot, matrix rows) as a test
   cost 0.26 ms more, so the rest (~1 ms) is the hardware binning ~120k
   triangles for both eyes, not our shader.
+- Where the eyes' pass goes at scale 1.25 (Observatory spawn view, 2x MSAA,
+  SpaceWarp, foveation medium, `ovrgpuprofiler -t` with render-stage
+  metrics, 2026-11-11): app GPU about 16 ms a frame, the pass's rendering
+  11-12 ms of it. It is bound by fragment shading: ~35 M fragments for both
+  eyes (about 3.2 per pixel of each eye), ~106 ALU instructions each,
+  shaders 75% busy, texture stalls under 2%. With the shaders' output
+  replaced (`PETARI_GLVIS=red`, the TEV math dead) the rendering takes 6.6
+  ms and 15 instructions a fragment, so the TEV is ~5 ms of it. Tried
+  without gain: the TEV in floats instead of integers (bit-exact, 108
+  instructions against 106: the compiler handles the integer math well),
+  the per-draw registers and konsts pre-scaled on the CPU and the 8-bit
+  masks only on register inputs (105). The profiler's "LRZ pixels killed"
+  stays 0 in every configuration (MSAA off, multiview off, foveation off,
+  the game's clear quad left out, alpha tests left out), so either LRZ is
+  off for another reason or the counter does not report it. The game's
+  frame-start clear quad (`MainLoopFramework`, depth from a Z texture with
+  the test ALWAYS) shades the whole eye only to repeat the eyes' own clear:
+  leaving it out saved ~5 M fragments (~0.6 ms) with the same picture in
+  the Observatory. Overdraw is the lever left: a depth prepass of the opaque
+  depth-writing draws would shade each pixel about once. Without SpaceWarp
+  a profiler "frame" holds one eye (paired refreshes): compare SpaceWarp
+  frames only with SpaceWarp frames.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with

@@ -19,6 +19,9 @@
 # with PETARI_EXIT_AT), EXPECT (default play).  Output in out/hs/<NAME>/:
 # log.txt, vrshots/ (with PETARI_VRSHOT_MS), summary.txt.  The headset must
 # be awake; the proximity sensor is held "worn" while the run lasts.
+# OSSHOTS=<s>:<n> takes n system screenshots (what the compositor shows,
+# not the game's own images like vrshots), about 2 s apart, from s seconds
+# after the play milestone, into out/hs/<NAME>/os/.
 set -u
 cd "$(dirname "$0")/.."
 PKG=com.galaxy.quest
@@ -116,7 +119,7 @@ run)
   mkdir -p "$OUT"
   : > "$OUT/debug.env"
   for k in "${ORDER[@]}"; do
-    case $k in NAME|SECONDS|SEED|DATA|EXPECT|PETARI_XRSIM*|SDL_*) continue ;; esac
+    case $k in NAME|SECONDS|SEED|DATA|EXPECT|OSSHOTS|PETARI_XRSIM*|SDL_*) continue ;; esac
     echo "$k=${KV[$k]}" >> "$OUT/debug.env"
   done
   if ! $ADB shell "run-as $PKG ls files/testnand" > /dev/null 2>&1; then
@@ -131,6 +134,24 @@ run)
   sleep 1
   $ADB shell am start -n $PKG/android.app.NativeActivity > /dev/null
   sleep 3
+  OSPID=
+  if [ -n "${KV[OSSHOTS]:-}" ]; then
+    # System screenshots (metacam): the compositor's view.
+    (
+      osdelay=${KV[OSSHOTS]%%:*} oscount=${KV[OSSHOTS]#*:}
+      for ((w = 0; w < SECS; w++)); do
+        $ADB shell cat $FILES/petari_log.txt 2> /dev/null | grep -q "test: milestone play at" && break
+        sleep 1
+      done
+      sleep "$osdelay"
+      for ((i = 0; i < oscount; i++)); do
+        $ADB shell am startservice -n com.oculus.metacam/.capture.CaptureService -a TAKE_SCREENSHOT > /dev/null 2>&1
+        sleep 2
+      done
+    ) &
+    OSPID=$!
+    OSBEFORE=$($ADB shell ls /sdcard/Oculus/Screenshots 2> /dev/null | tr -d '\r' | sort)
+  fi
   # Until the app ends itself (PETARI_EXIT_AT) or SECONDS are up.
   for ((t = 3; t < SECS; t += 2)); do
     ((t % 20 < 2)) && wake
@@ -142,6 +163,14 @@ run)
   trap - INT TERM
   $ADB pull $FILES/petari_log.txt "$OUT/log.txt" > /dev/null
   if [ -n "${KV[PETARI_VRSHOT_MS]:-}" ]; then $ADB pull $FILES/vrshots "$OUT/" > /dev/null 2>&1; fi
+  if [ -n "$OSPID" ]; then
+    kill $OSPID 2> /dev/null
+    mkdir -p "$OUT/os"
+    OSAFTER=$($ADB shell ls /sdcard/Oculus/Screenshots 2> /dev/null | tr -d '\r' | sort)
+    for f in $(comm -13 <(echo "$OSBEFORE") <(echo "$OSAFTER") | grep "^$PKG-"); do
+      $ADB pull /sdcard/Oculus/Screenshots/$f "$OUT/os/" > /dev/null 2>&1
+    done
+  fi
   RESULT=0
   {
     echo "scenario $SCN as $NAME on the headset"
@@ -155,6 +184,7 @@ run)
       grep -q "test: milestone $m at" "$OUT/log.txt" || { echo "MISSING milestone $m"; [ $RESULT -eq 0 ] && RESULT=2; }
     done
     [ -d "$OUT/vrshots" ] && echo "shots: $(ls "$OUT/vrshots" | wc -l) in $OUT/vrshots"
+    [ -d "$OUT/os" ] && echo "system screenshots: $(ls "$OUT/os" | wc -l) in $OUT/os"
     [ $RESULT -eq 0 ] && echo PASSED
   } > "$OUT/summary.txt"
   cat "$OUT/summary.txt"

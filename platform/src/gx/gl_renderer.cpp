@@ -399,8 +399,11 @@ struct Renderer::Impl {
     FramebufferTextureMultisampleMultiview framebufferTextureMultisampleMultiview = nullptr;
     bool msaaExplicit = false;
     int maxSamples = 0;  // of rendering to textures multisampled (GL_MAX_SAMPLES_EXT), or of renderbuffers
-    // The explicit kind: the multisampled renderbuffers into the textures.
+    // Makes t's textures hold what was rendered, before they are read: the
+    // explicit kind blits its renderbuffers into them; rendering to them
+    // multisampled reads a pixel of each layer back (resolveReadPbo).
     void resolveMsaa(EfbTarget& t);
+    GLuint resolveReadPbo = 0;
     std::vector<int> itemOrder;  // execute(): the items in the order replayed (empty: as recorded)
     // Mario's shadow outline drawn apart (setShadowPrepass): its part target,
     // and the outline's items (first, last) in the current frame.
@@ -3490,6 +3493,31 @@ EfbTarget Renderer::createTarget(int width, int height, int layers, int samples,
 }
 
 void Renderer::Impl::resolveMsaa(EfbTarget& t) {
+    if (t.samples && !t.msColor) {
+        // The Quest 3's driver (Adreno 740) leaves a pass that resumed a
+        // target rendered to multisampled, after a break (an EFB copy),
+        // unresolved for anything reading the textures on the GPU (sampling,
+        // blits, the compositor): they kept the picture as it was at the
+        // break, so whatever came after it (Mario after his shadow's copy)
+        // was missing on the headset.  A read through glReadPixels resolves
+        // it; into a buffer object it costs no wait.  (A GPU blit of the same
+        // pixel or a glFinish does not.)
+        static const bool sOff = debugEnv("PETARI_MSAA_NOREAD") != nullptr;
+        if (sOff) return;
+        if (!resolveReadPbo) {
+            glGenBuffers(1, &resolveReadPbo);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, resolveReadPbo);
+            glBufferData(GL_PIXEL_PACK_BUFFER, 16, nullptr, GL_STREAM_READ);
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, resolveReadPbo);
+        for (int l = 0; l < t.layers && l < 2; l++) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, t.readFbo(l));
+            glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void*)(uintptr_t)(l * 4));
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        return;
+    }
     if (!t.msColor) return;
     glBindFramebuffer(GL_READ_FRAMEBUFFER, t.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.layerFbo[0]);

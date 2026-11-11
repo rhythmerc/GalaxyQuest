@@ -855,6 +855,23 @@ In the VR view:
   the bins, each drawing every batch that touches it (the view has ~40k
   draws). Each pass break costs more with MSAA (framebuffer fetch saves
   1.7 ms there against 0.75 without).
+  The Quest 3's driver leaves a pass that resumes such a target after a
+  break unresolved for anything that reads the textures on the GPU
+  (sampling, blits, the compositor): they keep the picture as it was at
+  the break, so whatever is drawn after an EFB copy never reached the
+  headset. With the shadow's darkening copied (`dev_shadow_fetch` off) the
+  copy comes early and Mario, the fountain at the launch star and most
+  small objects were missing; with the defaults, whatever followed the
+  indirect capture and SpaceWarp's snapshot. A `glReadPixels` through the
+  driver does resolve it (a GPU blit of the same pixel or a `glFinish`
+  does not), so `resolveMsaa` reads one pixel of each layer into a buffer
+  object (no wait) before each copy, at the snapshot and at the end of the
+  eyes' pass (`PETARI_MSAA_NOREAD=1` leaves it out). That costs about
+  1 ms a frame in the Observatory at scale 1.0 (12.9 against 11.5-12.0,
+  2026-11-11), part of it work the driver had been skipping. Our own
+  read-backs (vrshots, the copy dumps, the probe) always saw the right
+  picture, which is why the bug hid from every earlier test: system
+  screenshots (`OSSHOTS` in `tools/headset.sh`) show what the headset does.
   `PETARI_MV_AB=noaa` compares a capture against the same frame without
   MSAA (`<shot>_ref.png`). `PETARI_MV_AB=shadow` compares it against the
   same frame with multiview and the EFB copies the shadow paths leave out
@@ -1049,6 +1066,7 @@ controlled with environment variables:
 | `PETARI_BATCHSTATS=n` | Every nth frame: GX draws, GL batches, shader keys, vertices and indices, and what ended each batch (logged as `batches:`; Observatory orb view: ~37,500 GX draws in ~370 batches, ~190k vertices) |
 | `PETARI_GLDEBUG=1` | Headset: a GL debug context; the driver's errors and warnings go to the log (the first 200) |
 | `PETARI_SHADOW_DUMP_AT=<time spec>` | The Dev panel's *Dump the shadow's copies* then (headset: into `shadowdump/<n>/` beside the log, `PETARI_SHADOW_DUMP_COUNT` dumps half a second apart; desktop: `./shadowdump`), with each outline draw's GL state and what it left logged |
+| `PETARI_MSAA_NOREAD=1` | MSAA eyes without the one-pixel read that resolves a resumed pass on the Quest 3 (tests: what is drawn after an EFB copy goes missing again) |
 | `PETARI_MSAA_PROBE=1` | At start, test whether a multisampled target's depth outlives a render pass break, for each way of attaching it (logged; on the Quest 3 all keep it) |
 | `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |
 | `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |

@@ -262,6 +262,13 @@ What a headset run does:
 - It waits until the app exits (`PETARI_EXIT_AT`) or `SECONDS` run out.
 - It always deletes `petari_debug.env` afterwards, even on Ctrl-C.
 - It pulls `log.txt`, and `vrshots/` with `PETARI_VRSHOT_MS`.
+- `OSSHOTS=<s>:<n>` takes n system screenshots (the compositor's view,
+  one eye, 1440x1440), about 2 s apart, from s seconds after `play`, into
+  `os/`. Vrshots read the eye images back through the game's GL context;
+  a driver fault can make what the headset shows differ from that (the
+  MSAA bug of 2026-11-11 was invisible to vrshots and plain in system
+  screenshots). Use them whenever the question is "what does the player
+  see".
 
 `PETARI_XRSIM*` and lockstep are desktop-only.
 

@@ -572,6 +572,18 @@ In the VR view:
   game thread went from 6-8 ms to about 4 ms a frame and the worker from
   about 5 ms to 2 ms; a frame is about 200 batches. `PETARI_DLCHECK=1`
   decodes every cached draw again and compares.
+- A recorded frame ends at the flip that shows a new XFB, so when the game
+  draws two of its frames within one retrace, both are in one recording
+  (logged: `gx: recorded frame N holds 2 display copies`). Only the last
+  is drawn: the worker drops what comes before the last display copy's
+  frame. Replayed whole (until 2026-11-11), the second frame's clear quad
+  painted the EFB clear colour (30,30,200 in the Observatory) over the
+  first, whose geometry stood a little off (a recording has one game
+  camera, the last), and the second frame's scene, drawn against that depth
+  (the VR eyes leave the closing Z clear out), left whatever it drew a
+  little further back in that colour: the VR view's occasional flashes of
+  bright blue. `PETARI_ALL_FRAMES=1` draws them all again (A/B);
+  `PETARI_GLITEMS_MULTI=1` logs such frames' items.
 - Frame pacing (`renderFrame` in `xr_app.cpp`): the display runs at 120 Hz
   and the game's video retrace comes from the frame loop every second
   refresh (`port_vi_retrace`), so each 60 Hz game frame is shown for
@@ -1110,6 +1122,10 @@ controlled with environment variables:
 | `PETARI_BATCHSTATS=n` | Every nth frame: GX draws, GL batches, shader keys, vertices and indices, and what ended each batch (logged as `batches:`; Observatory orb view: ~37,500 GX draws in ~370 batches, ~190k vertices) |
 | `PETARI_GLDEBUG=1` | Headset: a GL debug context; the driver's errors and warnings go to the log (the first 200) |
 | `PETARI_SHADOW_DUMP_AT=<time spec>` | The Dev panel's *Dump the shadow's copies* then (headset: into `shadowdump/<n>/` beside the log, `PETARI_SHADOW_DUMP_COUNT` dumps half a second apart; desktop: `./shadowdump`), with each outline draw's GL state and what it left logged |
+| `PETARI_GLITEMS_FROM=n`, `PETARI_GLITEMS_TO=n` | With `PETARI_GLITEMS`: only the frames numbered within |
+| `PETARI_GLITEMS_STATE=1` | With `PETARI_GLITEMS`: each batch's material, ambient and light 0 colours, TEV registers and konst 0 |
+| `PETARI_GLITEMS_MULTI=1` | The items of the first three recorded frames holding more than one of the game's frames |
+| `PETARI_ALL_FRAMES=1` | Draw every game frame a recording holds, not only the last (the old behaviour: A/B of the blue flashes) |
 | `PETARI_LATE_Z=1` | No `early_fragment_tests` in the fragment shaders (A/B of the early depth tests) |
 | `PETARI_PREPASS=0\|1` | The VR eyes' depth prepass off / on, over the Dev switch |
 | `PETARI_CLEARQUAD=0\|1` | The game's clear quad drawn / turned into a clear in the VR eyes, over the Dev switch |

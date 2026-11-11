@@ -1769,6 +1769,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
 
     const u32* c = f.cmds.data();
     const u32* end = c + f.cmds.size();
+    u32 xfbSeen = 0;  // display copies so far (see CMD_EFB_COPY)
     while (c < end) {
         u32 op = *c++;
         if (op != CMD_DRAW) {
@@ -1908,6 +1909,26 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             if ((it.copy[9] >> 14) & 1) {
                 nativeW = (it.copy[2] & 0x3FF) + 1;
                 nativeH = ((it.copy[2] >> 10) & 0x3FF) + 1;
+                // Two of the game's frames within one retrace are recorded
+                // as one (the frame ends at the flip): only the last is
+                // what gets shown.  Replayed whole, the second's clear quad
+                // painted the clear colour over the first, and its scene,
+                // drawn against the first one's depth (the closing Z clear
+                // is left out in the VR eyes), left whatever it drew a
+                // little further back that colour: the VR view's flashes of
+                // bright blue in the Observatory.
+                // (PETARI_ALL_FRAMES=1: all of them, as before: A/B.)
+                static const bool sAll = debugEnv("PETARI_ALL_FRAMES") != nullptr;
+                if (++xfbSeen < f.xfbCopies && !sAll) {
+                    items.clear();
+                    balloons.clear();
+                    hudOverBlack = false;
+                    inHud = inSky = inPlayer = inPointer = inFetch = false;
+                    fetchAddr = ~0u;
+                    drawStateDirty = true;
+                    static int sLogged = 0;
+                    if (sLogged++ < 5) port_log("gl: a recorded frame holds %u of the game's frames: only the last is drawn", f.xfbCopies);
+                }
             }
             break;
         }
@@ -2117,9 +2138,19 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     }
     // PETARI_GLITEMS=n: one line per batch / copy / marker, of every nth
     // frame (1: all).
+    // PETARI_GLITEMS_MULTI=1: the items of frames holding more than one
+    // display copy (two of the game's frames in one).
+    static const bool sMulti = debugEnv("PETARI_GLITEMS_MULTI") != nullptr;
+    if (sMulti && out.frame && out.frame->xfbCopies > 1) {
+        static int sDumped = 0;
+        if (sDumped++ < 3) logItems(out);
+    }
     if (const char* every = debugEnv("PETARI_GLITEMS")) {
         int n = atoi(every) > 0 ? atoi(every) : 1;
-        if (out.number % (u64)n == 0) logItems(out);
+        // PETARI_GLITEMS_FROM / _TO: only frames numbered within.
+        static const u64 from = debugEnv("PETARI_GLITEMS_FROM") ? strtoull(debugEnv("PETARI_GLITEMS_FROM"), nullptr, 10) : 0;
+        static const u64 to = debugEnv("PETARI_GLITEMS_TO") ? strtoull(debugEnv("PETARI_GLITEMS_TO"), nullptr, 10) : ~0ull;
+        if (out.number % (u64)n == 0 && out.number >= from && out.number <= to) logItems(out);
     }
 }
 
@@ -2284,6 +2315,28 @@ void logItems(const Prepared& p) {
                      it.draws, it.program, it.prim, it.flags, it.idxCount, it.useVr, it.hud, it.player, it.blend, it.srcRGB, it.dstRGB, it.eq, it.colorMask,
                      it.depthTest, it.depthWrite, it.depthFunc, it.cull, it.vp[0], it.vp[1], it.vp[2], it.vp[3], it.tex[0], it.tex[1],
                      p.uids[it.uid].screenTexGens);
+            // PETARI_GLITEMS_STATE=1: the batch's first draw record's
+            // colours: material / ambient (channels 0, 1), light 0, the TEV
+            // registers and konst 0 (as 8-bit values).
+            static const bool sState = debugEnv("PETARI_GLITEMS_STATE") != nullptr;
+            if (sState && it.firstOrdinal < p.vtxRec.size()) {
+                u32 rec = p.vtxRec[it.firstOrdinal];
+                const u32* r = &recs[(size_t)rec * kRecWords];
+                auto c8 = [&](u32 base, int i, char* out) {
+                    size_t o = ((size_t)base + i) * 4;
+                    if (base == ~0u || o + 3 >= states.size()) {
+                        snprintf(out, 24, "-");
+                        return;
+                    }
+                    snprintf(out, 24, "%d,%d,%d,%d", (int)lroundf(states[o] * 255), (int)lroundf(states[o + 1] * 255), (int)lroundf(states[o + 2] * 255),
+                             (int)lroundf(states[o + 3] * 255));
+                };
+                char m0[24], m1[24], a0[24], a1[24], l0[24], t0[24], t1[24], t2[24], t3[24], k0[24];
+                u32 lb = r[kRecLights], pb = r[kRecPixel];
+                c8(lb, 40, m0), c8(lb, 41, m1), c8(lb, 42, a0), c8(lb, 43, a1), c8(lb, 0, l0);
+                c8(pb, 0, t0), c8(pb, 1, t1), c8(pb, 2, t2), c8(pb, 3, t3), c8(pb, 4, k0);
+                port_log("items:   state rec %u: mat %s %s amb %s %s light0 %s; tev %s | %s | %s | %s; k0 %s", rec, m0, m1, a0, a1, l0, t0, t1, t2, t3, k0);
+            }
             if (it.player) {
                 // The player's shading (lighting channels, texgens, TEV).
                 const ShaderUid& u = p.uids[it.uid];

@@ -1037,6 +1037,12 @@ struct Recorder final : Backend {
             return;
         }
         frame->number = frameNumber++;
+        if (frame->xfbCopies > 1) {
+            // Two of the game's frames within one retrace: both are in this
+            // one (the renderer draws only the last).
+            static int sLogged = 0;
+            if (sLogged++ < 5) port_log("gx: recorded frame %llu holds %u display copies", (unsigned long long)frame->number, frame->xfbCopies);
+        }
         static const bool perfLog = getenv("PETARI_PERFLOG") != nullptr;
         if (perfLog && frame->number % 600 == 0) {
             port_log("perf: recorded frame %llu: %u draws, %zu vertex words, %zu command words, %zu textures", (unsigned long long)frame->number,

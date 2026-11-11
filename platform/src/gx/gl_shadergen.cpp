@@ -122,6 +122,10 @@ std::string genVertexShader(const ShaderUid& u) {
     Out o;
     header(o, u, true);
     o.s += kUniformBlocks;
+    // The depth prepass draws with another program (u.depthOnly) and the
+    // eyes' pass then tests LEQUAL against what it wrote: the same position,
+    // bit for bit, from both.
+    o.w("invariant gl_Position;\n");
     uint32_t f = u.vtxFlags;
     o.w("layout(location = 0) in vec3 a_pos;\n");
     if (f & VF_POSMTX) o.w("layout(location = 1) in uint a_posmtx;\n");
@@ -486,6 +490,22 @@ const char* alphaTest(uint32_t func, const char* ref) {
 std::string genFragmentShader(const ShaderUid& u) {
     Out o;
     header(o, u, false);
+    // Early depth (and stencil) tests, declared: the shaders read their
+    // state from storage buffers, and with those the Quest's driver tested
+    // depth only after shading (early rejection never happened, nor did the
+    // LRZ).  The same results for a shader that discards nothing and leaves
+    // the depth alone; the others (alpha test, cutaway, Z texture) keep late
+    // tests.  PETARI_LATE_Z=1 leaves them all late (A/B).
+    {
+        bool kills = !((u.alphaFunc & 7) == 7 && ((u.alphaFunc >> 3) & 7) == 7) || u.cutaway;
+        if (u.depthOnly || (!kills && !u.zTex)) {
+            if (!debugEnv("PETARI_LATE_Z")) o.w("layout(early_fragment_tests) in;\n");
+        }
+    }
+    if (u.depthOnly) {
+        o.w("void main() {}\n");
+        return o.s;
+    }
     o.s += kUniformBlocks;
     // smpN(uv, bias): unit N's texel; an EFB copy under multiview is an
     // array texture with a layer per eye.  A copy of the alpha read back

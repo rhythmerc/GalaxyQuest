@@ -46,6 +46,9 @@ struct ShaderUid {
     // (PORT_GX_MARK_FETCH_BEGIN): it reads the framebuffer's alpha at the
     // pixel instead (GL_EXT_shader_framebuffer_fetch), and the copy is left out.
     uint32_t fetchTex;
+    // The depth prepass's program (gpu::setDepthPrepass): the same vertex
+    // shader, a fragment shader writing nothing.
+    uint32_t depthOnly;
 
     bool operator==(const ShaderUid& o) const { return memcmp(this, &o, sizeof(*this)) == 0; }
 };

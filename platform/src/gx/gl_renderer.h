@@ -150,6 +150,17 @@ void setShadowPrepass(bool on);
 // Mario left out of the VR eyes (the first-person view: he is where you stand).
 void setHidePlayer(bool on);
 void setShadowFetch(bool on);
+// VR eyes: the opaque draws' depth first, in a depth-only pass over each
+// stretch of the frame between EFB copies, so the eyes' pass shades each
+// pixel about once (the same picture: only draws that would have been
+// covered fail).  PETARI_PREPASS=0|1 overrides.
+void setDepthPrepass(bool on);
+// VR eyes: the game's frame-start clear quad (MainLoopFramework::clearEfb,
+// depth from a Z texture) becomes a colour clear (the eyes' own clear set
+// the depth).  PETARI_CLEARQUAD=0|1 overrides.
+void setClearQuadFix(bool on);
+bool depthPrepass();
+bool clearQuadFix();
 // Mario's shadow outline apart (setShadowPrepass) in a target covering the
 // whole frame from its lower left corner instead of just what it copies: no
 // draw of it then has a negative viewport origin (a headset diagnosis).

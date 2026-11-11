@@ -32,7 +32,10 @@ namespace gpu {
 
 int gDebugStopAfterDraws = debugEnv("PETARI_GLSTOP") ? atoi(debugEnv("PETARI_GLSTOP")) : -1;
 bool gPassHygiene = true;  // set at init (petari_debug.env is read before)
-bool gSkyFirst = true;     // the same (PETARI_SKY_FIRST=0 turns it off)
+bool gSkyFirst = true;
+// setDepthPrepass, setClearQuadFix (and their PETARI_ overrides, -1: none).
+std::atomic<bool> gDepthPrepass{false}, gClearQuadFix{true};
+int gPrepassEnv = -1, gClearQuadEnv = -1;     // the same (PETARI_SKY_FIRST=0 turns it off)
 // See setShadowPrepass and setShadowFetch (gl_renderer.h).
 std::atomic<bool> gShadowPrepass{true}, gShadowFetch{true}, gShadowStripFull{false};
 std::atomic<bool> gHidePlayer{false};  // setHidePlayer: the first-person view leaves Mario out of the VR eyes
@@ -246,6 +249,9 @@ struct Prepared {
     // mvOk: -1 not yet checked, 0 the frame can't go through multiview.
     std::vector<GLuint> mvProgs, mvCutProgs;
     int mvOk = -1;
+    // The depth prepass's programs by item (single view, multiview), 0 until
+    // compiled (the draw stays out of the prepass until then).
+    std::vector<GLuint> depthProgs, mvDepthProgs;
     // Where the EFB's depth is last touched (render-pass hygiene on the
     // tiler; analyzeDepth): the last item outside the HUD reading or writing
     // it, counting the closing Z clear (lastDepthUse) or not
@@ -525,6 +531,8 @@ void main() {
 void Renderer::Impl::init() {
     gPassHygiene = getenv("PETARI_NO_PASSOPT") == nullptr;
     gSkyFirst = !(getenv("PETARI_SKY_FIRST") && !strcmp(getenv("PETARI_SKY_FIRST"), "0"));
+    if (const char* v = debugEnv("PETARI_PREPASS")) gPrepassEnv = atoi(v) != 0;
+    if (const char* v = debugEnv("PETARI_CLEARQUAD")) gClearQuadEnv = atoi(v) != 0;
     for (FrameBuffers& fb : frameBufs) {
         glGenBuffers(6, fb.buf);
     }
@@ -2162,6 +2170,8 @@ void Renderer::Impl::upload(Prepared& p, bool syncPrograms) {
     p.cutProgs.assign(p.uids.size(), 0);
     p.mvProgs.clear();
     p.mvCutProgs.clear();
+    p.depthProgs.clear();
+    p.mvDepthProgs.clear();
     p.mvOk = -1;
     analyzeDepth(p);
 }
@@ -2998,6 +3008,104 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
     }
     size_t itemCount = order.empty() ? items.size() : order.size();
+
+    // The depth prepass (setDepthPrepass).  At the first draw into the eyes
+    // of each stretch between breaks (an EFB copy, SpaceWarp's snapshot, a
+    // Z clear: all see the EFB part way), that stretch's opaque draws go
+    // first with their depth only; the eyes' pass then shades only what
+    // ends up in front (early depth rejection).  A draw qualifies when
+    // whatever it covers is overwritten by it whole: depth LEQUAL with
+    // writes, no blending, every channel written, no discard and no depth
+    // of its own.  Then any fragment the prepass makes fail would have
+    // been painted over by such a draw anyway, so the picture is the same.
+    bool prepassOn = vrEye && (gPrepassEnv >= 0 ? gPrepassEnv != 0 : gDepthPrepass.load()) && !cutActive && !gEyeMask.load() && stopAfter < 0 &&
+                     !eyeDumping && !gCopiesAsRecorded;
+    bool prepassDue = prepassOn;
+    int prepassDraws = 0, prepassPending = 0;
+    const std::vector<ShaderUid>& frameUidsP = this->cur->uids;
+    auto qualifies = [&](const Item& q) {
+        if (q.type != IT_DRAW || !q.program || !q.idxCount || !q.useVr) return false;
+        if (q.player && gHidePlayer.load()) return false;
+        if (!q.depthTest || !q.depthWrite || q.depthFunc != GL_LEQUAL || q.blend) return false;
+        const ShaderUid& u = frameUidsP[q.uid];
+        if ((q.colorMask & 7) != 7 || (q.colorMask != 15 && u.efbHasAlpha)) return false;
+        if (!((u.alphaFunc & 7) == 7 && ((u.alphaFunc >> 3) & 7) == 7)) return false;  // (its discard)
+        return !u.zTex && !u.fetchTex && !u.cutaway;
+    };
+    auto runPrepass = [&](size_t from) {
+        std::vector<GLuint>& dp = multiview ? this->cur->mvDepthProgs : this->cur->depthProgs;
+        if (dp.size() != items.size()) dp.assign(items.size(), 0);
+        bool inHud = inHudSection, inZ = inZClear, started = false;
+        for (size_t oj = from; oj < itemCount; oj++) {
+            int j = order.empty() ? (int)oj : order[oj];
+            if (j < 0) break;
+            const Item& q = items[j];
+            if (q.type == IT_MARKER) {
+                if (q.marker == MARK_HUD_BEGIN || q.marker == MARK_HUD_END) inHud = q.marker == MARK_HUD_BEGIN;
+                if (q.marker == MARK_SCENE_DEPTH && tagPlayer) break;
+                if (q.marker == MARK_ZCLEAR_BEGIN && !skipZClear) break;
+                if (q.marker == MARK_ZCLEAR_BEGIN || q.marker == MARK_ZCLEAR_END) inZ = q.marker == MARK_ZCLEAR_BEGIN;
+                continue;
+            }
+            if (q.type == IT_COPY) {
+                if (q.copyFetched) continue;  // its draws fetch the framebuffer: no break
+                break;
+            }
+            if (inHud || (inZ && skipZClear) || !qualifies(q)) continue;
+            if (!dp[j]) {
+                ShaderUid u = frameUidsP[q.uid];
+                u.depthOnly = 1;
+                u.multiview = multiview ? 1 : 0;
+                dp[j] = program(u, false);
+                if (!dp[j]) {
+                    prepassPending++;
+                    continue;
+                }
+            }
+            if (!started) {
+                started = true;
+                bindCur();
+                setViewport(-efb.originX, -efb.originY, efb.width, efb.height);
+                setScissor(false, 0, 0, 0, 0);
+                setColorMask(0);
+                setBlend(false, 0, 0, 0, 0, 0, 0, 0.0f);
+                setDepth(true, GL_LEQUAL, true);
+                if (tagPlayer) setStencil(false, 0);
+            }
+            setCull(q.cull, q.cullFace);
+            if (dp[j] != lastProgram) {
+                glUseProgram(dp[j]);
+                lastProgram = dp[j];
+                ordinalLoc = firstOrdinalLoc(dp[j]);
+            }
+            glUniform1ui(ordinalLoc, q.firstOrdinal);
+            GLuint v = vao(q.flags);
+            if (v != lastVao) {
+                glBindVertexArray(v);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+                lastVao = v;
+            }
+            glBindVertexBuffer(0, vbo, (GLintptr)q.firstWord * 4, (GLsizei)(vtxWords(q.flags) * 4));
+            glDrawElements(q.prim, (GLsizei)q.idxCount, GL_UNSIGNED_INT, (const void*)((uintptr_t)q.idxOffset * 4));
+            prepassDraws++;
+        }
+    };
+    // The game's clear quad (setClearQuadFix): drawn in screen space with
+    // the depth test ALWAYS writing the depth of a Z texture, one TEV stage
+    // giving C0.  Its colour as a clear; its depth means nothing to the VR
+    // view's geometry, and the eyes' own clear already set it.
+    bool clearQuadOn = vrEye && (gClearQuadEnv >= 0 ? gClearQuadEnv != 0 : gClearQuadFix.load());
+    auto isClearQuad = [&](const Item& q) {
+        if (q.type != IT_DRAW || q.useVr || !q.depthTest || !q.depthWrite || q.depthFunc != GL_ALWAYS || q.blend) return false;
+        const ShaderUid& u = frameUidsP[q.uid];
+        if (!u.zTex || u.numTevStages != 1 || u.numIndStages) return false;
+        uint32_t cc = u.tevColor[0], ac = u.tevAlpha[0];
+        // a, b, c zero and d = C0, a plain add (bias 0, no subtract, scale 1)
+        if ((cc & 0xFFFF) != 0xFFF2 || ((cc >> 16) & 7) != 0 || ((cc >> 20) & 3) != 0) return false;
+        if (((ac >> 4) & 0xFFF) != 0xFF9 || ((ac >> 16) & 7) != 0 || ((ac >> 20) & 3) != 0) return false;
+        return q.vp[0] <= 0.0f && q.vp[1] <= 0.0f && q.vp[2] >= (float)nativeW && q.vp[3] >= (float)nativeH;
+    };
+
     for (size_t oi = 0; oi < itemCount; oi++) {
         int index = order.empty() ? (int)oi : order[oi];
         if (index < 0) {
@@ -3008,12 +3116,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             cur = &efb;
             bound = &efb;
             gs.forget();
+            prepassDue = prepassOn;
             continue;
         }
         const Item& it = items[index];
         if (it.type == IT_MARKER && (it.marker == MARK_ZCLEAR_BEGIN || it.marker == MARK_ZCLEAR_END)) {
             inZClear = it.marker == MARK_ZCLEAR_BEGIN;
             if (!inZClear && !skipZClear) maskPending = vrEye && gEyeMask.load();  // its quad wrote the depth
+            if (!inZClear && !skipZClear) prepassDue = prepassOn;
             continue;
         }
         if (inZClear && skipZClear) {
@@ -3058,6 +3168,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
                 bound = nullptr;
                 gs.forget();
                 snapshotTaken = true;
+                prepassDue = prepassOn;
                 continue;
             }
             if (it.marker == MARK_WIPE) {
@@ -3127,6 +3238,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             bindCur();
             doCopy(it, *cur, r, eye != nullptr);
             maskPending = vrEye && gEyeMask.load();  // (a copy may clear the depth)
+            prepassDue = prepassOn;
             bound = nullptr;  // doCopy bound others
             lastProgram = ~0u;
             lastVao = ~0u;
@@ -3135,6 +3247,32 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
         if (!it.program || !it.idxCount || (it.player && vrEye && gHidePlayer.load())) {
             continue;
+        }
+        if (clearQuadOn && cur == &efb && !toHudTarget && isClearQuad(it)) {
+            if (it.colorMask) {
+                // C0 of its draw record's pixel state (s11 / 255 each).
+                const Prepared& pp = *this->cur;
+                u32 rec = it.firstOrdinal < pp.vtxRec.size() ? pp.vtxRec[it.firstOrdinal] : 0;
+                u32 pix = pp.recs[(size_t)rec * kRecWords + kRecPixel];
+                const float* c0 = &pp.states[((size_t)pix + 1) * 4];
+                float cc[4];
+                for (int k = 0; k < 4; k++) cc[k] = (float)(((int)lroundf(c0[k] * 255.0f)) & 255) / 255.0f;
+                bindCur();
+                setScissor(false, 0, 0, 0, 0);
+                setColorMask(it.colorMask);
+                glClearColor(cc[0], cc[1], cc[2], cc[3]);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
+            static bool sLogged = false;
+            if (!sLogged) {
+                sLogged = true;
+                port_log("gl: the VR eyes clear for the game's clear quad (item %d) instead of drawing it", index);
+            }
+            continue;
+        }
+        if (prepassDue && cur == &efb && !toHudTarget) {
+            prepassDue = false;
+            runPrepass(oi);
         }
         bindCur();
         EfbTarget& t = *cur;
@@ -3322,6 +3460,10 @@ static Renderer::Impl* sImpl;
 void setShadowPrepass(bool on) { gShadowPrepass.store(on); }
 void setHidePlayer(bool on) { gHidePlayer.store(on); }
 void setShadowFetch(bool on) { gShadowFetch.store(on); }
+void setDepthPrepass(bool on) { gDepthPrepass.store(on); }
+void setClearQuadFix(bool on) { gClearQuadFix.store(on); }
+bool depthPrepass() { return gDepthPrepass.load(); }
+bool clearQuadFix() { return gClearQuadFix.load(); }
 void setShadowStripFull(bool on) { gShadowStripFull.store(on); }
 
 void requestEyeCopyDump(const char* dir) {

@@ -762,17 +762,31 @@ In the VR view:
   without gain: the TEV in floats instead of integers (bit-exact, 108
   instructions against 106: the compiler handles the integer math well),
   the per-draw registers and konsts pre-scaled on the CPU and the 8-bit
-  masks only on register inputs (105). The profiler's "LRZ pixels killed"
-  stays 0 in every configuration (MSAA off, multiview off, foveation off,
-  the game's clear quad left out, alpha tests left out), so either LRZ is
-  off for another reason or the counter does not report it. The game's
-  frame-start clear quad (`MainLoopFramework`, depth from a Z texture with
-  the test ALWAYS) shades the whole eye only to repeat the eyes' own clear:
-  leaving it out saved ~5 M fragments (~0.6 ms) with the same picture in
-  the Observatory. Overdraw is the lever left: a depth prepass of the opaque
-  depth-writing draws would shade each pixel about once. Without SpaceWarp
-  a profiler "frame" holds one eye (paired refreshes): compare SpaceWarp
-  frames only with SpaceWarp frames.
+  masks only on register inputs (105).
+  The fragment shaders read their state from storage buffers, and with
+  those the Quest's driver tested depth only after shading: nothing was
+  rejected early (the profiler's "LRZ pixels killed" stayed 0 whatever was
+  turned off). Shaders that discard nothing and leave the depth alone now
+  declare `layout(early_fragment_tests)` (the same results by definition;
+  the alpha-tested, cutaway and Z texture ones keep late tests;
+  `PETARI_LATE_Z=1` turns it off). The game's frame-start clear quad
+  (`MainLoopFramework::clearEfb`: the clear colour, depth from a Z texture
+  with the test ALWAYS) shaded the whole eye only to repeat the eyes' own
+  clear; the VR eyes clear its colour instead (`gpu::setClearQuadFix`, the
+  Dev tab's *Clear, not the clear quad*, `PETARI_CLEARQUAD=0|1`). Both
+  together: 35 -> 21 M fragments, rendering 11.1 -> 9.2 ms, app GPU
+  ~16.1 -> ~14.5 ms a frame. A depth prepass of the opaque draws
+  (`gpu::setDepthPrepass`, Dev *Depth prepass*, `PETARI_PREPASS=0|1`; per
+  stretch between EFB copies, the snapshot and Z clears; only draws that
+  overwrite whatever they cover: LEQUAL with writes, no blending, all
+  channels, no discard, no depth of their own; the vertex shaders declare
+  `invariant gl_Position` so both programs place them alike) then lets the
+  LRZ reject ~9.6 M pixels, but shades only 1.2 M fragments fewer and
+  costs 0.8 ms more binning: 10.7 ms of rendering, slower. It stays off.
+  `PETARI_MV_AB=prepass` renders the same frame without both and compares
+  (identical outside the HUD and the laser, which differ in any A/B).
+  Without SpaceWarp a profiler "frame" holds one eye (paired refreshes):
+  compare SpaceWarp frames only with SpaceWarp frames.
 - Fixed foveated rendering (`foveation`: off, low, medium (default),
   high): `XR_FB_foveation` on the eye swapchains (scaled bins, a level
   profile from `XR_FB_foveation_configuration`, applied with
@@ -1090,6 +1104,9 @@ controlled with environment variables:
 | `PETARI_BATCHSTATS=n` | Every nth frame: GX draws, GL batches, shader keys, vertices and indices, and what ended each batch (logged as `batches:`; Observatory orb view: ~37,500 GX draws in ~370 batches, ~190k vertices) |
 | `PETARI_GLDEBUG=1` | Headset: a GL debug context; the driver's errors and warnings go to the log (the first 200) |
 | `PETARI_SHADOW_DUMP_AT=<time spec>` | The Dev panel's *Dump the shadow's copies* then (headset: into `shadowdump/<n>/` beside the log, `PETARI_SHADOW_DUMP_COUNT` dumps half a second apart; desktop: `./shadowdump`), with each outline draw's GL state and what it left logged |
+| `PETARI_LATE_Z=1` | No `early_fragment_tests` in the fragment shaders (A/B of the early depth tests) |
+| `PETARI_PREPASS=0\|1` | The VR eyes' depth prepass off / on, over the Dev switch |
+| `PETARI_CLEARQUAD=0\|1` | The game's clear quad drawn / turned into a clear in the VR eyes, over the Dev switch |
 | `PETARI_MSAA_NOREAD=1` | MSAA eyes without the one-pixel read that resolves a resumed pass on the Quest 3 (tests: what is drawn after an EFB copy goes missing again) |
 | `PETARI_MSAA_PROBE=1` | At start, test whether a multisampled target's depth outlives a render pass break, for each way of attaching it (logged; on the Quest 3 all keep it) |
 | `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |

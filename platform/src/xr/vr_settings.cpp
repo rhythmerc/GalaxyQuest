@@ -260,6 +260,8 @@ void hueText(float value, char* out, size_t size) { snprintf(out, size, "%.0f", 
 const Item kDevItems[] = {
     {"dev_shadow_prepass", "Shadow outline apart", "Mario's shadow drawn before the eyes", kSwitch},
     {"dev_shadow_fetch", "Shadow fetch", nullptr, kSwitch, 0, 0, 0, nullptr, fetchUsable, hintFetch},
+    {"dev_depth_prepass", "Depth prepass", "Opaque depth first (measured slower)", kSwitch},
+    {"dev_clear_quad", "Clear, not the clear quad", "The game's full-screen clear as a clear", kSwitch},
     {"dev_shadow_strip_full", "Outline apart: from the corner", "No negative viewports in it (diagnosis)", kSwitch},
     {"dev_shadow_dump", "Dump the shadow's copies", "The next frame's, beside the settings (diagnosis)", kSwitch},
     {"dev_fovea_corner", "Foveation on the corner", "Centred on the part drawn, at low res", kSwitch},

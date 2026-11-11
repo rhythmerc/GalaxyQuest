@@ -396,6 +396,14 @@ rendering, saved like the rest (`dev_*` lines).
   no motion pass). Fixed; turn it off to compare.
 - **Shadow fetch** (on, where the GPU can): his shadow's darkening reads
   the picture itself instead of a copy of it.
+- **Clear, not the clear quad** (on): the game starts each frame by
+  drawing a full-screen quad of its clear colour; in the VR view it is a
+  clear instead (the picture is the same, the GPU shades a whole screen of
+  pixels less). Turn it off to compare.
+- **Depth prepass** (off): the eyes draw the depth of their opaque
+  geometry first, so each pixel is shaded about once. The same picture,
+  but measured slower on the Quest 3 (the extra geometry pass costs more
+  than the shading it saves); kept to compare.
 - **Outline apart: from the corner** (off): with *Shadow outline apart*
   on, its target covers the whole frame from the lower left corner instead
   of just the part copied, so none of its draws has a negative viewport

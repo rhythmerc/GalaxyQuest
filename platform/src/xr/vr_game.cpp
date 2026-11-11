@@ -461,6 +461,7 @@ bool sScreenEffects = false;  // the depth of field blur and heat haze in the VR
 // (The shadow outline apart is off by default: with it on, Mario's shadow
 // went missing on the Quest, not on the desktop; see docs/CONTROLS.md.)
 bool sDevShadowPrepass = true, sDevShadowFetch = true, sDevShadowStripFull = false;
+bool sDevDepthPrepass = false, sDevClearQuad = true;  // gpu::setDepthPrepass, gpu::setClearQuadFix
 // Dev: the runtime's foveation (XR_FB_foveation) centres on the whole eye
 // image, but with dynamic resolution the eye is drawn in its lower left
 // corner, so the full-detail area sits up and to the right of the lens
@@ -1428,6 +1429,16 @@ vr::Setting sSettings[] = {
      [](float x) {
          sDevShadowFetch = x != 0.0f;
          gpu::setShadowFetch(sDevShadowFetch);
+     }},
+    {"dev_depth_prepass", 0.0f, 1.0f, 0.0f, [] { return sDevDepthPrepass ? 1.0f : 0.0f; },
+     [](float x) {
+         sDevDepthPrepass = x != 0.0f;
+         gpu::setDepthPrepass(sDevDepthPrepass);
+     }},
+    {"dev_clear_quad", 0.0f, 1.0f, 0.0f, [] { return sDevClearQuad ? 1.0f : 0.0f; },
+     [](float x) {
+         sDevClearQuad = x != 0.0f;
+         gpu::setClearQuadFix(sDevClearQuad);
      }},
     // A button: the next frame's copies dumped beside the settings file.
     {"dev_shadow_dump", 0.0f, 1.0f, 0.0f, [] { return 0.0f; },

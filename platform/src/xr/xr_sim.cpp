@@ -576,6 +576,10 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         // made as recorded (Mario's shadow outline in the eyes' pass, its
         // darkening from a copy): the two should be identical.
         bool shadow = !strcmp(sAB, "shadow");
+        // PETARI_MV_AB=prepass: the reference without the depth prepass and
+        // with the game's clear quad drawn (the two should be identical).
+        bool prepass = !strcmp(sAB, "prepass");
+        bool hadPrepass = gpu::depthPrepass(), hadClearQuad = gpu::clearQuadFix();
         bool wasMv = vr::eyesMultiview();
         std::vector<unsigned char> first[2], second((size_t)rw * rh * 4);
         for (int e = 0; e < 2; e++) {
@@ -584,9 +588,13 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
             glReadPixels(0, 0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, first[e].data());
         }
         // The reference: eye by eye, without the render-pass hygiene.
-        if (!shadow) vr::setMultiview(false);
+        if (!shadow && !prepass) vr::setMultiview(false);
         int samples = noAA ? vr::setEyeMsaa(0) : 0;
-        if (!noAA && !shadow) gpu::gPassHygiene = false;
+        if (!noAA && !shadow && !prepass) gpu::gPassHygiene = false;
+        if (prepass) {
+            gpu::setDepthPrepass(false);
+            gpu::setClearQuadFix(false);
+        }
         gpu::gCopiesAsRecorded = shadow;
         bool skyFirst = gpu::gSkyFirst;
         if (noSkyFirst) gpu::gSkyFirst = false;
@@ -596,6 +604,8 @@ extern "C" void port_headless_xrsim(const char* path, int frames, float yawDeg, 
         gpu::gPassHygiene = getenv("PETARI_NO_PASSOPT") == nullptr;
         gpu::gCopiesAsRecorded = false;
         gpu::gSkyFirst = skyFirst;
+        gpu::setDepthPrepass(hadPrepass);
+        gpu::setClearQuadFix(hadClearQuad);
         if (noAA) vr::setEyeMsaa(-1);
         vr::setMultiview(true);
         std::vector<unsigned char> diff((size_t)rw * 2 * rh * 4), ref(noAA ? diff.size() : 0);

@@ -274,6 +274,28 @@ struct Prepared {
 
 void logItems(const Prepared& p);
 
+// The framebuffer that draws into t now: after a break, its single-sampled
+// one (see EfbTarget::ssFbo).
+static GLuint drawFbo(const EfbTarget& t) { return (t.msaaPass || t.msaaOff) && t.ssFbo ? t.ssFbo : t.fbo; }
+
+// t's single-sampled framebuffer (EfbTarget::ssFbo) on its current colour
+// and depth textures; for targets rendered to multisampled.
+static void attachSsFbo(EfbTarget& t, void (*mv)(GLenum, GLenum, GLuint, GLint, GLint, GLsizei)) {
+    if (!t.samples || t.msColor || !t.color) return;
+    if (!t.ssFbo) glGenFramebuffers(1, &t.ssFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.ssFbo);
+    if (t.layers > 1) {
+        mv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.color, 0, 0, t.layers);
+        mv(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, 0, t.layers);
+    } else {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.color, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, t.depth, 0);
+    }
+    GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (st != GL_FRAMEBUFFER_COMPLETE) port_log("gl: single-sampled framebuffer of a %dx%d target incomplete (0x%x)", t.width, t.height, st);
+}
+
+
 // Replays a recording's register writes to build a Prepared.
 struct Builder {
     std::vector<Item> items;
@@ -407,9 +429,8 @@ struct Renderer::Impl {
     int maxSamples = 0;  // of rendering to textures multisampled (GL_MAX_SAMPLES_EXT), or of renderbuffers
     // Makes t's textures hold what was rendered, before they are read: the
     // explicit kind blits its renderbuffers into them; rendering to them
-    // multisampled reads a pixel of each layer back (resolveReadPbo).
+    // multisampled ends the pass (EfbTarget::ssFbo from then on).
     void resolveMsaa(EfbTarget& t);
-    GLuint resolveReadPbo = 0;
     std::vector<int> itemOrder;  // execute(): the items in the order replayed (empty: as recorded)
     // Mario's shadow outline drawn apart (setShadowPrepass): its part target,
     // and the outline's items (first, last) in the current frame.
@@ -2452,7 +2473,7 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
     }
 
     if (clear) {
-        glBindFramebuffer(GL_FRAMEBUFFER, src.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(src));
         u32 cm = it.copyCmode;
         bool colorUpd = (cm >> 3) & 1, alphaUpd = (cm >> 4) & 1, zUpd = (it.copyZmode >> 4) & 1;
         // A clear of the whole target goes without the scissor, after
@@ -2501,7 +2522,6 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         if (mask) {
             glClear(mask);
             // A partial clear goes on from the textures' contents.
-            if (src.msaaPass == 1) src.msaaPass = whole && (mask & GL_COLOR_BUFFER_BIT) && colorUpd && alphaUpd && zUpd ? 0 : 2;
         }
     }
 }
@@ -2693,7 +2713,8 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // Start of frame: the EFB is cleared (the previous frame's display copy
     // cleared it on the console).
     auto clearTarget = [&](EfbTarget& t, bool transparent) {
-        glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        t.msaaPass = 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(t));
         // (An external target too is cleared whole, past the part rendered:
         // on the Quest that measured 1 ms cheaper than clearing only the
         // part, and Mesa's llvmpipe corrupted its heap on a scissored clear
@@ -2717,7 +2738,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // then starts with its clear when the outline is done).
     int stripFirst = -1, stripLast = -1;
     EfbTarget* strip = vrEye && gShadowPrepass.load() && !gCopiesAsRecorded ? prepareStrip(efb, multiview, &stripFirst, &stripLast, r) : nullptr;
-    clearTarget(strip ? *strip : efb, false);
+    // (The first clear waits for the replay order: see msaaOff below.)
     bool maskPending = vrEye && gEyeMask.load();  // the visibility mask before the next draw through the eye camera
     // The HUD target is cleared when its first draw comes (or at the end),
     // so the EFB's pass is not broken by it before the scene is drawn.
@@ -2757,7 +2778,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // Framebuffers are bound only when something is drawn, copied or cleared
     // in them: a bind with nothing after it ends the pass before (on the
     // tiler, a store) for nothing.
-    glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(*cur));
     EfbTarget* bound = cur;
     // The VR eyes' closing Z clear, when nothing reads the depth after it.
     bool skipZClear = gPassHygiene && eye && !eye->flatStereo && hudMode == HudMode::Target && this->cur->zclearSkippable;
@@ -2896,9 +2917,11 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             bound = cur;
             gs.forget();
         }
-        if (cur->msaaPass == 1) cur->msaaPass = 2;  // drawn into after a break
+        // Bound again after anything else (a copy, the HUD's or a balloon's
+        // target, the snapshot): its multisampled pass is over.
         if (bound != cur) {
-            glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+            if (cur->samples && !cur->msColor) cur->msaaPass = 1;
+            glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(*cur));
             bound = cur;
         }
     };
@@ -3008,6 +3031,61 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         }
     }
     size_t itemCount = order.empty() ? items.size() : order.size();
+
+    // MSAA eyes (rendered to the textures multisampled): a frame that draws
+    // into them after a break (an EFB copy, the HUD's target, SpaceWarp's
+    // snapshot) goes single-sampled from its start (EfbTarget::msaaOff):
+    // after a multisampled pass the Quest's driver kept whatever followed
+    // from the GPU's readers (the compositor among them) unless read back
+    // through the CPU, which stalled the frame loop.
+    efb.msaaOff = false;
+    // (Worked out with the explicit kind too, for the log: desktop replays.)
+    if (vrEye && efb.samples) {
+        bool broke = false, inHud = false, inZ = false;
+        int firstAfter = -1;
+        for (size_t oj = 0; oj < itemCount && firstAfter < 0; oj++) {
+            int j = order.empty() ? (int)oj : order[oj];
+            if (j < 0 || (strip && j >= stripFirst && j <= stripLast)) continue;
+            const Item& q = items[j];
+            if (q.type == IT_MARKER) {
+                if (q.marker == MARK_HUD_BEGIN) {
+                    inHud = true;
+                    if (hudMode == HudMode::Target) broke = true;
+                } else if (q.marker == MARK_HUD_END) {
+                    inHud = false;
+                } else if (q.marker == MARK_SCENE_DEPTH && tagPlayer) {
+                    broke = true;
+                } else if (q.marker == MARK_ZCLEAR_BEGIN || q.marker == MARK_ZCLEAR_END) {
+                    inZ = q.marker == MARK_ZCLEAR_BEGIN;
+                }
+                continue;
+            }
+            if (q.type == IT_COPY) {
+                if (!(q.copyFetched && !gCopiesAsRecorded)) broke = true;
+                continue;
+            }
+            if ((inHud && (hudMode == HudMode::Target || hudMode == HudMode::Skip)) || (inZ && skipZClear)) continue;
+            if (q.type != IT_DRAW || !q.program || !q.idxCount || (q.player && gHidePlayer.load())) continue;
+            if (broke) firstAfter = j;
+        }
+        efb.msaaOff = firstAfter >= 0 && !efb.msColor && efb.ssFbo;
+        static int sFrames = 0, sOff = 0, sFirst = -1;
+        static int64_t sLogAt = 0;
+        sFrames++;
+        if (firstAfter >= 0) {
+            sOff++;
+            sFirst = firstAfter;
+        }
+        int64_t now = port_host_time_ns();
+        if (now - sLogAt > 10000000000ll) {
+            if (sOff) port_log("gl: %d of %d MSAA eye renders single-sampled in the last 10 s (they draw after a break; last: item %d)", sOff, sFrames, sFirst);
+            sFrames = sOff = 0;
+            sLogAt = now;
+        }
+    }
+    clearTarget(strip ? *strip : efb, false);
+    bound = strip ? strip : &efb;
+    gs.forget();
 
     // The depth prepass (setDepthPrepass).  At the first draw into the eyes
     // of each stretch between breaks (an EFB copy, SpaceWarp's snapshot, a
@@ -3438,7 +3516,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
     // pass and store it); the EFB again only if it is the one bound.
     const GLenum depthOnly[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
     if (bound) {
-        glBindFramebuffer(GL_FRAMEBUFFER, bound->fbo);  // the same: a no-op
+        glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(*bound));  // the same: a no-op
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, depthOnly);
     }
     if (!hudCleared) {
@@ -3572,6 +3650,8 @@ EfbTarget Renderer::createTarget(int width, int height, int layers, int samples,
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.depth, 0, l);
         }
         if (samples) port_log("gl: multiview target %dx%d, %dx MSAA (rendered to the textures multisampled)", width, height, samples);
+        attachSsFbo(t, sImpl->framebufferTextureMultiview);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return t;
     }
     EfbTarget t;
@@ -3635,40 +3715,16 @@ EfbTarget Renderer::createTarget(int width, int height, int layers, int samples,
         port_log("gl: EFB target %dx%d, %dx MSAA (%s)", width, height, samples,
                  t.msColor ? "renderbuffers resolved by blits" : "rendered to the textures multisampled");
     }
+    attachSsFbo(t, sImpl->framebufferTextureMultiview);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return t;
 }
 
 void Renderer::Impl::resolveMsaa(EfbTarget& t) {
     if (t.samples && !t.msColor) {
-        // Only a pass drawn into again after a break needs it: what is drawn
-        // before the first break always reaches the textures (the read
-        // makes the driver resolve the whole target again, 0.8-1.4 ms for
-        // the eyes at scale 1.25).
-        int pass = t.msaaPass;
+        // Its pass ends here with its samples resolved into the textures;
+        // whatever comes after goes single-sampled (EfbTarget::ssFbo).
         t.msaaPass = 1;
-        if (pass != 2) return;
-        // The Quest 3's driver (Adreno 740) leaves a pass that resumed a
-        // target rendered to multisampled, after a break (an EFB copy),
-        // unresolved for anything reading the textures on the GPU (sampling,
-        // blits, the compositor): they kept the picture as it was at the
-        // break, so whatever came after it (Mario after his shadow's copy)
-        // was missing on the headset.  A read through glReadPixels resolves
-        // it; into a buffer object it costs no wait.  (A GPU blit of the same
-        // pixel or a glFinish does not.)
-        static const bool sOff = debugEnv("PETARI_MSAA_NOREAD") != nullptr;
-        if (sOff) return;
-        if (!resolveReadPbo) {
-            glGenBuffers(1, &resolveReadPbo);
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, resolveReadPbo);
-            glBufferData(GL_PIXEL_PACK_BUFFER, 16, nullptr, GL_STREAM_READ);
-        }
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, resolveReadPbo);
-        for (int l = 0; l < t.layers && l < 2; l++) {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, t.readFbo(l));
-            glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void*)(uintptr_t)(l * 4));
-        }
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         return;
     }
     if (!t.msColor) return;
@@ -3769,6 +3825,7 @@ bool Renderer::attachColor(EfbTarget& t, GLuint texture) {
         }
         ok = complete("EFB");
     }
+    attachSsFbo(t, sImpl->framebufferTextureMultiview);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return ok;
 }
@@ -3809,6 +3866,7 @@ bool Renderer::setFoveation(EfbTarget& t, const float* focalX, const float* foca
 
 void Renderer::destroyTarget(EfbTarget& t) {
     glDeleteFramebuffers(2, t.layerFbo);
+    if (t.ssFbo) glDeleteFramebuffers(1, &t.ssFbo);
     glDeleteRenderbuffers(1, &t.msColor);
     glDeleteRenderbuffers(1, &t.msDepth);
     glDeleteFramebuffers(1, &t.fbo);

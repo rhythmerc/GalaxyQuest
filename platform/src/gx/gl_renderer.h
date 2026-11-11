@@ -29,10 +29,18 @@ struct EfbTarget {
     int layers = 1;
     GLuint layerFbo[2] = {0, 0};
     int samples = 0;  // 0: single-sampled
-    // Rendering to the textures multisampled (Renderer::Impl::resolveMsaa):
-    // 0 the pass since the last whole clear was never broken, 1 broken (its
-    // textures read), 2 drawn into again after a break.
+    // Rendering to the textures multisampled: the Quest 3's driver never
+    // resolves a pass that resumes such a framebuffer after a break for the
+    // GPU's readers (sampling, the compositor), so after a break (an EFB
+    // copy, another target bound) the frame goes on through ssFbo, a
+    // single-sampled framebuffer of the same textures.  msaaPass: 0 the
+    // multisampled pass since the frame's clear is open, 1 broken.  Even so
+    // the GPU's readers never saw what was drawn after the break (only a
+    // read back through the CPU made them, stalling the frame loop): a
+    // frame that draws after a break goes single-sampled from its start.
+    GLuint ssFbo = 0;
     int msaaPass = 0;
+    bool msaaOff = false;  // this frame single-sampled throughout (it draws after a break)
     GLuint msColor = 0, msDepth = 0;  // the explicit multisampled renderbuffers (0: none)
     bool foveated = false;  // GL_QCOM_texture_foveated enabled on the color texture (once a texture)
     // An external target (createExternalTarget): its color is a texture of

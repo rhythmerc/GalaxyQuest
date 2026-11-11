@@ -898,15 +898,21 @@ In the VR view:
   headset. With the shadow's darkening copied (`dev_shadow_fetch` off) the
   copy comes early and Mario, the fountain at the launch star and most
   small objects were missing; with the defaults, whatever followed the
-  indirect capture and SpaceWarp's snapshot. A `glReadPixels` through the
-  driver does resolve it (a GPU blit of the same pixel or a `glFinish`
-  does not), so `resolveMsaa` reads one pixel of each layer into a buffer
-  object (no wait) before each copy, at the snapshot and at the end of the
-  eyes' pass (`PETARI_MSAA_NOREAD=1` leaves it out), only when the pass
-  was drawn into again after a break (`EfbTarget::msaaPass`): the read
-  makes the driver resolve the whole target again, and reading at every
-  break cost the Observatory at scale 1.25 about 2 ms a frame (app GPU
-  18.3 ms against 15.4-16.2 reading only after a resumed pass). Our own
+  indirect capture and SpaceWarp's snapshot. Once a texture has been
+  rendered to multisampled in a frame, nothing drawn into it afterwards
+  reaches the GPU's readers, through the multisampled framebuffer or a
+  plain one (only a `glReadPixels` makes it, by the CPU: a GPU blit or
+  copy of the same pixel or a `glFinish` does not). The read (into a
+  buffer object, 2026-11-11, 9342b7d) made the CPU wait for the GPU every
+  frame: the frame loop ran late (150-600 refreshes missed in 10 s) and
+  the dynamic resolution fell to 0.5 with the GPU three quarters busy. So
+  a frame that draws into the eyes after a break (an EFB copy, the HUD's
+  or a balloon's target, SpaceWarp's snapshot) is drawn single-sampled
+  from its start (`EfbTarget::msaaOff`, `ssFbo`: a plain framebuffer of the
+  same textures); the others keep MSAA. With the defaults that is rare
+  (the Observatory: 1 frame in 600; with `dev_shadow_fetch` off, every
+  frame). Logged every 10 s (`gl: N of M MSAA eye renders single-sampled`).
+  Our own
   read-backs (vrshots, the copy dumps, the probe) always saw the right
   picture, which is why the bug hid from every earlier test: system
   screenshots (`OSSHOTS` in `tools/headset.sh`) show what the headset does.
@@ -1107,7 +1113,6 @@ controlled with environment variables:
 | `PETARI_LATE_Z=1` | No `early_fragment_tests` in the fragment shaders (A/B of the early depth tests) |
 | `PETARI_PREPASS=0\|1` | The VR eyes' depth prepass off / on, over the Dev switch |
 | `PETARI_CLEARQUAD=0\|1` | The game's clear quad drawn / turned into a clear in the VR eyes, over the Dev switch |
-| `PETARI_MSAA_NOREAD=1` | MSAA eyes without the one-pixel read that resolves a resumed pass on the Quest 3 (tests: what is drawn after an EFB copy goes missing again) |
 | `PETARI_MSAA_PROBE=1` | At start, test whether a multisampled target's depth outlives a render pass break, for each way of attaching it (logged; on the Quest 3 all keep it) |
 | `PETARI_NO_FETCH=1` | No framebuffer fetch: Mario's shadow darkening reads a copy of the frame's alpha, as recorded |
 | `PETARI_COPYSCALE=f` | The eyes' EFB copies at f of their size |

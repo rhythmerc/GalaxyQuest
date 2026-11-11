@@ -29,6 +29,10 @@ struct EfbTarget {
     int layers = 1;
     GLuint layerFbo[2] = {0, 0};
     int samples = 0;  // 0: single-sampled
+    // Rendering to the textures multisampled (Renderer::Impl::resolveMsaa):
+    // 0 the pass since the last whole clear was never broken, 1 broken (its
+    // textures read), 2 drawn into again after a break.
+    int msaaPass = 0;
     GLuint msColor = 0, msDepth = 0;  // the explicit multisampled renderbuffers (0: none)
     bool foveated = false;  // GL_QCOM_texture_foveated enabled on the color texture (once a texture)
     // An external target (createExternalTarget): its color is a texture of

@@ -2490,6 +2490,8 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
         }
         if (mask) {
             glClear(mask);
+            // A partial clear goes on from the textures' contents.
+            if (src.msaaPass == 1) src.msaaPass = whole && (mask & GL_COLOR_BUFFER_BIT) && colorUpd && alphaUpd && zUpd ? 0 : 2;
         }
     }
 }
@@ -2698,6 +2700,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
         glStencilMask(0xFF);
         glClearStencil(0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        t.msaaPass = 0;  // a fresh pass
     };
     // Mario's shadow outline (setShadowPrepass): in the VR eyes it is drawn
     // and copied in a small target of its own before the eyes' pass (which
@@ -2883,6 +2886,7 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eyes, int views, Efb
             bound = cur;
             gs.forget();
         }
+        if (cur->msaaPass == 1) cur->msaaPass = 2;  // drawn into after a break
         if (bound != cur) {
             glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
             bound = cur;
@@ -3494,6 +3498,13 @@ EfbTarget Renderer::createTarget(int width, int height, int layers, int samples,
 
 void Renderer::Impl::resolveMsaa(EfbTarget& t) {
     if (t.samples && !t.msColor) {
+        // Only a pass drawn into again after a break needs it: what is drawn
+        // before the first break always reaches the textures (the read
+        // makes the driver resolve the whole target again, 0.8-1.4 ms for
+        // the eyes at scale 1.25).
+        int pass = t.msaaPass;
+        t.msaaPass = 1;
+        if (pass != 2) return;
         // The Quest 3's driver (Adreno 740) leaves a pass that resumed a
         // target rendered to multisampled, after a break (an EFB copy),
         // unresolved for anything reading the textures on the GPU (sampling,

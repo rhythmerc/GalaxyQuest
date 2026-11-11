@@ -866,9 +866,11 @@ In the VR view:
   driver does resolve it (a GPU blit of the same pixel or a `glFinish`
   does not), so `resolveMsaa` reads one pixel of each layer into a buffer
   object (no wait) before each copy, at the snapshot and at the end of the
-  eyes' pass (`PETARI_MSAA_NOREAD=1` leaves it out). That costs about
-  1 ms a frame in the Observatory at scale 1.0 (12.9 against 11.5-12.0,
-  2026-11-11), part of it work the driver had been skipping. Our own
+  eyes' pass (`PETARI_MSAA_NOREAD=1` leaves it out), only when the pass
+  was drawn into again after a break (`EfbTarget::msaaPass`): the read
+  makes the driver resolve the whole target again, and reading at every
+  break cost the Observatory at scale 1.25 about 2 ms a frame (app GPU
+  18.3 ms against 15.4-16.2 reading only after a resumed pass). Our own
   read-backs (vrshots, the copy dumps, the probe) always saw the right
   picture, which is why the bug hid from every earlier test: system
   screenshots (`OSSHOTS` in `tools/headset.sh`) show what the headset does.

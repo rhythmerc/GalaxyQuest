@@ -2899,7 +2899,11 @@ void clearEyeDepth() {
     glDisable(GL_SCISSOR_TEST);
     glDepthMask(GL_TRUE);
     glClearDepthf(1.0f);
-    glClear(GL_DEPTH_BUFFER_BIT);
+    // The stencil too (nothing here uses it): clearing only the depth of a
+    // depth-stencil image made the tiler load both (0.11 ms an eye).
+    glStencilMask(0xFF);
+    glClearStencil(0);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 }
 
 Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int height) {
@@ -2944,8 +2948,8 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         // The composite covers the whole image: no need to load its old
         // contents into the tiles (direct: the picture is the contents).
         // The depth (for the controllers) starts cleared.
-        const GLenum attachments[2] = {GL_DEPTH_ATTACHMENT, GL_COLOR_ATTACHMENT0};
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, direct ? 1 : 2, attachments);
+        const GLenum attachments[3] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT, GL_COLOR_ATTACHMENT0};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, direct ? 2 : 3, attachments);
         clearEyeDepth();
         glViewport(0, 0, used.width, used.height);
         glDisable(GL_SCISSOR_TEST);

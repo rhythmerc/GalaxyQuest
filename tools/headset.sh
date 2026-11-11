@@ -21,7 +21,7 @@
 # be awake; the proximity sensor is held "worn" while the run lasts.
 # OSSHOTS=<s>:<n> takes n system screenshots (what the compositor shows,
 # not the game's own images like vrshots), about 2 s apart, from s seconds
-# after the play milestone, into out/hs/<NAME>/os/.
+# after the play milestone, into out/hs/<NAME>/os/ (and off the headset).
 set -u
 cd "$(dirname "$0")/.."
 PKG=com.galaxy.quest
@@ -168,7 +168,8 @@ run)
     mkdir -p "$OUT/os"
     OSAFTER=$($ADB shell ls /sdcard/Oculus/Screenshots 2> /dev/null | tr -d '\r' | sort)
     for f in $(comm -13 <(echo "$OSBEFORE") <(echo "$OSAFTER") | grep "^$PKG-"); do
-      $ADB pull /sdcard/Oculus/Screenshots/$f "$OUT/os/" > /dev/null 2>&1
+      # Pulled, then taken out of the player's gallery.
+      $ADB pull /sdcard/Oculus/Screenshots/$f "$OUT/os/" > /dev/null 2>&1 && $ADB shell rm -f /sdcard/Oculus/Screenshots/$f
     done
   fi
   RESULT=0

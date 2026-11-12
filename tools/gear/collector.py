@@ -121,7 +121,7 @@ def build():
     rings = []
     for x in (-101.0, -96.0, -91.0, -86.0, -81.0):
         r = bell_r(x) - 0.8
-        half = math.asin(16.0 / r)
+        half = math.asin(12.5 / r)   # 25 mm across where it meets the bell
         ring = [(x, r * math.sin(half * k / 2), r * math.cos(half * k / 2)) for k in (-2, -1, 0, 1, 2)]
         rings.append(ring + [(x, 7.0, SCOPE_C.z - 9.5), (x, -7.0, SCOPE_C.z - 9.5)])
     parts.append(g.loft("scope_base", rings, "shell", cap_start="fan", cap_end="fan"))

@@ -25,6 +25,21 @@ one vacuums star bits in, the other shoots them.
 - **First person only.** The VR view (third person) keeps the controller
   models and the laser as they are.
 - **Modelled assets**, made in a dedicated session. This doc is the brief.
+- **The look** (2026-11-12, from the concept sheet,
+  `first-person-gear-concepts.html` beside this file):
+  - Gloves: five fingers, plain white, **no cuff** and no colour.
+  - Collector: the bell mouth. Shooter: the rounded pod, **no fin**.
+  - Colour coding: aqua for collecting (the intake ring, its socket on the
+    pack), coral for shooting (the crystal tip, its socket). They echo
+    Mario's blue and red without matching them.
+  - Materials: cream enamel shells, indigo rubber grips, brass bands.
+  - Backpack: a rounded canister with one tall window.
+- **Real star bits in the shooter's chamber**: loose, physically jiggling
+  bits that match the game's count, not banded fill meshes. Bits shrink as
+  they enter the collector and grow as they leave the shooter (see "Star
+  bits in the chamber").
+- **A third-person set too**: the backpack, both devices holstered and the
+  tubes, sized to attach to the game's Mario, even if it goes unused.
 
 ## The experience
 
@@ -62,9 +77,8 @@ one vacuums star bits in, the other shoots them.
 - **Silhouette:** a compact, rounded blaster with a clear muzzle tip (a
   crystal or a lens).
 - **Look:**
-  - A see-through chamber or window on top shows a few star bits tumbling.
-  - The fill shows how many you hold: the game's star bit count, banded,
-    e.g. empty, a few, half, full.
+  - A see-through dome on top holds loose star bits, one for each you
+    hold (see "Star bits in the chamber").
 - **Behaviour:**
   - While drawn, it is the main pointer: the laser comes out of its muzzle,
     not the controller.
@@ -84,6 +98,24 @@ one vacuums star bits in, the other shoots them.
 - The tubes should be drawn by the engine, not modelled: a curve from
   the device's tube socket to a socket on the back, with a little sag and
   lag, its thickness and material from the asset.
+
+### Star bits in the chamber
+
+- Each bit in the dome is a small ball in a simulation of its own: real
+  gravity, the hand's shakes and tilts, the glass and its neighbours. It
+  is cosmetic, outside the game's logic (`MR::getStarPieceNum` only sets
+  how many there are), so replays are unaffected.
+- **Sizes:** the dome is about 35 mm in radius. About 60 bits of 11 mm
+  fill it; all 999 would have to be about 4.5 mm each.
+- **Proposed (open):** the pod holds the first 60, one ball each. Past
+  that it stays full and the backpack's window shows the rest. A shot
+  takes one ball out, and while the pack has spares another drops in from
+  the tube.
+- **Size change:** a collected bit shrinks to pod size as it crosses the
+  intake ring; a fired one leaves the crystal small and swells to full
+  size over its first half metre.
+- Draw the bits as one instanced batch of a tiny mesh (about 24
+  triangles).
 
 ### Feedback (for later polish)
 
@@ -120,8 +152,9 @@ gear will share or extend):
   - `muzzle` (shooter): the laser and shots' origin, and its aim direction
     (-Z).
   - `intake` (collector): the vacuum cone's origin and axis (-Z).
-  - `chamber_fill` (shooter): a node scaled 0..1 on Y for the fill level
-    (or separate meshes per band, named `fill_0`..`fill_3`).
+  - `chamber` (shooter): the dome's centre, its scale the inner radius;
+    the engine simulates and draws the bits inside it.
+  - `window_fill` (backpack): a node scaled 0..1 on Y for the fill level.
   - `holster`: on each device, the point that docks at the hip.
 - **Budget:** the frame is GPU-bound on Quest 3 (see TECHNICAL.md's perf
   notes). Aim for **≤ 3k triangles per glove and ≤ 2.5k per device**, one
@@ -137,8 +170,9 @@ gear will share or extend):
   - `glove_left.glb`, `glove_right.glb` (or one mirrored, said so);
   - `collector.glb`, `shooter.glb`;
   - a tube material swatch (colour and thickness);
-  - optionally `backpack.glb` (not seen in first person; for menus, a
-    future mirror, or third person).
+  - `backpack.glb` (not seen in first person; for the third-person set,
+    menus or a future mirror);
+  - `starbit_small.glb`, the pod-sized bit.
   - Put them in `platform/data/gear/` with a short README of the node names
     and pose indices.
 - **Tools:** there's no Blender on this machine (and no trimesh or
@@ -219,9 +253,15 @@ The hips and back need a body position.
 - Haptics.
 - Collected bits flying to the intake: hook the star bit's fly-to-pointer
   target (`StarPiece.cpp`) to the nozzle's 3D point.
-- The chamber fill from the game's star bit count.
+- The chamber's bits: a small ball simulation (60 balls is trivial; a
+  grid if it ever holds hundreds), driven by the device's acceleration,
+  its count from `MR::getStarPieceNum`.
+- The size tween on collected and fired bits.
 
 ## Open questions
+
+- Pod capacity: 60 readable bits with the overflow in the pack, or every
+  bit up to 999 as fine glitter?
 
 - With both devices holstered, does the right hand still point at the
   world (a finger laser) or only at menus?

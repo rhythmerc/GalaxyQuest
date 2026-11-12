@@ -1,0 +1,594 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>First-Person Gear Concepts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a model sheet. Short notes above grids of drawing plates; the plates keep
+   one fixed drafting-board ground in both themes so the gear's own colours stay true. */
+:root{
+  --bg:#f1f3f8; --fg:#1b2440; --muted:#59648a; --rule:#d3d9e6; --panel:#ffffff; --accent:#0d857c;
+  /* gear and plate colours: the subject's own, the same in both themes */
+  --g-board:#dfe6ee; --g-dot:#c6d0dc; --g-ink:#1b2440;
+  --g-shell:#f6f1e4; --g-shade:#ddd5c0; --g-grip:#45558c; --g-brass:#e2aa3c;
+  --g-aqua:#3fdccd; --g-aqua-d:#0d857c; --g-coral:#ff7a59; --g-glass:#bfe9f5;
+  --g-tube:#bfeee6; --g-glove:#fdfdf9; --g-gshade:#e3e8ef; --g-dummy:#aab6c6;
+  --display:"Baloo 2","Trebuchet MS",system-ui,sans-serif;
+  --body:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --bg:#10162a; --fg:#e7ebf6; --muted:#9aa6c8; --rule:#2a3454; --panel:#182039; --accent:#3fdccd; color-scheme:dark }
+}
+:root[data-theme="dark"]{ --bg:#10162a; --fg:#e7ebf6; --muted:#9aa6c8; --rule:#2a3454; --panel:#182039; --accent:#3fdccd; color-scheme:dark }
+
+body{background:var(--bg);color:var(--fg);font:400 16px/1.55 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+.page{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:10px}
+.meta{font:500 12px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+h1{font:700 clamp(34px,6vw,54px)/1 var(--display);margin:0;text-wrap:balance}
+h2{font:700 28px/1.1 var(--display);margin:0;text-wrap:balance}
+h3{font:600 15px/1.3 var(--body);margin:0}
+p{margin:0;max-width:66ch}
+.lead{font-size:18px}
+.note{color:var(--muted)}
+section{display:flex;flex-direction:column;gap:16px}
+.keys{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px}
+.key{display:flex;align-items:center;gap:8px}
+.sw{width:18px;height:18px;border-radius:50%;border:2px solid var(--g-ink);flex:none}
+.plates{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media (min-width:640px){.plates{grid-template-columns:repeat(2,minmax(0,1fr))}}
+figure{margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.wide{grid-column:1/-1}
+.board{background:var(--g-board);background-image:radial-gradient(var(--g-dot) 1px,transparent 1.2px);background-size:14px 14px;border-radius:6px;overflow-x:auto}
+.board svg{display:block;width:100%;height:auto}
+.wide .board svg{min-width:560px}
+figcaption{font-size:14px;color:var(--muted)}
+figcaption b{color:var(--fg);font-weight:600}
+code{font:500 .88em var(--mono)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:560px}
+th,td{text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font:500 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+ol.ask{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:70ch}
+ol.ask b{font-weight:600}
+.rec{color:var(--accent);font-weight:600}
+
+/* drawing classes */
+.ol{stroke:var(--g-ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.thin{stroke-width:1.4}
+.nf{fill:none}
+.shell{fill:var(--g-shell)} .shade{fill:var(--g-shade)} .grip{fill:var(--g-grip)} .brass{fill:var(--g-brass)}
+.aqua{fill:var(--g-aqua)} .coral{fill:var(--g-coral)} .glass{fill:var(--g-glass);fill-opacity:.75}
+.glass-s{fill:#d6eff7} .glove{fill:var(--g-glove)} .gshade{fill:var(--g-gshade);stroke:none} .dummy{fill:var(--g-dummy)} .inkf{fill:var(--g-ink)}
+.dark{fill:#27325a}
+.t{font:500 9px var(--mono);fill:var(--g-ink);stroke:none}
+.tb{font:600 10px var(--body);fill:var(--g-ink);stroke:none}
+.ld{stroke:var(--g-ink);stroke-width:.8;fill:none}
+.air{fill:none;stroke:var(--g-aqua-d);stroke-width:1.6;stroke-dasharray:3 4;stroke-linecap:round}
+.beam{fill:none;stroke:var(--g-coral);stroke-width:2.4;stroke-dasharray:6 4;stroke-linecap:round}
+.bone{stroke:var(--g-aqua-d);stroke-width:1.4;fill:none}
+.joint{fill:var(--g-aqua-d);stroke:var(--g-glove);stroke-width:1.2}
+.tube-o{fill:none;stroke:var(--g-ink);stroke-width:16}
+.tube-i{fill:none;stroke:var(--g-tube);stroke-width:12}
+.tube-r{fill:none;stroke:var(--g-ink);stroke-width:12;stroke-dasharray:1.2 6;opacity:.35}
+.tube-o.sm{stroke-width:8} .tube-i.sm{stroke-width:5} .tube-r.sm{stroke-width:5;stroke-dasharray:1 4}
+.strap-o{fill:none;stroke:var(--g-ink);stroke-width:9;stroke-linecap:round}
+.strap-i{fill:none;stroke:var(--g-grip);stroke-width:6;stroke-linecap:round}
+</style>
+
+<div class="page">
+
+<header>
+  <div class="meta">Concept sheet 2 · 12 Nov 2026 · GalaxyQuest first person</div>
+  <h1>First-Person Gear Concepts</h1>
+  <p class="lead">Flat drafts of the gloves, the collector, the shooter and the backpack. The shapes and colours are agreed; this is the reference for modelling.</p>
+  <p class="note">Drawings are orthographic. Devices aim left, along the brief's −Z. What is decided, and the one question left, are at the bottom.</p>
+  <div class="keys">
+    <span class="key"><span class="sw" style="background:var(--g-aqua)"></span>Aqua marks collecting: the collector's glow ring and its socket on the pack</span>
+    <span class="key"><span class="sw" style="background:var(--g-coral)"></span>Coral marks shooting: the shooter's crystal and its socket on the pack</span>
+    <span class="key"><span class="sw" style="background:var(--g-shell)"></span>Cream enamel shells</span>
+    <span class="key"><span class="sw" style="background:var(--g-grip)"></span>Indigo rubber grips</span>
+    <span class="key"><span class="sw" style="background:var(--g-brass)"></span>Brass bands and collars</span>
+  </div>
+</header>
+
+<section>
+  <h2>Gloves</h2>
+  <p>Five fat fingers and a soft pad on the back, ending in a short plain wrist. There is no cuff and no colour: the gloves stay white and the colour coding lives on the devices. The right glove is drawn; the left is its mirror.</p>
+  <div class="plates">
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 300" role="img" aria-label="Right glove, back view, open hand with its 16 joints">
+          <defs>
+            <rect id="f-th" x="-13" y="-70" width="28" height="80" rx="14" transform="translate(100,190) rotate(-42)"/>
+            <rect id="f-thd" x="-13" y="-58" width="28" height="68" rx="14" transform="translate(102,184) rotate(-8)"/>
+            <rect id="f-i" x="100" y="62" width="26" height="90" rx="13"/>
+            <rect id="f-m" x="128" y="50" width="27" height="100" rx="13.5"/>
+            <rect id="f-r" x="157" y="60" width="26" height="92" rx="13"/>
+            <rect id="f-l" x="184" y="84" width="22" height="70" rx="11"/>
+            <rect id="k-i" x="100" y="116" width="26" height="40" rx="13"/>
+            <rect id="k-m" x="128" y="113" width="27" height="40" rx="13.5"/>
+            <rect id="k-r" x="157" y="116" width="26" height="40" rx="13"/>
+            <rect id="k-l" x="184" y="122" width="22" height="40" rx="11"/>
+            <g id="g-base">
+              <rect x="114" y="205" width="72" height="53" rx="12"/>
+              <rect x="95" y="130" width="110" height="105" rx="34"/>
+              <rect class="gshade" x="118" y="158" width="64" height="46" rx="18"/>
+            </g>
+          </defs>
+          <g class="ol glove">
+            <use href="#f-th"/><use href="#f-i"/><use href="#f-m"/><use href="#f-r"/><use href="#f-l"/><use href="#g-base"/>
+          </g>
+          <g class="bone">
+            <path d="M150,236 L100,190 L82,170 L66,152"/>
+            <path d="M150,236 L113,140 L113,110 L113,85"/>
+            <path d="M150,236 L141.5,135 L141.5,100 L141.5,72"/>
+            <path d="M150,236 L170,140 L170,108 L170,82"/>
+            <path d="M150,236 L195,150 L195,125 L195,103"/>
+          </g>
+          <g class="joint">
+            <circle cx="150" cy="236" r="4.5"/>
+            <circle cx="100" cy="190" r="3.5"/><circle cx="82" cy="170" r="3.5"/><circle cx="66" cy="152" r="3.5"/>
+            <circle cx="113" cy="140" r="3.5"/><circle cx="113" cy="110" r="3.5"/><circle cx="113" cy="85" r="3.5"/>
+            <circle cx="141.5" cy="135" r="3.5"/><circle cx="141.5" cy="100" r="3.5"/><circle cx="141.5" cy="72" r="3.5"/>
+            <circle cx="170" cy="140" r="3.5"/><circle cx="170" cy="108" r="3.5"/><circle cx="170" cy="82" r="3.5"/>
+            <circle cx="195" cy="150" r="3.5"/><circle cx="195" cy="125" r="3.5"/><circle cx="195" cy="103" r="3.5"/>
+          </g>
+          <path class="ld" d="M226,50 L226,258 M221,50 L231,50 M221,258 L231,258"/>
+          <text class="t" x="234" y="158">208 mm</text>
+          <path class="ld" d="M95,282 L205,282 M95,277 L95,287 M205,277 L205,287"/>
+          <text class="t" x="150" y="296" text-anchor="middle">110 mm</text>
+          <text class="t" x="8" y="18">right · back · 1:1</text>
+        </svg>
+      </div>
+      <figcaption><b>Open hand and skeleton.</b> A wrist plus three joints in each finger makes exactly 16, the engine's limit. About the length of a real hand, with fingers 1.4 times as thick.</figcaption>
+    </figure>
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 300" role="img" aria-label="Four glove poses: open, grip, trigger, thumb down">
+          <g class="ol glove" transform="translate(4,2) scale(.5)">
+            <use href="#f-th"/><use href="#f-i"/><use href="#f-m"/><use href="#f-r"/><use href="#f-l"/><use href="#g-base"/>
+          </g>
+          <g class="ol glove" transform="translate(150,2) scale(.5)">
+            <use href="#f-th"/><use href="#f-i"/><use href="#k-m"/><use href="#k-r"/><use href="#k-l"/><use href="#g-base"/>
+          </g>
+          <g class="ol glove" transform="translate(4,146) scale(.5)">
+            <use href="#f-th"/><use href="#k-i"/><use href="#f-m"/><use href="#f-r"/><use href="#f-l"/><use href="#g-base"/>
+          </g>
+          <g class="ol glove" transform="translate(150,146) scale(.5)">
+            <use href="#f-thd"/><use href="#f-i"/><use href="#f-m"/><use href="#f-r"/><use href="#f-l"/><use href="#g-base"/>
+          </g>
+          <text class="t" x="12" y="18">0 open</text>
+          <text class="t" x="158" y="18">1 grip</text>
+          <text class="t" x="12" y="162">2 trigger</text>
+          <text class="t" x="158" y="162">3 thumb down</text>
+        </svg>
+      </div>
+      <figcaption><b>The four input poses.</b> Grip closes the three lower fingers, the trigger curls the index, and a resting thumb tucks in. Poses 4 and 5, the hands closed on each device's handle, get fitted at blockout against the real handles.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Collector</h2>
+  <p>A bell mouth on a short barrel, held in the left hand. The lip is a glowing aqua ring, and you look down into the bell and see the fan when you hold it up.</p>
+  <div class="plates">
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 250" role="img" aria-label="Collector, side view">
+          <defs><path id="tb-c" d="M228,85 C252,85 266,66 270,34"/></defs>
+          <use href="#tb-c" class="tube-o"/><use href="#tb-c" class="tube-i"/><use href="#tb-c" class="tube-r"/>
+          <path class="ol grip" d="M163,108 L197,108 L212,188 Q214,200 202,200 L182,200 Q172,200 170,190 Z"/>
+          <rect class="ol brass" x="216" y="70" width="13" height="30" rx="4"/>
+          <rect class="ol shell" x="126" y="56" width="92" height="58" rx="22"/>
+          <rect class="ol brass" x="152" y="56" width="10" height="58"/>
+          <rect class="dark" x="172" y="72" width="5" height="26" rx="2.5"/>
+          <rect class="dark" x="182" y="72" width="5" height="26" rx="2.5"/>
+          <rect class="dark" x="192" y="72" width="5" height="26" rx="2.5"/>
+          <path class="ol shell" d="M132,60 C105,58 80,48 62,28 Q52,26 52,36 L52,134 Q52,144 62,142 C80,122 105,112 132,110 Z"/>
+          <rect class="ol aqua" x="46" y="24" width="13" height="122" rx="6.5"/>
+          <path class="air" d="M38,48 Q22,85 38,122"/>
+          <path class="air" d="M24,36 Q2,85 24,134"/>
+          <circle class="ld" cx="188" cy="152" r="5"/><path class="ld" d="M180,152 L196,152 M188,144 L188,160"/>
+          <path class="ld" d="M194,154 L226,160"/><text class="t" x="229" y="163">grip pose</text>
+          <path class="ld" d="M225,101 L237,112"/><text class="t" x="232" y="122">socket_tube</text>
+          <path class="ld" d="M70,20 L58,27"/><text class="t" x="73" y="19">glow ring</text>
+          <path class="ld" d="M22,160 L44,96"/><text class="t" x="6" y="172">intake, aims −Z</text>
+          <path class="ld" d="M46,228 L229,228 M46,223 L46,233 M229,223 L229,233"/>
+          <text class="t" x="137" y="242" text-anchor="middle">183 mm</text>
+          <text class="t" x="8" y="14">side · 1:1</text>
+        </svg>
+      </div>
+      <figcaption><b>Side.</b> The handle sits where the controller's grip is. Three slots on the barrel are painted, not cut. The dashed arcs are the air shimmer, drawn by the engine while it pulls.</figcaption>
+    </figure>
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 250" role="img" aria-label="Collector, front view into the mouth">
+          <defs>
+            <radialGradient id="bellg" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="#b8ae90"/><stop offset=".45" stop-color="#ddd5c0"/><stop offset="1" stop-color="#f6f1e4"/>
+            </radialGradient>
+          </defs>
+          <rect class="ol grip" x="135" y="130" width="30" height="92" rx="11"/>
+          <circle class="ol aqua" cx="150" cy="100" r="61"/>
+          <circle class="ol" cx="150" cy="100" r="52" fill="url(#bellg)"/>
+          <g transform="translate(150,100)">
+            <circle class="ol dark" r="23"/>
+            <g class="nf" stroke="#f6f1e4" stroke-width="3.2" stroke-linecap="round">
+              <path d="M0,0 Q11,-7 6,-20"/>
+              <path d="M0,0 Q11,-7 6,-20" transform="rotate(72)"/>
+              <path d="M0,0 Q11,-7 6,-20" transform="rotate(144)"/>
+              <path d="M0,0 Q11,-7 6,-20" transform="rotate(216)"/>
+              <path d="M0,0 Q11,-7 6,-20" transform="rotate(288)"/>
+            </g>
+            <circle class="ol brass thin" r="4.5"/>
+          </g>
+          <path class="ld" d="M89,26 L211,26 M89,21 L89,31 M211,21 L211,31"/>
+          <text class="t" x="150" y="20" text-anchor="middle">Ø 122 mm</text>
+          <text class="t" x="8" y="242">front · 1:1</text>
+        </svg>
+      </div>
+      <figcaption><b>Front.</b> The ring is the one emissive part. The fan in the throat can spin while it pulls, as a single rotating node.</figcaption>
+    </figure>
+    <figure class="wide">
+      <div class="board">
+        <svg viewBox="0 0 600 130" role="img" aria-label="Three collector silhouettes: bell, scoop, horn" style="min-width:480px">
+          <g class="inkf" transform="translate(62,14) scale(.42)">
+            <path d="M163,108 L197,108 L212,188 Q214,200 202,200 L182,200 Q172,200 170,190 Z"/>
+            <rect x="126" y="56" width="103" height="58" rx="22"/>
+            <path d="M132,60 C105,58 80,48 62,28 Q52,26 52,36 L52,134 Q52,144 62,142 C80,122 105,112 132,110 Z"/>
+            <rect class="aqua" x="44" y="22" width="14" height="126" rx="7"/>
+          </g>
+          <g class="inkf" transform="translate(252,14) scale(.42)">
+            <path d="M163,108 L197,108 L212,188 Q214,200 202,200 L182,200 Q172,200 170,190 Z"/>
+            <rect x="126" y="56" width="103" height="58" rx="22"/>
+            <path d="M140,58 L84,80 L50,128 L66,140 L140,112 Z"/>
+            <path class="aqua" d="M44,124 L72,146 L66,152 L38,130 Z"/>
+          </g>
+          <g class="inkf" transform="translate(442,14) scale(.42)">
+            <path d="M163,108 L197,108 L212,188 Q214,200 202,200 L182,200 Q172,200 170,190 Z"/>
+            <rect x="126" y="56" width="103" height="58" rx="22"/>
+            <path d="M140,58 C104,58 98,36 82,8 L40,46 C66,62 92,104 140,112 Z"/>
+            <path class="aqua" d="M86,2 L92,10 L42,54 L34,46 Z"/>
+          </g>
+          <text class="tb" x="110" y="118" text-anchor="middle">A · Bell, chosen</text>
+          <text class="tb" x="300" y="118" text-anchor="middle">B · Scoop</text>
+          <text class="tb" x="490" y="118" text-anchor="middle">C · Horn</text>
+        </svg>
+      </div>
+      <figcaption><b>Silhouettes considered.</b> A reads as a funnel from behind, which is the view you have of it. B is a flat floor-nozzle head: wide pickup, but it looks like a plain vacuum cleaner. C tilts the mouth up like a gramophone: the most character, and the mouth blocks more of your view.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Shooter</h2>
+  <p>A rounded pod with a crystal tip, held in the right hand. The glass dome on top is the star bit chamber, right in your eyeline when you aim. The bits inside are real: one for each star bit you hold, loose under the glass, so they slosh and rattle when you shake it.</p>
+  <div class="plates">
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 250" role="img" aria-label="Shooter, side view">
+          <defs><path id="tb-s" d="M235,93 C258,93 270,72 272,36"/></defs>
+          <use href="#tb-s" class="tube-o"/><use href="#tb-s" class="tube-i"/><use href="#tb-s" class="tube-r"/>
+          <path class="ol grip" d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+          <path class="ol nf" d="M168,122 C148,124 148,152 174,152"/>
+          <path class="ol nf" d="M165,125 Q160,136 166,143"/>
+          <rect class="ol brass" x="222" y="79" width="14" height="28" rx="4"/>
+          <path class="ol coral" d="M72,80 L48,93 L72,106 Z"/>
+          <path class="ol shade" d="M104,70 L72,79 Q64,93 72,107 L104,116 Z"/>
+          <path class="ol glass" d="M130,64 A35,35 0 0 1 200,64 Z"/>
+          <g id="bits-main"></g>
+          <rect class="ol shell" x="95" y="62" width="130" height="62" rx="31"/>
+          <rect class="ol brass" x="126" y="59" width="78" height="8" rx="3"/>
+          <rect class="ol brass" x="104" y="66" width="9" height="54" rx="3"/>
+          <path class="beam" d="M44,93 L6,93"/>
+          <text class="t" x="6" y="72">muzzle, −Z</text><path class="ld" d="M40,76 L52,89"/>
+          <text class="t" x="165" y="18" text-anchor="middle">chamber</text>
+          <path class="ld" d="M233,108 L241,116"/><text class="t" x="232" y="126">socket_tube</text>
+          <path class="ld" d="M48,232 L236,232 M48,227 L48,237 M236,227 L236,237"/>
+          <text class="t" x="142" y="246" text-anchor="middle">188 mm</text>
+          <text class="t" x="8" y="14">side · 1:1</text>
+        </svg>
+      </div>
+      <figcaption><b>Side.</b> The laser and the shots leave the crystal. The model's trigger can follow your index finger.</figcaption>
+    </figure>
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 250" role="img" aria-label="The chamber seen through the glass at two bit sizes">
+          <g id="domes"></g>
+          <text class="t" x="8" y="14">chamber, through the glass · 2:1</text>
+          <text class="tb" x="78" y="186" text-anchor="middle">60 bits</text>
+          <text class="t" x="78" y="200" text-anchor="middle">11 mm each</text>
+          <text class="tb" x="222" y="186" text-anchor="middle">999 bits</text>
+          <text class="t" x="222" y="200" text-anchor="middle">4.5 mm each</text>
+        </svg>
+      </div>
+      <figcaption><b>How many bits the pod holds.</b> Both domes are full, drawn as the layer you see against the glass. Sixty bits stay individual candies you can watch tumble. All 999 turn into glitter. My pick is on the left, with the rest of your count kept in the pack.</figcaption>
+    </figure>
+    <figure class="wide">
+      <div class="board">
+        <svg viewBox="0 0 600 130" role="img" aria-label="Three shooter silhouettes: pod, gumball, jar" style="min-width:480px">
+          <g class="inkf" transform="translate(52,10) scale(.42)">
+            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+            <path class="glass ol" d="M130,64 A35,35 0 0 1 200,64 Z"/>
+            <rect x="95" y="62" width="141" height="62" rx="31"/>
+            <path d="M104,70 L72,79 Q64,93 72,107 L104,116 Z"/>
+            <path class="coral" d="M72,78 L44,93 L72,108 Z"/>
+          </g>
+          <g class="inkf" transform="translate(242,10) scale(.42)">
+            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+            <rect x="84" y="78" width="60" height="30" rx="8"/>
+            <rect x="120" y="100" width="110" height="26" rx="13"/>
+            <circle class="glass ol" cx="172" cy="68" r="46"/>
+            <path class="coral" d="M84,78 L58,93 L84,108 Z"/>
+          </g>
+          <g class="inkf" transform="translate(432,10) scale(.42)">
+            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+            <rect x="74" y="84" width="160" height="38" rx="19"/>
+            <rect class="glass ol" x="176" y="18" width="48" height="70" rx="12"/>
+            <rect x="170" y="8" width="60" height="14" rx="5"/>
+            <path class="coral" d="M76,88 L50,103 L76,118 Z"/>
+          </g>
+          <text class="tb" x="110" y="118" text-anchor="middle">A · Pod, chosen</text>
+          <text class="tb" x="300" y="118" text-anchor="middle">B · Gumball</text>
+          <text class="tb" x="490" y="118" text-anchor="middle">C · Jar</text>
+        </svg>
+      </div>
+      <figcaption><b>Silhouettes considered.</b> A keeps the chamber low so it never hides your aim. B makes the chamber the whole body: the most toy-like and the best view of the bits, but bulky in a holster. C stands a jar at the back like a lantern: clear fill level, tall and easy to clip into your own arm.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Star bits, in and out</h2>
+  <p>Bits are far too big for the pod at world size, so they shrink on the way in and grow on the way out. The size change is the effect that sells it.</p>
+  <div class="plates">
+    <figure class="wide">
+      <div class="board">
+        <svg viewBox="0 0 600 132" role="img" aria-label="A star bit shrinks into the collector, travels through the pack to the pod, and grows as it is shot">
+          <defs><path id="tj-1" d="M181,57 L262,57"/><path id="tj-2" d="M322,57 L393,57"/></defs>
+          <g id="bits-in"></g>
+          <g class="inkf" transform="translate(108,30) scale(.32)">
+            <path d="M163,108 L197,108 L212,188 Q214,200 202,200 L182,200 Q172,200 170,190 Z"/>
+            <rect x="126" y="56" width="103" height="58" rx="22"/>
+            <path d="M132,60 C105,58 80,48 62,28 Q52,26 52,36 L52,134 Q52,144 62,142 C80,122 105,112 132,110 Z"/>
+            <rect class="aqua" x="44" y="22" width="14" height="126" rx="7"/>
+          </g>
+          <use href="#tj-1" class="tube-o sm"/><use href="#tj-1" class="tube-i sm"/><use href="#tj-1" class="tube-r sm"/>
+          <use href="#tj-2" class="tube-o sm"/><use href="#tj-2" class="tube-i sm"/><use href="#tj-2" class="tube-r sm"/>
+          <rect class="ol shell" x="262" y="18" width="60" height="78" rx="22"/>
+          <rect class="ol brass thin" x="279" y="30" width="26" height="54" rx="13"/>
+          <rect class="ol glass-s thin" x="282" y="33" width="20" height="48" rx="10"/>
+          <g class="inkf" transform="translate(468,27.4) scale(-.32,.32)">
+            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+            <path class="glass ol" d="M130,64 A35,35 0 0 1 200,64 Z"/>
+            <rect x="95" y="62" width="141" height="62" rx="31"/>
+            <path d="M104,70 L72,79 Q64,93 72,107 L104,116 Z"/>
+            <path class="coral" d="M72,78 L44,93 L72,108 Z"/>
+          </g>
+          <g id="bits-out"></g>
+          <text class="tb" x="62" y="110" text-anchor="middle">shrinks going in</text>
+          <text class="tb" x="152" y="124" text-anchor="middle">collector</text>
+          <text class="tb" x="292" y="110" text-anchor="middle">pack holds the rest</text>
+          <text class="tb" x="425" y="124" text-anchor="middle">pod, every bit loose</text>
+          <text class="tb" x="530" y="110" text-anchor="middle">grows coming out</text>
+        </svg>
+      </div>
+      <figcaption><b>The journey.</b> A collected bit flies to the bell and shrinks to pod size as it crosses the ring. A fired bit pops out of the crystal small and swells to full size over its first half metre.</figcaption>
+    </figure>
+  </div>
+  <p><b>The chamber is a small simulation.</b> Each bit is a ball in a bowl: it feels real gravity and every shake and tilt of your hand, bumps the glass and its neighbours, and settles. Sixty balls cost almost nothing to simulate and draw in one batch. It is cosmetic only, outside the game's own logic, so replays and the star bit count are untouched.</p>
+  <p><b>The count stays exact.</b> The pod holds your first 60 star bits, one ball each. Past 60 the pod stays full and the pack's window rises to show the rest. Each shot takes one ball out of the dome, and while the pack has spares a new one drops in from the tube.</p>
+</section>
+
+<section>
+  <h2>Backpack</h2>
+  <p>A rounded canister with one tall window. Each tube leaves from its own colour-ringed socket on top, so the aqua tube always leads to the collector and the coral one to the shooter.</p>
+  <div class="plates">
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 300" role="img" aria-label="Backpack seen from behind the wearer">
+          <defs>
+            <path id="tb-bl" d="M112,52 C112,20 74,10 44,30"/>
+            <path id="tb-br" d="M188,52 C188,20 226,10 256,30"/>
+          </defs>
+          <use href="#tb-bl" class="tube-o"/><use href="#tb-bl" class="tube-i"/><use href="#tb-bl" class="tube-r"/>
+          <use href="#tb-br" class="tube-o"/><use href="#tb-br" class="tube-i"/><use href="#tb-br" class="tube-r"/>
+          <rect class="ol grip" x="71" y="118" width="22" height="64" rx="10"/>
+          <rect class="ol grip" x="207" y="118" width="22" height="64" rx="10"/>
+          <rect class="ol aqua" x="100" y="48" width="24" height="16" rx="4"/>
+          <rect class="ol coral" x="176" y="48" width="24" height="16" rx="4"/>
+          <rect class="ol shell" x="85" y="60" width="130" height="182" rx="50"/>
+          <rect class="ol brass" x="93" y="214" width="114" height="10"/>
+          <rect class="ol brass" x="122" y="89" width="56" height="122" rx="28"/>
+          <rect class="ol glass-s" x="128" y="95" width="44" height="110" rx="22"/>
+          <g id="bits-pack"></g>
+          <circle class="ol brass" cx="150" cy="74" r="7"/>
+          <path class="ld" d="M85,262 L215,262 M85,257 L85,267 M215,257 L215,267"/>
+          <text class="t" x="150" y="276" text-anchor="middle">260 mm</text>
+          <text class="t" x="8" y="292">from behind · 1:2</text>
+          <text class="t" x="8" y="60">to collector</text>
+          <text class="t" x="292" y="60" text-anchor="end">to shooter</text>
+        </svg>
+      </div>
+      <figcaption><b>From behind.</b> 260 wide, 365 tall. The side pods are soft indigo bumpers, and the tubes themselves are drawn by the engine from these sockets.</figcaption>
+    </figure>
+    <figure>
+      <div class="board">
+        <svg viewBox="0 0 300 300" role="img" aria-label="Backpack, side view">
+          <defs>
+            <path id="tb-bs" d="M168,52 C168,22 130,10 96,26"/>
+            <path id="st-b" d="M124,86 C84,66 62,112 72,160 C78,194 104,212 124,208"/>
+          </defs>
+          <use href="#tb-bs" class="tube-o"/><use href="#tb-bs" class="tube-i"/><use href="#tb-bs" class="tube-r"/>
+          <use href="#st-b" class="strap-o"/><use href="#st-b" class="strap-i"/>
+          <rect class="ol coral" x="156" y="48" width="24" height="16" rx="4"/>
+          <rect class="ol glass" x="196" y="95" width="18" height="110" rx="9"/>
+          <rect class="ol shell" x="130" y="60" width="76" height="182" rx="36"/>
+          <rect class="ol brass" x="134" y="214" width="68" height="10"/>
+          <rect class="ol grip" x="150" y="118" width="36" height="64" rx="14"/>
+          <rect class="ol grip" x="118" y="76" width="16" height="150" rx="7"/>
+          <path class="ld" d="M130,262 L206,262 M130,257 L130,267 M206,257 L206,267"/>
+          <text class="t" x="168" y="276" text-anchor="middle">150 mm</text>
+          <text class="t" x="8" y="292">side · wearer faces left · 1:2</text>
+        </svg>
+      </div>
+      <figcaption><b>Side.</b> A padded plate and two straps on the wearer's side, the window bulging out on the far side.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Worn, third person</h2>
+  <p>The whole set as worn, with both devices holstered mouth-down at the hips and their tubes running up to the pack. The grey dummy is only for scale: in the engine the set attaches to the game's own Mario.</p>
+  <div class="plates">
+    <figure class="wide">
+      <div class="board">
+        <svg viewBox="0 0 600 340" role="img" aria-label="The gear worn by a scale dummy, from behind and from the side">
+          <defs>
+            <path id="tw-l" d="M104,206 C92,168 98,98 139,113"/>
+            <path id="tw-r" d="M216,206 C228,168 222,98 181,113"/>
+            <path id="tw-s" d="M458,208 C450,150 474,90 490,116"/>
+            <path id="st-w" d="M474,130 C440,102 406,120 410,160 C412,190 450,202 474,196"/>
+          </defs>
+          <path class="ld" d="M20,309 L580,309"/>
+          <!-- from behind -->
+          <g class="ol dummy">
+            <ellipse cx="136" cy="296" rx="24" ry="12"/><ellipse cx="184" cy="296" rx="24" ry="12"/>
+            <rect x="122" y="212" width="32" height="78" rx="14"/><rect x="166" y="212" width="32" height="78" rx="14"/>
+            <rect x="-13" y="0" width="26" height="84" rx="13" transform="translate(116,132) rotate(24)"/>
+            <rect x="-13" y="0" width="26" height="84" rx="13" transform="translate(204,132) rotate(-24)"/>
+            <rect x="115" y="118" width="90" height="112" rx="34"/>
+            <circle cx="160" cy="70" r="46"/>
+          </g>
+          <rect class="ol aqua thin" x="133" y="113" width="13" height="8" rx="2"/>
+          <rect class="ol coral thin" x="174" y="113" width="13" height="8" rx="2"/>
+          <rect class="ol shell" x="128" y="120" width="64" height="88" rx="24"/>
+          <rect class="ol brass thin" x="147" y="134" width="26" height="58" rx="13"/>
+          <rect class="ol glass-s thin" x="150" y="137" width="20" height="52" rx="10"/>
+          <use href="#tw-l" class="tube-o sm"/><use href="#tw-l" class="tube-i sm"/><use href="#tw-l" class="tube-r sm"/>
+          <use href="#tw-r" class="tube-o sm"/><use href="#tw-r" class="tube-i sm"/><use href="#tw-r" class="tube-r sm"/>
+          <g transform="translate(104,206)">
+            <rect class="ol shell thin" x="-8" y="0" width="16" height="20" rx="6"/>
+            <path class="ol shell thin" d="M-7,16 C-8,26 -14,32 -18,38 L18,38 C14,32 8,26 7,16 Z"/>
+            <rect class="ol aqua thin" x="-20" y="37" width="40" height="6" rx="3"/>
+          </g>
+          <g transform="translate(216,206)">
+            <circle class="ol glass thin" cx="9" cy="14" r="8"/>
+            <path class="ol coral thin" d="M-5,32 L0,46 L5,32 Z"/>
+            <rect class="ol shell thin" x="-9" y="0" width="18" height="36" rx="9"/>
+          </g>
+          <circle class="ol glove" cx="80" cy="214" r="15"/><circle class="ol glove" cx="240" cy="214" r="15"/>
+          <path class="ld" d="M62,256 L90,246"/><text class="t" x="8" y="266">collector,</text><text class="t" x="8" y="277">left hip</text>
+          <path class="ld" d="M258,256 L230,248"/><text class="t" x="256" y="266">shooter,</text><text class="t" x="256" y="277">right hip</text>
+          <text class="tb" x="160" y="330" text-anchor="middle">From behind</text>
+          <!-- from the side -->
+          <g class="ol dummy">
+            <ellipse cx="430" cy="296" rx="28" ry="12"/>
+            <rect x="422" y="212" width="34" height="78" rx="14"/>
+            <rect x="405" y="118" width="70" height="112" rx="30"/>
+            <circle cx="440" cy="70" r="46"/>
+          </g>
+          <rect class="ol coral thin" x="484" y="113" width="13" height="8" rx="2"/>
+          <rect class="ol glass thin" x="504" y="137" width="11" height="52" rx="5.5"/>
+          <rect class="ol shell" x="472" y="120" width="40" height="88" rx="17"/>
+          <use href="#st-w" class="strap-o"/><use href="#st-w" class="strap-i"/>
+          <use href="#tw-s" class="tube-o sm"/><use href="#tw-s" class="tube-i sm"/><use href="#tw-s" class="tube-r sm"/>
+          <g transform="translate(458,208)">
+            <circle class="ol glass thin" cx="9" cy="14" r="8"/>
+            <path class="ol coral thin" d="M-5,32 L0,46 L5,32 Z"/>
+            <rect class="ol shell thin" x="-9" y="0" width="18" height="36" rx="9"/>
+          </g>
+          <rect class="ol dummy" x="-13" y="0" width="26" height="84" rx="13" transform="translate(438,134) rotate(10)"/>
+          <circle class="ol glove" cx="423" cy="222" r="15"/>
+          <text class="tb" x="440" y="330" text-anchor="middle">From the side, shooter hip</text>
+        </svg>
+      </div>
+      <figcaption><b>Holstered.</b> When you draw a device, its tube lifts off the hip and runs over that shoulder instead. That is the only part of the pack you see in first person.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Sizes and budgets</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Piece</th><th>Size (mm)</th><th>Triangles</th><th>Named nodes</th></tr></thead>
+      <tbody>
+        <tr><td>Glove, each</td><td class="n">110 × 208 × 45</td><td class="n">≤ 3,000</td><td>16 joints, pose keys 0 to 5</td></tr>
+        <tr><td>Collector</td><td class="n">183 long, Ø 122 mouth</td><td class="n">≤ 2,500</td><td><code>intake</code>, <code>socket_tube</code>, <code>holster</code>, fan</td></tr>
+        <tr><td>Shooter</td><td class="n">188 long, Ø 62 body</td><td class="n">≤ 2,500</td><td><code>muzzle</code>, <code>socket_tube</code>, <code>holster</code>, <code>chamber</code> (the dome's centre and radius)</td></tr>
+        <tr><td>Backpack</td><td class="n">260 × 365 × 150</td><td class="n">≤ 3,000</td><td>two tube sockets, a window fill node scaled by the count</td></tr>
+        <tr><td>Star bit, pod size</td><td class="n">Ø 11</td><td class="n">about 24 each</td><td>one small mesh, drawn up to 60 times in one batch</td></tr>
+        <tr><td>Tubes</td><td class="n">Ø 28, ribbed</td><td class="n">a few hundred</td><td>drawn by the engine, pale mint and see-through</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Sizes are life size for the first-person view. The third-person set is the same meshes scaled to Mario.</p>
+</section>
+
+<section>
+  <h2>Decided</h2>
+  <ol class="ask">
+    <li><b>Gloves.</b> Five fingers, plain white, no cuff.</li>
+    <li><b>Collector.</b> The Bell.</li>
+    <li><b>Shooter.</b> The Pod, without the fin.</li>
+    <li><b>Colour coding.</b> Aqua collects, coral shoots. They echo Mario's blue and red without matching them.</li>
+    <li><b>Materials.</b> Cream enamel, indigo rubber and brass, as drawn.</li>
+    <li><b>Pack.</b> One tall window on the back, as drawn.</li>
+    <li><b>Star bits.</b> The pod shows real, loose bits that match your count, and bits change size going in and coming out.</li>
+  </ol>
+  <h2>Still open</h2>
+  <ol class="ask">
+    <li><b>Pod capacity.</b> Sixty readable bits with the overflow in the pack, or every bit up to 999 in the pod as fine glitter? <span class="rec">I'd take sixty.</span></li>
+  </ol>
+</section>
+
+</div>
+
+<script>
+(function(){
+  var NS='http://www.w3.org/2000/svg';
+  var COLS=['#ffd23f','#6fd96a','#b48cff','#5db7ff','#ff8fb1'];
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e;}
+  function bit(g,cx,cy,s,i){
+    var pts=[],rot=i*0.9;
+    for(var k=0;k<12;k++){var r=(k%2)?s*0.66:s,a=rot+k*Math.PI/6;pts.push((cx+r*Math.cos(a)).toFixed(1)+','+(cy+r*Math.sin(a)).toFixed(1));}
+    el('polygon',{points:pts.join(' '),fill:COLS[(i*3)%5],stroke:'#1b2440','stroke-width':Math.max(.6,s*.16),'stroke-linejoin':'round'},g);
+  }
+  function stack(g,cx,bottom,rows,size,step,n){
+    var k=0;
+    for(var r=0;r<rows.length&&k<n;r++){
+      var m=rows[r];
+      for(var i=0;i<m&&k<n;i++,k++) bit(g,cx+(i-(m-1)/2)*step,bottom-size-r*step*0.9,size,k);
+    }
+  }
+  var main=document.getElementById('bits-main');
+  if(main) stack(main,165,60,[7,6,4],4.5,9,9);
+  var pack=document.getElementById('bits-pack');
+  if(pack) stack(pack,150,203,[3,4,4,4,4,4],5,10,19);
+  function fillDome(g,cx,by,R,s){
+    var d=2*s*1.04,k=0;
+    for(var h=s;h+s<R;h+=d*0.88){
+      var hw=Math.sqrt(Math.max(0,(R-s)*(R-s)-h*h)),m=Math.floor(2*hw/d)+1;
+      for(var i=0;i<m;i++,k++) bit(g,cx+(i-(m-1)/2)*d,by-h,s,k);
+    }
+  }
+  var domes=document.getElementById('domes');
+  if(domes){
+    [[78,11],[222,4.5]].forEach(function(s){
+      var cx=s[0],by=150,R=64;
+      el('path',{d:'M'+(cx-R)+','+by+' A'+R+','+R+' 0 0 1 '+(cx+R)+','+by+' Z','class':'ol glass'},domes);
+      fillDome(el('g',{},domes),cx,by-4,R-3,s[1]);
+      el('rect',{x:cx-R-4,y:by-4,width:2*R+8,height:9,rx:3,'class':'ol brass'},domes);
+    });
+  }
+  var bin=document.getElementById('bits-in'),bout=document.getElementById('bits-out');
+  if(bin){bit(bin,24,57,14,0);bit(bin,58,57,10,0);bit(bin,84,57,7,0);bit(bin,104,57,4.5,0);}
+  if(bout){bit(bout,478,57,4.5,2);bit(bout,498,57,7,2);bit(bout,524,57,10,2);bit(bout,560,57,14,2);}
+})();
+</script>

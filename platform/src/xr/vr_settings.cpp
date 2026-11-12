@@ -339,7 +339,14 @@ const float kWidthAt1 = 0.42f;  // metres with the HUD panel 1 m away; height fr
 const xm::Vec3 kCenterAt1{0.60f, -0.12f, -0.88f};
 // Both go with the HUD panel's distance (vr::hudDistance), so the panel
 // stays beside the pause menu, as large in the view.
-xm::Vec3 panelCenter() { return kCenterAt1 * vr::hudDistance(); }
+// (Beside the HUD panel, wherever that is: vr::hudPose.)
+xm::Vec3 localCenter() { return kCenterAt1 * vr::hudDistance(); }
+xm::Vec3 panelCenter() {
+    xm::Quat q;
+    xm::Vec3 shift;
+    vr::hudPose(&q, &shift);
+    return shift + xm::rotate(q, localCenter());
+}
 float panelWidthM() { return kWidthAt1 * vr::hudDistance(); }
 
 // Layout, in texture pixels (top-down rows).  Under the title, the tabs;
@@ -410,7 +417,10 @@ bool sChanged[kTabCount][kMaxItems];         // settings changed here since they
 float heightM() { return panelWidthM() * kTexH / kTexW; }
 
 void setupPose() {
-    sNormal = xm::normalize(panelCenter() * -1.0f);  // facing the player's starting head position
+    xm::Quat q;
+    xm::Vec3 shift;
+    vr::hudPose(&q, &shift);
+    sNormal = xm::rotate(q, xm::normalize(localCenter() * -1.0f));  // facing the player's starting head position
     sRight = xm::normalize(xm::cross(xm::Vec3{0.0f, 1.0f, 0.0f}, sNormal));
     sUp = xm::cross(sNormal, sRight);
     xm::Mat4 m = xm::Mat4::identity();

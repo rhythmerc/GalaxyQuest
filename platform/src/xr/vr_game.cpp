@@ -481,8 +481,20 @@ bool sDevFlightFollow = false;  // launch star flights always followed, never sh
 // floor under you, the horizon level, the stick going where you look.
 bool sDevFirstPerson = false;
 bool sFirstPersonShown = false;
-xm::Vec3 sFpForward{0, 0, -1};   // the world's direction ahead in the stage (-Z), level
+xm::Vec3 sFpForward{0, 0, -1};   // the world's direction ahead in the stage (-Z), square to sFpUp
+xm::Vec3 sFpUp{0, 1, 0};         // the world's direction up in the stage: against Mario's gravity, eased
 xm::Vec3 sFpOrigin{0, 0, 0};     // where Mario's feet are in the stage (the floor under the head as it began)
+// v turned by `angle` about the unit `axis`.
+xm::Vec3 turnAbout(xm::Vec3 v, xm::Vec3 axis, float angle) {
+    float c = cosf(angle), s = sinf(angle);
+    return v * c + xm::cross(axis, v) * s + axis * (xm::dot(axis, v) * (1.0f - c));
+}
+// sFpForward made square to sFpUp again (or any direction square to it).
+void squareFpForward() {
+    xm::Vec3 f = sFpForward - sFpUp * xm::dot(sFpForward, sFpUp);
+    if (xm::length(f) < 1e-3f) f = xm::cross(sFpUp, fabsf(sFpUp.x) < 0.9f ? xm::Vec3{1, 0, 0} : xm::Vec3{0, 0, 1});
+    sFpForward = xm::normalize(f);
+}
 std::vector<float> sMaskTangent[2];  // x, y per vertex, three a triangle
 bool sOwnFovKnown[2] = {false, false};
 float sOwnFov[2][4];  // tangents: left, right, down, up
@@ -553,6 +565,58 @@ const float kHudWidthAt1 = 1.45f;  // metres, 1 m away at hud_size 1
 float sHudDistance = 1.0f, sHudSize = 1.0f;
 xm::Vec3 sHudCenter{0.0f, -0.08f, -1.0f};
 float sHudWidth = kHudWidthAt1;
+xm::Mat4 panelModel(xm::Vec3 center, float width, float aspect);
+// In the first-person view the HUD follows the head lazily (updateHudFollow):
+// turned about the vertical by sHudYaw and moved by sHudShift (stage space).
+// Elsewhere both are zero.
+float sHudYaw = 0.0f;
+xm::Vec3 sHudShift{0, 0, 0};
+bool sHudTurning = false, sHudMoving = false;
+xm::Quat hudQuat() { return {0.0f, sinf(sHudYaw * 0.5f), 0.0f, cosf(sHudYaw * 0.5f)}; }
+xm::Mat4 hudModel(float aspect) {
+    return xm::translation(sHudShift) * xm::fromRotation(hudQuat()) * panelModel(sHudCenter, sHudWidth, aspect);
+}
+// The HUD's lazy follow in the first-person view: once the head has
+// turned over kTurnStart from the HUD (about the vertical), the HUD turns
+// after it, eased, until it is within kTurnStop; the same for its place
+// (kMoveStart, kMoveStop metres), so it stays ahead of you as you turn and
+// walk round the room.  Elsewhere it is where it always is.
+void updateHudFollow(const vr::FrameInfo& frame, float dt) {
+    if (!sFirstPersonShown) {
+        sHudYaw = 0.0f;
+        sHudShift = {0, 0, 0};
+        sHudTurning = sHudMoving = false;
+        return;
+    }
+    const float kTurnStart = 0.52f, kTurnStop = 0.035f;  // rad (30, 2 degrees)
+    const float kMoveStart = 0.3f, kMoveStop = 0.03f;    // m
+    const float kHalfLife = 0.2f;                        // s
+    float k = 1.0f - expf(-dt * 0.6931472f / kHalfLife);
+    xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
+    xm::Vec3 f = xm::rotate(frame.eyes[0].orientation, {0.0f, 0.0f, -1.0f});
+    if (f.x * f.x + f.z * f.z > 1e-4f) {  // (not looking straight up or down)
+        float d = remainderf(atan2f(-f.x, -f.z) - sHudYaw, 6.2831853f);
+        if (fabsf(d) > kTurnStart) sHudTurning = true;
+        if (sHudTurning) {
+            sHudYaw += d * k;
+            if (fabsf(d) < kTurnStop) sHudTurning = false;
+        }
+    }
+    xm::Vec3 to = head - sHudShift;
+    if (xm::length(to) > kMoveStart) sHudMoving = true;
+    if (sHudMoving) {
+        sHudShift = sHudShift + to * k;
+        if (xm::length(to) < kMoveStop) sHudMoving = false;
+    }
+}
+
+// A ray in stage space into the HUD's own space (where the panel is at
+// sHudCenter, facing +Z).
+void rayToHud(xm::Vec3* o, xm::Vec3* d) {
+    xm::Quat c = xm::conj(hudQuat());
+    *o = xm::rotate(c, *o - sHudShift);
+    *d = xm::rotate(c, *d);
+}
 void setHudPlace(float distance, float size) {
     sHudDistance = distance;
     sHudSize = size;
@@ -1072,12 +1136,12 @@ void publishCullView(const vr::FrameInfo& frame, const gpu::CameraInfo& cam) {
     }
     sMoveValid = !sVanillaShown;  // vanilla: the game's own camera-relative moves
     if (sFirstPersonShown) {
-        // First person: the stick goes where you look (level).
-        xm::Vec3 f = fwd;
-        f.y = 0.0f;
+        // First person: the stick goes where you look, along the ground
+        // (square to the view's up, Mario's eased).
+        xm::Vec3 f = fwd - sFpUp * xm::dot(fwd, sFpUp);
         if (xm::length(f) > 1e-3f) {
             sMoveForward = xm::normalize(f);
-            sMoveUp = {0, 1, 0};
+            sMoveUp = sFpUp;
             sMoveRight = xm::normalize(xm::cross(sMoveForward, sMoveUp));
             sMoveValid = true;
         }
@@ -1612,9 +1676,12 @@ bool symmetricFov() { return sSymmetricFov; }
 bool spaceWarp() { return sSpaceWarp; }
 bool snapTurn(int dir) {
     if (sFirstPersonShown && dir != 0) {
-        // First person: the world turned round you, 45 degrees.
-        float a = (dir > 0 ? 1.0f : -1.0f) * 0.78539816f;
-        xm::Vec3 f = sFpForward, side = xm::cross(xm::Vec3{0, 1, 0}, f);  // (to the left)
+        // First person: the world turned round you, 45 degrees, always the
+        // way the stick is pushed (invert_camera, on by default, suits the
+        // VR view's turns round Mario, not your own).
+        int stick = sInvertCamera ? -dir : dir;  // > 0: pushed right
+        float a = (stick > 0 ? 1.0f : -1.0f) * 0.78539816f;
+        xm::Vec3 f = sFpForward, side = xm::cross(sFpUp, f);  // (to the left)
         sFpForward = xm::normalize(f * cosf(a) - side * sinf(a));
         return true;
     }
@@ -2207,6 +2274,10 @@ void notePerformance(float appGpuMs, float compositorGpuMs, float gpuUtilization
 
 float renderScale() { return sScale; }
 float hudDistance() { return sHudDistance; }
+void hudPose(xm::Quat* rot, xm::Vec3* shift) {
+    *rot = hudQuat();
+    *shift = sHudShift;
+}
 bool recordReplays() { return sRecordReplays; }
 const std::string& settingsPath() { return sSettingsPath; }
 bool currentRigPose(float out[14]) {
@@ -2493,25 +2564,56 @@ void beginFrame(const FrameInfo& frame) {
         // the runtime's STAGE space: the stage space's y = 0 is the head's
         // height as the session began, and feet there put the eyes at
         // Mario's feet; without one, kEyeHeight below that); the world's up
-        // held as the up (a level horizon), its facing turned only by snap
-        // turns; Mario left out of the eyes.  Jumps carry you with him.
+        // Mario's (against his gravity: the ground under you stays the
+        // floor on a planet, a wall or a ceiling), its facing carried along
+        // as that up turns and otherwise turned only by snap turns; Mario
+        // left out of the eyes.  Jumps carry you with him.  His up eases
+        // in (kUpHalfLife, at most kUpRate) with the turn vignette; a jump
+        // of over kUpSnap at once is a blink.
         const gpu::CameraInfo& cam = r.camera();
         const float kUnit = 0.01f;           // metres a game unit
         const float kCentreToFeet = 70.0f;   // Mario's centre above his feet, game units
         const float kEyeHeight = 1.6f;       // the head over the floor when the runtime has no floor, metres
         xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
-        xm::Vec3 up{0, 1, 0};
+        const float kUpHalfLife = 0.08f;     // s
+        const float kUpRate = 3.14159265f;   // rad/s (180 degrees a second)
+        const float kUpSnap = 1.0472f;       // rad (60 degrees)
+        xm::Vec3 marioUp{cam.playerUp[0], cam.playerUp[1], cam.playerUp[2]};
+        bool hasUp = xm::length(marioUp) > 0.5f;
+        marioUp = hasUp ? xm::normalize(marioUp) : sFpUp;
         float floorY = frame.floorKnown ? frame.floorY : -kEyeHeight;
+        float upTurned = 0.0f;  // rad this update
         if (!fpWas) {
-            xm::Vec3 f{cam.playerFront[0], 0.0f, cam.playerFront[2]};
-            sFpForward = xm::length(f) > 1e-3f ? xm::normalize(f) : xm::Vec3{0, 0, -1};
+            sFpUp = hasUp ? marioUp : xm::Vec3{0, 1, 0};
+            sFpForward = {cam.playerFront[0], cam.playerFront[1], cam.playerFront[2]};
+            squareFpForward();
             sFpOrigin = {head.x, floorY, head.z};
             port_log("vr: first person on: the head %.2f m over the %s floor", head.y - floorY, frame.floorKnown ? "real" : "assumed");
+        } else {
+            float angle = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(sFpUp, marioUp))));
+            if (angle > 1e-4f) {
+                // About the axis between the two ups; for a half turn, about
+                // the view's own right.
+                xm::Vec3 axis = xm::cross(sFpUp, marioUp);
+                axis = xm::length(axis) > 1e-4f ? xm::normalize(axis) : xm::normalize(xm::cross(sFpForward, sFpUp));
+                float step = angle;
+                if (angle > kUpSnap) {
+                    if (sFade <= 0.0f) sFade = 1.0f;  // cut to black and fade back in
+                    port_log("vr: first person: gravity turned %.0f deg at once (a blink)", angle * 57.29578f);
+                } else {
+                    step = fminf(angle * (1.0f - expf(-dt * 0.6931472f / kUpHalfLife)), kUpRate * dt);
+                }
+                sFpUp = xm::normalize(turnAbout(sFpUp, axis, step));
+                sFpForward = turnAbout(sFpForward, axis, step);
+                squareFpForward();
+                upTurned = angle > kUpSnap ? 0.0f : step;
+            }
         }
+        xm::Vec3 up = sFpUp;
         sFpOrigin.y = floorY;  // (a recentre moves the stage space)
         sFirstPersonShown = true;
         gpu::setHidePlayer(true);
-        xm::Vec3 feet = xm::Vec3{cam.player[0], cam.player[1], cam.player[2]} - up * kCentreToFeet;
+        xm::Vec3 feet = xm::Vec3{cam.player[0], cam.player[1], cam.player[2]} - marioUp * kCentreToFeet;
         xm::Vec3 rgt = xm::normalize(xm::cross(sFpForward, up)), back = sFpForward * -1.0f;
         xm::Mat4 rot = xm::Mat4::identity();
         rot.at(0, 0) = rgt.x, rot.at(0, 1) = rgt.y, rot.at(0, 2) = rgt.z;
@@ -2524,7 +2626,10 @@ void beginFrame(const FrameInfo& frame) {
         sVanillaShown = true;  // (rays and culling through sWorldFromStage)
         sRig.valid = false;    // the VR view starts afresh when switched back
         sRig.turnRate = 0.0f;
-        sVignette = 0.0f;
+        // The turn vignette, as the VR view's for its turns.
+        float rate = dt > 1e-4f ? upTurned / dt : 0.0f;
+        float vignette = fminf(1.0f, fmaxf(0.0f, (rate - 0.35f) / 1.15f)) * 0.85f * sVignetteStrength;
+        sVignette += (vignette - sVignette) * fminf(1.0f, dt * (vignette > sVignette ? 12.0f : 4.0f));
         sCutAmount = 0.0f;
         publishCullView(frame, cam);
     } else if (sVrMode && sDevVanilla) {
@@ -2620,6 +2725,7 @@ void beginFrame(const FrameInfo& frame) {
         std::lock_guard<std::mutex> lock(sCullLock);
         sCullValid = false;
     }
+    updateHudFollow(frame, dt);
     // The render scale of what the frame is: the VR view's eyes, or a 3D
     // picture on the screen.
     bool screen3d = !sVrMode && r.hasFrame() && r.camera().valid;
@@ -3041,7 +3147,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
             glDrawArrays(GL_TRIANGLES, 0, 3);
         }
         if (!sUiLayers) {
-            drawPanel(sHud, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), false);
+            drawPanel(sHud, viewProj * hudModel((float)sHud.width / sHud.height), false);
         }
     } else {
         if (sHudOverBlack) {
@@ -3102,7 +3208,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
                       true);
         }
         if (sHudOverBlack && !sUiLayers) {
-            drawPanel(sHud, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), false);
+            drawPanel(sHud, viewProj * hudModel((float)sHud.width / sHud.height), false);
         }
     }
     if (!sUiLayers) {
@@ -3191,7 +3297,7 @@ void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint dept
         // The HUD panel, where it covers the view, stays in the room (unless
         // it is a compositor layer of its own).
         if (!sUiLayers) {
-            motionQuad(sHud.color, viewProj * panelModel(sHudCenter, sHudWidth, (float)sHud.width / sHud.height), 0.3f, still, 0.5f);
+            motionQuad(sHud.color, viewProj * hudModel((float)sHud.width / sHud.height), 0.3f, still, 0.5f);
         }
     } else {
         // No scene depth: the virtual screen in the room, or (a frame the
@@ -3416,6 +3522,7 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         return true;
     }
     if (sVrMode) {
+        rayToHud(&origin, &dir);
         sAimLength = panelDistance(origin, dir, sHudCenter);
         bool hit = rayPanel(origin, dir, sHudCenter, sHudWidth, (float)sHud.width / sHud.height, x, y);
         bool dome = (cam.flags & PORT_GX_CAMERA_MENU) && (cam.flags & (PORT_GX_CAMERA_DOME | PORT_GX_CAMERA_SCENARIO));
@@ -3476,7 +3583,8 @@ UiLayer uiLayer(int which) {
         // area on every refresh, drawn or not.
         l.visible = sUiLayers && (sVrMode || sHudOverBlack) && sHudDraws > 0 && overlayBrightness() > 0.001f;
         l.changed = sHudFresh;
-        l.position = sHudCenter;
+        l.position = sHudShift + xm::rotate(hudQuat(), sHudCenter);
+        l.orientation = hudQuat();
         l.width = sHudWidth;
         l.height = sHudWidth * (float)sHud.height / (float)sHud.width;
         return l;

@@ -1158,9 +1158,20 @@ void updateInput(App& a, XrTime time) {
     // Spin: B or Y, or flicking the right controller like a Wii Remote,
     // produces the acceleration spike the game reads as a remote shake (some
     // objects only answer that one); flicking the left controller shakes the
-    // Nunchuk, which also spins.
+    // Nunchuk, which also spins.  A flick is a sudden change of the
+    // controller's velocity: over kShakeMs it changes by more than
+    // kShakeDv times spinShakeSpeed (a flick's tip turns back within about
+    // a tenth of a second).  Speed alone (until 2026-11-12: over
+    // spinShakeSpeed) took a quick reach of the hand for a shake, often in
+    // the first-person view; a reach speeds up and slows down gradually.
     static int spinFrames = 0, nunSpinFrames = 0;
     static XrTime lastFlick[2] = {0, 0};
+    const int kShakeSamples = 32;
+    const XrTime kShakeNs = 100000000;  // the window (kShakeMs: 100 ms)
+    const float kShakeDv = 1.3f;        // m/s of change per m/s of spinShakeSpeed (3.25 at strength 1)
+    static XrTime sampleAt[2][kShakeSamples] = {};
+    static XrVector3f sampleV[2][kShakeSamples] = {};
+    static int sampleNext[2] = {0, 0};
     if (getBool(a, a.bAction) || getBool(a, a.yAction)) {
         spinFrames = 6;
     }
@@ -1170,10 +1181,20 @@ void updateInput(App& a, XrTime time) {
         vloc.next = &vel;
         if (XR_SUCCEEDED(xrLocateSpace(a.aimSpace[h], a.appSpace, time, &vloc)) && (vel.velocityFlags & XR_SPACE_VELOCITY_LINEAR_VALID_BIT)) {
             const XrVector3f& v = vel.linearVelocity;
-            float speed = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
-            if (speed > vr::spinShakeSpeed() && time - lastFlick[h] > 300000000) {  // m/s; 0.3 s between spins
+            // The largest change from a velocity within the window.
+            float dv = 0.0f;
+            for (int k = 0; k < kShakeSamples; k++) {
+                if (sampleAt[h][k] == 0 || time - sampleAt[h][k] > kShakeNs || sampleAt[h][k] > time) continue;
+                const XrVector3f& u = sampleV[h][k];
+                dv = fmaxf(dv, sqrtf((v.x - u.x) * (v.x - u.x) + (v.y - u.y) * (v.y - u.y) + (v.z - u.z) * (v.z - u.z)));
+            }
+            sampleAt[h][sampleNext[h]] = time;
+            sampleV[h][sampleNext[h]] = v;
+            sampleNext[h] = (sampleNext[h] + 1) % kShakeSamples;
+            if (dv > kShakeDv * vr::spinShakeSpeed() && time - lastFlick[h] > 300000000) {  // 0.3 s between spins
                 (h == 1 ? spinFrames : nunSpinFrames) = 6;
                 lastFlick[h] = time;
+                port_log("vr: shake (%s hand): velocity changed %.1f m/s in 0.1 s", h == 1 ? "right" : "left", dv);
             }
         }
     }

@@ -351,9 +351,11 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Controllers**: your controllers in your hands, with their buttons,
   trigger, grip and stick moving as you press them: *Solid* (the default),
   *Translucent* (a see-through blue shell) or *Off*.
-- **Spin shake strength**: how fast to shake either controller to spin,
-  20% to 160% in steps of 10%. Lower values need a gentler shake. The
-  default, 100%, keeps the original 2.5 m/s threshold. Drag the slider or
+- **Spin shake strength**: how sharp a flick of either controller must be
+  to spin, 20% to 160% in steps of 10%. Lower values need a gentler shake.
+  A flick is the controller's velocity changing suddenly (by 3.25 m/s
+  within 0.1 s at the default, 100%), so moving your hands quickly no
+  longer spins; speed alone counted until 2026-11-12. Drag the slider or
   use − and +; the mark under the slider is the default. Changes apply
   immediately to both controllers; B and Y still spin as usual.
 - **Hold A to skip**: how long to hold A to skip a cutscene or a dialogue,
@@ -383,10 +385,16 @@ rendering, saved like the rest (`dev_*` lines).
   fun: you are Mario, life size (a game unit a centimetre), his feet on
   your real floor (the headset's own floor level) where you stood as you
   switched it on, so you look out from your own height, sitting or
-  standing; the horizon level; the stick goes where you look; the right
-  stick's snap turns turn the world round you; A jumps, and you with him.
-  The controllers, the laser and star bits work as usual; Mario himself is
-  not drawn. A global switch only: never a place's.
+  standing. Up is Mario's (against his gravity), so the ground under you
+  stays the floor on planets, walls and ceilings: it turns smoothly with
+  the turn vignette, and a sudden flip of over 60 degrees is a blink. The
+  stick goes where you look, along the ground; the right stick's snap turns
+  turn you the way it is pushed (whatever *Invert camera* says); A jumps,
+  and you with him. The HUD follows you lazily: once you turn over 30
+  degrees from it, or step 0.3 m away, it eases back in front of you (the
+  settings panel with it). The controllers, the laser and star bits work
+  as usual; Mario himself is not drawn. A global switch only: never a
+  place's.
 
 - **Shadow outline apart** (on): Mario's shadow outline is drawn before
   the eyes' picture instead of in its corner, sparing the GPU a break
@@ -498,8 +506,9 @@ invert_camera = 1
 # Your controllers, drawn in your hands: 1 solid, 2 translucent blue,
 # 0 hidden
 controllers = 1
-# Speed needed to shake either controller to spin, relative to the original
-# 2.5 m/s (0.2 to 1.6; 1 = 100%, the default). Lower needs a gentler shake.
+# How sharp a flick of either controller must be to spin (0.2 to 1.6;
+# 1 = 100%, the default: its velocity changing by 3.25 m/s within 0.1 s).
+# Lower needs a gentler shake.
 spin_shake_strength = 1
 # The game's language, among those the disc has: english, french, german,
 # spanish or italian on the European disc, english, french or spanish on

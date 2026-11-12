@@ -188,6 +188,11 @@ float renderScale();
 float screenPictureScale();
 // The HUD panel's distance, metres (hud_distance).
 float hudDistance();
+// Where the HUD panel (and the settings panel beside it) is placed: its
+// own place (hud_distance ahead of the head as the session began) turned
+// by `rot` about the vertical and moved by `shift`, stage space.  Identity
+// but in the first-person view, where the HUD follows the head lazily.
+void hudPose(xm::Quat* rot, xm::Vec3* shift);
 // Replays: whether each session is recorded (record_replays), and the
 // settings file in use.
 bool recordReplays();

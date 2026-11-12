@@ -61,9 +61,9 @@ xm::Quat mul(xm::Quat a, xm::Quat b) {
 // sticks (sx, sy) for the models' poses.
 void simControllers(xm::Vec3 aimFrom, xm::Vec3 aimDir) {
     static const char* sDir = getenv("PETARI_XRSIM_CONTROLLERS");
-    if (!sDir) return;
+    if (!sDir && !vr::gearShown()) return;  // (the gear demo needs hands, not their models)
     static bool sLoaded = false;
-    if (!sLoaded) {
+    if (!sLoaded && sDir) {
         sLoaded = true;
         const char* names[2] = {"left", "right"};
         for (int h = 0; h < 2; h++) {
@@ -104,6 +104,8 @@ void simControllers(xm::Vec3 aimFrom, xm::Vec3 aimDir) {
         rot.at(0, 1) = y.x, rot.at(1, 1) = y.y, rot.at(2, 1) = y.z;
         rot.at(0, 2) = z.x, rot.at(1, 2) = z.y, rot.at(2, 2) = z.z;
         c.orientation = xm::quatFromMatrix(rot);
+        c.aim = c.orientation;
+        c.aimValid = true;
         c.position = from;
         c.trigger = value("t", 1.0f);
         c.squeeze = value("g", 1.0f);

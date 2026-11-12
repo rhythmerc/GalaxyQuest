@@ -513,6 +513,8 @@ void setControllers(const ControllerState states[2]) {
     sStates[1] = states[1];
 }
 
+const ControllerState& controllerState(int hand) { return sStates[hand == 1 ? 1 : 0]; }
+
 void setControllerModel(int hand, const std::vector<uint8_t>& glb) {
     if (hand < 0 || hand > 1) return;
     sPendingGlb[hand] = glb;

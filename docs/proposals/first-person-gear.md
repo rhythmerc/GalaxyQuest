@@ -57,6 +57,13 @@ one vacuums star bits in, the other shoots them.
     standing 6 mm out under the index finger, like a Touch controller's
     grip button.
   - **The collector only pulls while its trigger is held.**
+  - **Hose grips, not pistol grips** (sheet 8). Mario's tools are
+    appliances, like FLUDD: nothing here should look like a gun. Each
+    device is the nozzle on the end of its tube: the tube comes up
+    through the fist, the grip is a ribbed rubber cuff with a brass collar
+    where the tube goes in, and both devices have the same oval trigger
+    button under the index finger. The shooter's hooked trigger and its
+    guard are gone. `socket_tube` is at the bottom of the grip.
 - **Real star bits in the shooter's chamber**: loose, physically jiggling
   bits that match the game's count, not banded fill meshes. Bits shrink as
   they enter the collector and grow as they leave the shooter (see "Star
@@ -119,9 +126,10 @@ one vacuums star bits in, the other shoots them.
 - Mario wears a rounded canister backpack: original design, with a window
   showing the star bit level, matching the shooter.
 - In first person you never see the pack itself. You see **two springy
-  tubes**, one from each device's back end, running back over your
-  shoulders to it behind you. Holstered devices keep theirs too (at the
-  hips).
+  tubes**, one from the bottom of each device's grip, running back to it
+  behind you. Holstered devices keep theirs too (at the hips). Where they
+  meet the pack (over the shoulders, under the arms or low on the back)
+  is being tried in the headset: the Dev tab's *Gear demo*.
 - The tubes should be drawn by the engine, not modelled: a curve from
   the device's tube socket to a socket on the back, with a little sag and
   lag, its thickness and material from the asset.
@@ -171,9 +179,14 @@ gear will share or extend):
     and those keys by the inputs. Agree the indices with engineering (e.g.
     0 rest/open, 1 grip fist, 2 index curl, 3 thumb down, 4 holding the
     collector, 5 holding the shooter).
-- **Units and axes:** metres, glTF's +Y up. Each held thing's origin is
-  **the controller's grip pose** (OpenXR's grip space; the controllers'
-  own models are drawn at it today). Its axes:
+- **Units and axes:** metres, glTF's +Y up. A **device's** origin is its
+  grip point (the middle of the fist, on the grip's axis) and its axes are
+  the controller's **aim pose's**: -Z the aim, +Y up, +X to the right. The
+  engine puts it at the grip pose's position, turned to the aim pose, so
+  it points where the hand's pointer points whatever the runtime's grip
+  orientation is. A **glove's** origin is the controller's grip pose
+  (OpenXR's grip space; the controllers' own models are drawn at it
+  today). Its axes:
   - -Z runs through the tube the closed fingers make, from the little
     finger towards the thumb;
   - +X is normal to the palm: away from it on the left hand, into it on
@@ -192,10 +205,8 @@ gear will share or extend):
   - `chamber_floor` (shooter): the floor's sphere, the same way.
   - `chamber_in`, `chamber_out` (shooter): the feed port and the drain,
     each aiming (-Z) the way a bit travels through it.
-  - `trigger` (shooter): the trigger's mesh, its origin at the pivot; it
-    turns about its own X.
-  - `trigger` (collector): the button's mesh; it pushes in along its own
-    +Z, about 4 mm.
+  - `trigger` (both devices): the button's mesh; it pushes in along its
+    own +Z, about 4 mm.
   - `fan` (collector): the fan's mesh; it spins about its own Z.
   - `scope_lens` (both devices): the lens's centre, looking along -Z.
   - `window_fill` (backpack): a node scaled 0..1 on Y for the fill level.
@@ -219,10 +230,9 @@ gear will share or extend):
   - `starbit_small.glb`, the pod-sized bit.
   - Put them in `platform/data/gear/` with a short README of the node names
     and pose indices.
-- **Tools:** there's no Blender on this machine (and no trimesh or
-  pygltflib in the `melee-xr` distrobox). The session needs to install
-  Blender (headless `blender -b -P script.py` works for scripted
-  modelling and GLB export) or bring its own pipeline.
+- **Tools:** Blender 4.5 LTS, headless, under `~/.local/opt` on the host
+  (not in the `melee-xr` distrobox). `tools/gear/*.py` build the models:
+  `platform/data/gear/README.md` has the commands.
 
 ## Engineering (after the assets)
 

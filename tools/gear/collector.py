@@ -24,10 +24,10 @@ RING_X, RING_R = -107.5, 56.5           # the ring's section: its centre, 13 x 9
 THROAT_X, THROAT_R = -40.0, 23.5
 FAN_X = -47.0
 SCOPE_C = Vector((-92.0, 0.0, 73.0))    # just behind the lip, on a saddle that hugs the bell
-HANDLE_TOP = Vector((19.0, 0.0, -16.0))
-HANDLE_BOTTOM = Vector((33.0, 0.0, -121.0))
-GRIP_ORIGIN = Vector((27.0, 0.0, -70.0))
-BUTTON_Z = -42.0                        # the trigger button's centre, under the index finger
+HANDLE_TOP = Vector((19.0, 0.0, -16.0))    # the hose grip: the tube leaves at its bottom
+HANDLE_BOTTOM = Vector((34.0, 0.0, -127.0))
+GRIP_ORIGIN = Vector((26.7, 0.0, -73.0))   # the middle of the fist, on the handle's axis
+BUTTON_Z = -42.0                           # the trigger button's centre, under the index finger
 
 
 def cubic(p0, p1, p2, p3, n):
@@ -76,31 +76,10 @@ def build():
     for part in fan:
         part["gear_node"] = "fan"
     parts += fan
-    # Tube socket at the back.
-    parts.append(g.lathe("socket", [(52, 13), (56, 15), (68, 15), (69, 14), (69, 9.5), (62, 9.5), (62, 0)],
-                         "brass", segs=16))
-    # Handle: sized for a gloved hand, four 22 mm fingers below the barrel.
-    axis = (HANDLE_BOTTOM - HANDLE_TOP).normalized()
-    fwd = Vector((0, 1, 0)).cross(axis).normalized()
-    rings = []
-    for t, k in ((-0.1, 1.0), (0.5, 1.0), (0.92, 1.04), (0.97, 0.92), (1.0, 0.6)):
-        c = HANDLE_TOP + (HANDLE_BOTTOM - HANDLE_TOP) * t
-        rings.append(g.ellipse_ring(c, fwd, (0, 1, 0), 17.0 * k, 14.0 * k, 14))
-    parts.append(g.loft("handle", rings, "grip", cap_end="fan", cap_start="fan"))
-    # Trigger: an oval button standing out of the grip's front, in a brass bezel. The button
-    # is a node of its own: push it in along its +Z.
-    t = (BUTTON_Z - HANDLE_TOP.z) / (HANDLE_BOTTOM.z - HANDLE_TOP.z)
-    face = HANDLE_TOP + (HANDLE_BOTTOM - HANDLE_TOP) * t + fwd * 17.0
-
-    def oval(out, long, wide):
-        return g.ellipse_ring(face + fwd * out, axis, (0, 1, 0), long, wide, 12)
-
-    parts.append(g.loft("bezel", [oval(-6, 15.5, 9.5), oval(1.0, 15.5, 9.5), oval(1.6, 15, 9), oval(1.6, 13.2, 7.2)],
-                        "brass"))
-    button = g.loft("button", [oval(-2, 13, 7), oval(4, 13, 7), oval(5.6, 10.5, 5.2)], "dark",
-                    cap_end=tuple(face + fwd * 6.2))
-    button["gear_node"] = "trigger"
-    parts.append(button)
+    # The hose grip: a ribbed cuff on the end of the pack's tube, with the trigger button
+    # (a node of its own: push it in along its +Z).
+    grip, button_pivot, grip_axis = g.hose_grip(HANDLE_TOP, HANDLE_BOTTOM, BUTTON_Z)
+    parts += grip
     # Scope: a stub just behind the lip. Its base, in the bell's cream, runs down and hugs the bell.
     sx0, sx1 = SCOPE_C.x - 11, SCOPE_C.x + 11
     place = lambda p: (p[0], p[1] + SCOPE_C.y, p[2] + SCOPE_C.z)  # noqa: E731
@@ -128,11 +107,11 @@ def build():
 
     nodes = [
         g.empty("intake", (MOUTH_X, 0, 0), forward=(-1, 0, 0)),
-        g.empty("socket_tube", (69, 0, 0), forward=(1, 0, 0)),
+        g.empty("socket_tube", HANDLE_BOTTOM, forward=grip_axis),
         g.empty("scope_lens", (sx0 + 1, SCOPE_C.y, SCOPE_C.z), forward=(-1, 0, 0)),
         g.empty("holster", (0, 0, 0), forward=(-1, 0, 0)),
     ]
-    pivots = {"fan": (Vector((FAN_X, 0, 0)), Vector((-1, 0, 0))), "trigger": (face, fwd)}
+    pivots = {"fan": (Vector((FAN_X, 0, 0)), Vector((-1, 0, 0))), "trigger": button_pivot}
     return parts, nodes, pivots
 
 
@@ -150,8 +129,7 @@ def main():
         g.render_view(cam, "front", (-900, 0, -25), mid, ortho=260, prefix="collector")
         g.render_view(cam, "under", (-300, -260, -220), (-10, 0, -40), prefix="collector")
         g.render_view(cam, "grip", (-170, -150, -60), (15, 0, -60), lens=70, prefix="collector")
-    to_grip = g.grip_matrix(GRIP_ORIGIN, HANDLE_BOTTOM, HANDLE_TOP)
-    g.export_glb("collector", parts, nodes, to_grip, pivots=pivots)
+    g.export_glb("collector", parts, nodes, g.aim_matrix(GRIP_ORIGIN), pivots=pivots)
 
 
 main()

@@ -1523,6 +1523,9 @@ vr::Setting sSettings[] = {
     {"dev_flight_follow", 0.0f, 1.0f, 0.0f, FLAG(sDevFlightFollow)},
     {"gravity_smooth", 0.0f, 1.0f, 0.0f, FLAG(sGravitySmooth)},
     {"dev_first_person", 0.0f, 1.0f, 0.0f, FLAG(sDevFirstPerson)},
+    // The first-person gear demo (vr_gear.cpp) and its hose route.
+    {"dev_gear", 0.0f, 1.0f, 0.0f, [] { return vr::gearShown() ? 1.0f : 0.0f; }, [](float x) { vr::gearSetShown(x != 0.0f); }},
+    {"dev_gear_hose", 1.0f, 3.0f, 1.0f, [] { return (float)vr::gearRoute(); }, [](float x) { vr::gearSetRoute((int)lroundf(x)); }},
     {"dev_vanilla_camera", 0.0f, 1.0f, 0.0f, FLAG(sDevVanilla)},
     {"hud_distance", 0.5f, 5.0f, 0.0f, [] { return sHudDistance; }, [](float x) { setHudPlace(x, sHudSize); }},
     {"hud_size", 0.5f, 2.0f, 0.0f, [] { return sHudSize; }, [](float x) { setHudPlace(sHudDistance, x); }},
@@ -3216,7 +3219,11 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         setupDraw(viewProj);
         editorDraw(viewProj);
     }
-    if (sControllerStyle == 1) {
+    if (gearShown()) {
+        // The gear demo: the collector and the shooter in the hands, in
+        // place of the controllers.
+        gearDraw(frame, viewProj, ei.position);
+    } else if (sControllerStyle == 1) {
         drawControllers(viewProj, ei.position, kControllersSolid);
     } else if (sControllerStyle == 2) {
         drawControllers(viewProj, ei.position, kControllersDepth);
@@ -3316,7 +3323,7 @@ void renderMotion(int eye, const FrameInfo& frame, GLuint motionTex, GLuint dept
     // The controllers, drawn over everything in the eye image: in front of
     // the scene's depth here too (it is well away from the hands), moving
     // with the hands (tagged as fixed in the room).
-    if (sControllerStyle > 0) {
+    if (sControllerStyle > 0 && !gearShown()) {
         drawControllersMotion(viewProj, prevViewProj, 0.5f);
     }
     glDisable(GL_DEPTH_TEST);

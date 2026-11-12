@@ -41,6 +41,17 @@ def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+def swatch_linear(name):
+    """A swatch's colour in linear light: the vertex colour (COLOR_0) the GLBs also carry,
+    for a renderer that doesn't read the texture."""
+    hexc = dict(PALETTE)[name]
+    out = []
+    for k in (1, 3, 5):
+        c = int(hexc[k:k + 2], 16) / 255.0
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return (out[0], out[1], out[2], 1.0)
+
+
 def swatch_uv(name):
     i = [n for n, _ in PALETTE].index(name)
     return ((i % PALETTE_GRID + 0.5) / PALETTE_GRID, (i // PALETTE_GRID + 0.5) / PALETTE_GRID)
@@ -114,11 +125,13 @@ def _finish(bm, name, swatch, kind, smooth, sharp_deg, inward=False, toward=None
     if side < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
     uv = bm.loops.layers.uv.new("UVMap")
-    su = swatch_uv(swatch)
+    col = bm.loops.layers.float_color.new("Col")
+    su, sc = swatch_uv(swatch), swatch_linear(swatch)
     for f in bm.faces:
         f.smooth = smooth
         for loop in f.loops:
             loop[uv].uv = su
+            loop[col] = sc
     if smooth:
         lim = math.radians(sharp_deg)
         for e in bm.edges:
@@ -234,6 +247,44 @@ def carve(obj, cutter, drop=None, sharp_deg=35):
     bm.to_mesh(obj.data)
     bm.free()
     return obj
+
+
+def hose_grip(top, bottom, button_z, collar=10.0):
+    """The grip both devices share: a ribbed rubber cuff on the end of the pack's tube, a
+    brass collar where the tube goes in, and an oval trigger button under the index
+    finger. top and bottom are the handle's axis (mm); the tube leaves at bottom.
+    Returns the parts (the button tagged for a "trigger" node) and that node's pivot."""
+    top, bottom = Vector(top), Vector(bottom)
+    axis = (bottom - top).normalized()
+    length = (bottom - top).length
+    fwd = Vector((0, 1, 0)).cross(axis).normalized()
+
+    def ring(s, k):
+        return ellipse_ring(top + axis * s, fwd, (0, 1, 0), 17.0 * k, 14.0 * k, 12)
+
+    s_button = (button_z - top.z) / axis.z
+    cuff_end = length - collar
+    stations = [(-8.0, 1.0), (s_button + 20.0, 1.0)]
+    s = s_button + 24.0
+    while s + 9.0 <= cuff_end:
+        stations += [(s, 1.0), (s + 3.0, 1.07), (s + 6.0, 1.07)]
+        s += 11.0
+    stations.append((cuff_end, 1.0))
+    parts = [loft("cuff", [ring(s, k) for s, k in stations], "grip", cap_start="fan", cap_end="fan")]
+    parts.append(loft("cuff_collar", [ring(cuff_end - 1.0, 1.0), ring(cuff_end - 1.0, 1.1), ring(length - 1.5, 1.1),
+                                      ring(length, 1.03), ring(length, 0.6)], "brass", cap_end="fan"))
+    face = top + axis * s_button + fwd * 17.0
+
+    def oval(out, long, wide):
+        return ellipse_ring(face + fwd * out, axis, (0, 1, 0), long, wide, 12)
+
+    parts.append(loft("bezel", [oval(-6, 15.5, 9.5), oval(1.0, 15.5, 9.5), oval(1.6, 15, 9), oval(1.6, 13.2, 7.2)],
+                      "brass"))
+    button = loft("button", [oval(-2, 13, 7), oval(4, 13, 7), oval(5.6, 10.5, 5.2)], "dark",
+                  cap_end=tuple(face + fwd * 6.2))
+    button["gear_node"] = "trigger"
+    parts.append(button)
+    return parts, (face, fwd), axis
 
 
 def capsule_profile(x0, x1, r, n=8):
@@ -408,6 +459,18 @@ def grip_matrix(grip_origin, handle_bottom, handle_top):
     return rot @ Matrix.Translation(-Vector(grip_origin) * MM)
 
 
+def aim_matrix(grip_origin):
+    """Design frame (mm) -> the GLB's frame for a held device, as a Blender-space matrix.
+
+    The origin is the grip point (the middle of the fist, on the handle's axis). The axes
+    are the controller's aim pose's: -Z the aim, +Y up, +X to the right. The engine puts
+    the device at the grip pose's position, turned to the aim pose: what must line up is
+    where it points, and how a runtime's grip is turned against its aim isn't ours to
+    choose."""
+    rot = Matrix(((0, 1, 0), (-1, 0, 0), (0, 0, 1))).to_4x4()
+    return rot @ Matrix.Translation(-Vector(grip_origin) * MM)
+
+
 def export_glb(name, parts, nodes, to_grip, pivots=None):
     """Join parts by material kind, bake into the grip frame and write <name>.glb.
     pivots: {node: point_mm or (point_mm, forward)}. Parts tagged obj["gear_node"] = node
@@ -460,8 +523,12 @@ def export_glb(name, parts, nodes, to_grip, pivots=None):
         o.select_set(True)
     os.makedirs(GEAR_DIR, exist_ok=True)
     path = os.path.join(GEAR_DIR, f"{name}.glb")
+    for o in out:
+        if o.type == "MESH" and "Col" in o.data.color_attributes:
+            o.data.color_attributes.active_color = o.data.color_attributes["Col"]
+            o.data.color_attributes.render_color_index = o.data.color_attributes.find("Col")
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
                               export_apply=True, export_animations=False, export_cameras=False,
-                              export_lights=False)
+                              export_lights=False, export_vertex_color="ACTIVE")
     print(f"[gear] wrote {path}: {triangles(out)} triangles")
     return path

@@ -395,6 +395,16 @@ rendering, saved like the rest (`dev_*` lines).
   settings panel with it). The controllers, the laser and star bits work
   as usual; Mario himself is not drawn. A global switch only: never a
   place's.
+- **Gear demo** (off; developer builds): the first-person gear to try in
+  your hands, in place of the controllers: the star bit collector in the
+  left, the shooter in the right, each on a hose from the bottom of its
+  grip to a pack behind you (not drawn). The left trigger spins the
+  collector's fan and lights its ring; the right takes a star bit out of
+  the shooter's chamber, and the bits in it slosh as you move. It changes
+  nothing in the game. **Hose route** moves where the hoses meet the pack:
+  over the shoulders, under the arms or low on the back.
+  `platform/data/gear/README.md` has how to send new models and numbers
+  to it while it runs.
 
 - **Shadow outline apart** (on): Mario's shadow outline is drawn before
   the eyes' picture instead of in its corner, sparing the GPU a break

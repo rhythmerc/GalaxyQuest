@@ -331,9 +331,12 @@ struct ControllerState {
     bool button1 = false, button2 = false;  // A / X, B / Y
     bool menu = false;                      // the left controller's menu button
     float stickX = 0.0f, stickY = 0.0f;     // -1..1, up is +y
+    bool aimValid = false;
+    xm::Quat aim{0.0f, 0.0f, 0.0f, 1.0f};   // the aim pose's orientation, stage space (-Z the ray)
 };
 // Each input update: hand 0 left, 1 right.
 void setControllers(const ControllerState states[2]);
+const ControllerState& controllerState(int hand);
 // The runtime's model (GLB) for a hand; empty: none.  Parsed on the GL
 // thread at the next draw.
 void setControllerModel(int hand, const std::vector<uint8_t>& glb);
@@ -357,6 +360,18 @@ void setUiLayerImage(int which, GLuint texture);
 // seen from `eye`) takes kControllersDepth, then kControllersTranslucent.
 enum ControllerPass { kControllersSolid, kControllersDepth, kControllersTranslucent };
 void drawControllers(const xm::Mat4& viewProj, xm::Vec3 eye, ControllerPass pass);
+
+// The first-person gear demo (vr_gear.cpp; the Dev tab's dev_gear): the
+// collector and the shooter in the hands in place of the controllers'
+// models, on hoses to a pack behind the player.  gearDraw: as
+// drawControllers, once an eye; the first call of a frame moves it all on.
+// The hose route: 1 over the shoulders, 2 under the arms, 3 low on the back.
+void gearSetShown(bool shown);
+bool gearShown();
+void gearSetRoute(int route);
+int gearRoute();
+const char* gearRouteName(int route);
+void gearDraw(const FrameInfo& frame, const xm::Mat4& viewProj, xm::Vec3 eye);
 
 // Maps a controller aim ray (stage space) to the Wii pointer (-1..1); false
 // while it is off the screen (in play: also while the grip is not held, see

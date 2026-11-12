@@ -1060,6 +1060,21 @@ void updateInput(App& a, XrTime time) {
         c.menu = h == 0 && getBool(a, a.menuAction);
         c.stickX = sticks[h].x;
         c.stickY = sticks[h].y;
+        XrSpaceLocation al{XR_TYPE_SPACE_LOCATION};
+        c.aimValid = XR_SUCCEEDED(xrLocateSpace(a.aimSpace[h], a.appSpace, time, &al)) && (al.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT);
+        c.aim = {al.pose.orientation.x, al.pose.orientation.y, al.pose.orientation.z, al.pose.orientation.w};
+        // Once a hand: how this runtime turns the grip pose against the aim
+        // pose and where the aim's origin is in the grip's frame (for fitting
+        // the first-person gear and gloves to the hand).
+        static bool sLogged[2] = {false, false};
+        if (c.tracked && c.aimValid && !sLogged[h]) {
+            sLogged[h] = true;
+            xm::Quat g = xm::conj(c.orientation);
+            xm::Vec3 ray = xm::rotate(g, xm::rotate(c.aim, {0.0f, 0.0f, -1.0f})), up = xm::rotate(g, xm::rotate(c.aim, {0.0f, 1.0f, 0.0f}));
+            xm::Vec3 from = xm::rotate(g, xm::Vec3{al.pose.position.x, al.pose.position.y, al.pose.position.z} - c.position);
+            port_log("vr: hand %d: in the grip pose's frame the aim ray is %.3f %.3f %.3f, its up %.3f %.3f %.3f, its origin %.3f %.3f %.3f m", h,
+                     ray.x, ray.y, ray.z, up.x, up.y, up.z, from.x, from.y, from.z);
+        }
     }
     vr::setControllers(hands);
 

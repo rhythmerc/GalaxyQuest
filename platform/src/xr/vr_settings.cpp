@@ -148,6 +148,9 @@ float languageGet() { return (float)port_language_wanted(); }
 void languageSet(float value) { port_language_set(port_language_name((int)lroundf(value))); }
 void languageFile(char* out, size_t size) { snprintf(out, size, "%s", port_language_name(port_language_wanted())); }
 
+bool gearOn() { return vr::gearShown(); }
+void gearRouteText(float value, char* out, size_t size) { snprintf(out, size, "%s", vr::gearRouteName((int)lroundf(value))); }
+
 void controllerStyleText(float value, char* out, size_t size) {
     int v = (int)lroundf(value);
     snprintf(out, size, "%s", v <= 0 ? "Off" : v == 1 ? "Solid" : "Translucent");
@@ -272,6 +275,9 @@ const Item kDevItems[] = {
     {"dev_pointer_brightness", "Brightness", "Of the pointer's colour", kStepper, 0.1f, 1.0f, 0.05f, "%.2f", pointerTinted},
     {"dev_vanilla_camera", "Vanilla camera", "Your view is the game's camera, unchanged", kSwitch},
     {"dev_first_person", "First person", "Rough, for fun: you are Mario, life size", kSwitch},
+    {"dev_gear", "Gear demo", "The collector and the shooter in your hands, on hoses", kSwitch},
+    {"dev_gear_hose", "Hose route", "Where the hoses meet the pack behind you", kStepper, 1.0f, 3.0f, 1.0f, nullptr, gearOn, nullptr, nullptr,
+     gearRouteText},
 };
 // (The camera's values, and where each place has its own, are in the camera
 // editor: a long press of the Menu button, vr_editor.cpp.)

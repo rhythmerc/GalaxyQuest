@@ -141,6 +141,27 @@ if(NOT VR_CAMERA_INC_OLD STREQUAL VR_CAMERA_INC)
   file(WRITE ${VR_CAMERA_INC_PATH} "${VR_CAMERA_INC}")
 endif()
 
+# The first-person gear's models (platform/data/gear/*.glb, built by tools/gear),
+# compiled in as byte arrays (platform/src/xr/vr_gear.cpp); a newer GLB
+# reconfigures.
+set(GEAR_INC "")
+foreach(piece collector shooter starbit_small)
+  set(GEAR_FILE ${CMAKE_SOURCE_DIR}/platform/data/gear/${piece}.glb)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GEAR_FILE})
+  file(READ ${GEAR_FILE} GEAR_HEX HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," GEAR_BYTES "${GEAR_HEX}")
+  string(APPEND GEAR_INC "const unsigned char kGear_${piece}[] = {${GEAR_BYTES}};\n")
+endforeach()
+set(GEAR_INC_PATH ${CMAKE_BINARY_DIR}/generated/gear_default.inc)
+if(EXISTS ${GEAR_INC_PATH})
+  file(READ ${GEAR_INC_PATH} GEAR_INC_OLD)
+else()
+  set(GEAR_INC_OLD "")
+endif()
+if(NOT GEAR_INC_OLD STREQUAL GEAR_INC)
+  file(WRITE ${GEAR_INC_PATH} "${GEAR_INC}")
+endif()
+
 add_library(game SHARED $<TARGET_OBJECTS:decomp> ${PLATFORM_SRCS})
 target_include_directories(game PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_include_directories(game PRIVATE ${DECOMP_INCLUDES})

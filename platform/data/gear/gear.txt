@@ -1,0 +1,37 @@
+# Tuning for the gear demo (platform/src/xr/vr_gear.cpp; the Dev tab's "Gear demo").
+# Copy this to out/gear/gear.txt, uncomment and change what you want to try, and
+# send it with tools/gear/push.sh tuning. The game reads it again within a second.
+# A line here overrides the number for every hose route; the routes' own values
+# are in the comments (1 over the shoulders / 2 under the arms / 3 low on the back).
+
+# The devices against the hand: tipped about their own side-to-side axis
+# (degrees, + lifts the nose) and moved along their own axes (metres).
+#device_pitch = 0
+#device_right = 0
+#device_up = 0
+#device_back = 0
+
+# The hose. With hose_slack above 0 its length is that many times the straight
+# distance from the grip to the pack, between hose_shortest and hose_length;
+# with 0 it is always hose_length.
+#hose_radius = 0.014
+#hose_length = 1.0        # 1.0 / 0.85 / 0.95
+#hose_slack = 1.25
+#hose_shortest = 0.45
+#hose_gravity = 4.0       # m/s2
+#hose_stiffness = 0.25    # 0 a rope .. 1 a rod
+#hose_damping = 3.0       # per second
+
+# Each hose's socket on the pack, from the point under your head: metres down
+# from the eyes, back from the neck, and out to that hand's side.
+#pack_down = 0.17         # 0.17 / 0.42 / 0.58
+#pack_back = 0.19         # 0.19 / 0.14 / 0.12
+#pack_apart = 0.085       # 0.085 / 0.15 / 0.12
+# The direction the hose leaves the socket in: out to its side, up, back.
+#pack_dir_out = 0.15      # 0.15 / 1.0 / 0.6
+#pack_dir_up = 1.0        # 1.0 / -0.2 / -0.8
+#pack_dir_back = 0.1      # 0.1 / -0.2 / 0.0
+
+#body_follow = 0.5        # the pack turning after your head: half-life, seconds
+#collide = 1              # 0: the hoses may pass through your head and body
+#bits = 60                # star bits in the shooter's chamber

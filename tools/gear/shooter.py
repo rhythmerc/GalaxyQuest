@@ -4,7 +4,7 @@
 
 Writes platform/data/gear/shooter.glb and starbit_small.glb; with --render, turnaround
 views in out/gear/. Design frame as in gearlib: aims along -X, +Z up, millimetres, the
-body's axis on the X axis. Numbers come from the concept sheet's side view (sheet 5).
+body's axis on the X axis. Numbers come from the concept sheet's side view (sheet 9).
 """
 
 import math
@@ -29,10 +29,10 @@ BIT_R = 5.0                             # pod-sized star bit (collision radius)
 POD_CAPACITY = 60
 MUZZLE_X = -108.0
 SCOPE_C = Vector((-53.0, -45.0, 24.0))  # beside the nose, on the side nearer the face
-HANDLE_TOP = Vector((26.0, 0.0, -18.0))
-HANDLE_BOTTOM = Vector((40.0, 0.0, -127.0))
-GRIP_ORIGIN = Vector((35.0, 0.0, -80.0))
-TRIGGER_PIVOT = Vector((-2.0, 0.0, -29.0))
+HANDLE_TOP = Vector((26.0, 0.0, -18.0))      # the hose grip: the tube leaves at its bottom
+HANDLE_BOTTOM = Vector((41.0, 0.0, -129.0))
+GRIP_ORIGIN = Vector((33.7, 0.0, -75.0))     # the middle of the fist, on the handle's axis
+BUTTON_Z = -45.0                             # the trigger button's centre, under the index finger
 
 
 def on_bowl(x):
@@ -65,10 +65,6 @@ def dome_point(theta, phi):
     return (DOME_C.x + DOME_R * math.cos(theta) * math.cos(phi),
             DOME_C.y + DOME_R * math.cos(theta) * math.sin(phi),
             DOME_C.z + DOME_R * math.sin(theta))
-
-
-def quad(p0, p1, p2, t):
-    return (1 - t) ** 2 * Vector(p0) + 2 * t * (1 - t) * Vector(p1) + t * t * Vector(p2)
 
 
 def chamber_floor():
@@ -138,35 +134,10 @@ def build():
     parts.append(g.lathe("muzzle_ring", [(-93, 9), (-93, 12.5), (-95.5, 15.3), (-100.5, 16), (-105.5, 15.3),
                                          (MUZZLE_X, 12.5), (MUZZLE_X, PORT_R)], "coral", "gear_glow", segs=16))
     parts.append(g.lathe("bore", [(MUZZLE_X, PORT_R), (-74, PORT_R), (-74, 0)], "dark", segs=16, inward=True))
-    # Tube socket at the back.
-    parts.append(g.lathe("socket", [(58, 13), (62, 14.5), (75, 14.5), (76, 13.5), (76, 9.5), (68, 9.5), (68, 0)],
-                         "brass", segs=16))
-    # Handle: an oval section along the raked axis, rounded off at the bottom.
-    axis = (HANDLE_BOTTOM - HANDLE_TOP).normalized()
-    fwd = Vector((0, 1, 0)).cross(axis).normalized()
-    rings = []
-    for t, k in ((-0.1, 1.0), (0.5, 1.0), (0.92, 1.04), (0.97, 0.92), (1.0, 0.6)):
-        c = HANDLE_TOP + (HANDLE_BOTTOM - HANDLE_TOP) * t
-        rings.append(g.ellipse_ring(c, fwd, (0, 1, 0), 17.0 * k, 14.0 * k, 14))
-    parts.append(g.loft("handle", rings, "grip", cap_end="fan", cap_start="fan"))
-    # Trigger guard: a flat strap from under the nose round to the handle's front. It leaves
-    # 44 x 30 mm inside, for a gloved finger ahead of the trigger.
-    guard = g.bezier((-38, 0, -25), (-46, 0, -50), (-36, 0, -62), (-17, 0, -62), 7) + [Vector((22, 0, -62))]
-    parts.append(g.tube_along("guard", guard, 1.0, "grip", segs=8, squash=(3.5, 6.5)))
-    # Trigger: hooks forward, its own node so it can follow the index finger.
-    rings = []
-    for i in range(7):
-        t = i / 6
-        front = quad((-8, 0, -25), (0, 0, -42), (-11, 0, -51), t)
-        back = quad((6, 0, -25), (10, 0, -47), (-6, 0, -55), t)
-        mid = (front + back) / 2
-        w = 4.5 * (1 - 0.3 * t)
-        rings.append([tuple(front + Vector((0, -w, 0))), tuple(front + Vector((0, w, 0))),
-                      tuple(mid + Vector((0, w * 1.4, 0))), tuple(back + Vector((0, w, 0))),
-                      tuple(back + Vector((0, -w, 0))), tuple(mid + Vector((0, -w * 1.4, 0)))])
-    trigger = g.loft("trigger", rings, "brass", cap_start="fan", cap_end="fan")
-    trigger["gear_node"] = "trigger"
-    parts.append(trigger)
+    # The hose grip: a ribbed cuff on the end of the pack's tube, with the trigger button.
+    # (No hooked trigger and no guard: nothing here should look like a pistol.)
+    grip, button_pivot, grip_axis = g.hose_grip(HANDLE_TOP, HANDLE_BOTTOM, BUTTON_Z)
+    parts += grip
     # Chamber glass: the part of the ball above the body, with a brass rim where they meet.
     segs, rows = 24, 6
     thetas = [dome_rim_theta(2 * math.pi * i / segs) for i in range(segs)]
@@ -192,7 +163,7 @@ def build():
 
     nodes = [
         g.empty("muzzle", (MUZZLE_X, 0, 0), forward=(-1, 0, 0)),
-        g.empty("socket_tube", (76, 0, 0), forward=(1, 0, 0)),
+        g.empty("socket_tube", HANDLE_BOTTOM, forward=grip_axis),
         g.empty("scope_lens", (sx0 + 1, SCOPE_C.y, SCOPE_C.z), forward=(-1, 0, 0)),
         g.empty("holster", (0, 0, 0), forward=(-1, 0, 0)),
         g.empty("chamber", DOME_C, scale=(DOME_R,) * 3),         # unit sphere -> the glass ball
@@ -200,7 +171,7 @@ def build():
         g.empty("chamber_in", FEED, forward=BOWL_C - FEED),      # aims the way a refill arrives
         g.empty("chamber_out", DRAIN, forward=DRAIN - BOWL_C),   # aims the way a shot leaves
     ]
-    return parts, nodes
+    return parts, nodes, {"trigger": button_pivot}
 
 
 def settle_bits(count, seed=7, steps=900):
@@ -268,7 +239,7 @@ def main():
     args = g.script_args()
     bits = int(args[args.index("--bits") + 1]) if "--bits" in args else POD_CAPACITY
     g.reset_scene()
-    parts, nodes = build()
+    parts, nodes, pivots = build()
     print(f"[gear] shooter: {g.triangles(parts)} triangles in {len(parts)} parts")
     if "--render" in args:
         cam = g.setup_render()
@@ -284,8 +255,7 @@ def main():
         g.render_view(cam, "front", (-900, 0, -22), mid, ortho=250, prefix="shooter")
         g.render_view(cam, "under", (-260, -300, -200), (-10, 0, -30), prefix="shooter")
         remove_render_bits()
-    to_grip = g.grip_matrix(GRIP_ORIGIN, HANDLE_BOTTOM, HANDLE_TOP)
-    g.export_glb("shooter", parts, nodes, to_grip, pivots={"trigger": TRIGGER_PIVOT})
+    g.export_glb("shooter", parts, nodes, g.aim_matrix(GRIP_ORIGIN), pivots=pivots)
     # The pod-sized bit, white: the engine tints each instance.
     g.reset_scene()
     bit = g.star_bit("starbit_small", BIT_R, "white")

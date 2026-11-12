@@ -321,11 +321,8 @@ def star_bit(name, radius, swatch, kind="gear"):
     return _finish(bm, name, swatch, kind, False, 35)
 
 
-def empty(name, pos, forward=None, scale=None):
-    """A named node. forward (design frame) becomes the node's -Z in the GLB; +Z stays up."""
-    e = bpy.data.objects.new(name, None)
-    e.empty_display_size = 0.01
-    bpy.context.scene.collection.objects.link(e)
+def node_matrix(pos, forward=None, scale=None):
+    """A node's place in the design frame. forward becomes its -Z in the GLB; +Z stays up."""
     if forward is None:
         m = Matrix.Identity(4)
     else:
@@ -337,7 +334,15 @@ def empty(name, pos, forward=None, scale=None):
     m.translation = Vector(pos) * MM
     if scale is not None:
         m = m @ Matrix.Diagonal(Vector((scale[0] * MM, scale[1] * MM, scale[2] * MM, 1.0)))
-    e.matrix_world = m
+    return m
+
+
+def empty(name, pos, forward=None, scale=None):
+    """A named node (see node_matrix)."""
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_size = 0.01
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = node_matrix(pos, forward, scale)
     return e
 
 
@@ -405,8 +410,10 @@ def grip_matrix(grip_origin, handle_bottom, handle_top):
 
 def export_glb(name, parts, nodes, to_grip, pivots=None):
     """Join parts by material kind, bake into the grip frame and write <name>.glb.
-    pivots: {node: point_mm}. Parts tagged obj["gear_node"] = node become that mesh node
-    of their own, with its origin at the point, so the engine can turn it."""
+    pivots: {node: point_mm or (point_mm, forward)}. Parts tagged obj["gear_node"] = node
+    become that mesh node of their own, with its origin at the point, so the engine can
+    move it. With a forward the node is turned like an empty (-Z along forward); without,
+    it keeps the grip frame's axes."""
     for o in bpy.context.selected_objects:
         o.select_set(False)
     root = bpy.data.objects.new(name, None)
@@ -434,9 +441,13 @@ def export_glb(name, parts, nodes, to_grip, pivots=None):
         obj.matrix_world = to_grip @ obj.matrix_world
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         if not suffix:
-            at = to_grip @ (Vector(pivots[kind]) * MM)
-            obj.data.transform(Matrix.Translation(-at))
-            obj.matrix_world = Matrix.Translation(at)
+            pivot = pivots[kind]
+            if isinstance(pivot, tuple) and len(pivot) == 2:
+                world = to_grip @ node_matrix(*pivot)
+            else:
+                world = Matrix.Translation(to_grip @ (Vector(pivot) * MM))
+            obj.data.transform(world.inverted())
+            obj.matrix_world = world
         obj.parent = root
         out.append(obj)
     for e in nodes:

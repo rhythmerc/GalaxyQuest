@@ -49,6 +49,10 @@ one vacuums star bits in, the other shoots them.
       other three below;
     - the chamber is a glass ball as wide as the body (62 mm), round from
       every side, with a dished floor and two ports in it.
+  - **The collector's grip** (sheet 6): a handle sized for a gloved hand
+    (four 22 mm fingers below the barrel), with a trigger on its front: an
+    oval aqua button in a brass bezel, standing 6 mm out under the index
+    finger, like a Touch controller's grip button.
 - **Real star bits in the shooter's chamber**: loose, physically jiggling
   bits that match the game's count, not banded fill meshes. Bits shrink as
   they enter the collector and grow as they leave the shooter (see "Star
@@ -78,7 +82,8 @@ one vacuums star bits in, the other shoots them.
 - **Silhouette:** a short, wide intake: a funnel or bell mouth on a
   pistol-style handle.
 - **Look:** a glowing intake ring at the mouth, and a soft "air" shimmer
-  in its cone while it is pulling.
+  in its cone while it is pulling. A trigger button on the grip follows
+  the left index trigger (what it does is an open question below).
 - **Behaviour:**
   - While drawn, it is a pointer: star bits it points at (within a cone)
     are collected, as the original pointer's touch collects them.
@@ -183,6 +188,9 @@ gear will share or extend):
     each aiming (-Z) the way a bit travels through it.
   - `trigger` (shooter): the trigger's mesh, its origin at the pivot; it
     turns about its own X.
+  - `trigger` (collector): the button's mesh; it pushes in along its own
+    +Z, about 4 mm.
+  - `fan` (collector): the fan's mesh; it spins about its own Z.
   - `scope_lens` (both devices): the lens's centre, looking along -Z.
   - `window_fill` (backpack): a node scaled 0..1 on Y for the fill level.
   - `holster`: on each device, the point that docks at the hip.
@@ -290,6 +298,10 @@ The hips and back need a body position.
 
 ## Open questions
 
+- What does the collector's trigger do? Today the collector pulls
+  whatever it points at with no button. Options: it only pulls while the
+  trigger is held, or it always pulls and the trigger widens or
+  strengthens the cone.
 
 - With both devices holstered, does the right hand still point at the
   world (a finger laser) or only at menus?

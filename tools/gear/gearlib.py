@@ -86,7 +86,7 @@ def material(kind):
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
         bsdf.inputs["Emission Strength"].default_value = 0.35
     if kind == "gear_glass":
-        bsdf.inputs["Alpha"].default_value = 0.3
+        bsdf.inputs["Alpha"].default_value = 0.22
         bsdf.inputs["Roughness"].default_value = 0.08
         mat.surface_render_method = "BLENDED"
     return mat
@@ -94,16 +94,24 @@ def material(kind):
 
 # ---- mesh building -------------------------------------------------------------------
 
-def _finish(bm, name, swatch, kind, smooth, sharp_deg):
+def _finish(bm, name, swatch, kind, smooth, sharp_deg, inward=False, toward=None):
+    """inward: face the centroid (the inside of a pipe). toward: face this point (mm)
+    instead, for an open sheet such as a dish."""
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    # Outward: the signed volume about the centroid must be positive.
-    ref = Vector((0, 0, 0))
-    for v in bm.verts:
-        ref += v.co
-    ref /= max(1, len(bm.verts))
-    vol = sum(f.normal.dot(f.calc_center_median() - ref) * f.calc_area() for f in bm.faces)
-    if vol < 0:
+    if toward is not None:
+        to = Vector(toward) * MM
+        side = sum(f.normal.dot(to - f.calc_center_median()) * f.calc_area() for f in bm.faces)
+    else:
+        # Outward: the signed volume about the centroid must be positive.
+        ref = Vector((0, 0, 0))
+        for v in bm.verts:
+            ref += v.co
+        ref /= max(1, len(bm.verts))
+        side = sum(f.normal.dot(f.calc_center_median() - ref) * f.calc_area() for f in bm.faces)
+        if inward:
+            side = -side
+    if side < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
     uv = bm.loops.layers.uv.new("UVMap")
     su = swatch_uv(swatch)
@@ -127,7 +135,7 @@ def _finish(bm, name, swatch, kind, smooth, sharp_deg):
 
 
 def loft(name, rings, swatch, kind="gear", cap_start=None, cap_end=None, closed_path=False,
-         smooth=True, sharp_deg=35):
+         smooth=True, sharp_deg=35, inward=False):
     """Skin a surface over rings (lists of mm points, equal length, each ring closed).
     cap_*: None (open), 'fan' (flat, to the ring's centre) or a point (an apex)."""
     bm = bmesh.new()
@@ -151,10 +159,11 @@ def loft(name, rings, swatch, kind="gear", cap_start=None, cap_end=None, closed_
         cv = bm.verts.new(c)
         for i in range(n):
             bm.faces.new((ring[i], ring[(i + 1) % n], cv))
-    return _finish(bm, name, swatch, kind, smooth, sharp_deg)
+    return _finish(bm, name, swatch, kind, smooth, sharp_deg, inward=inward)
 
 
-def lathe(name, profile, swatch, kind="gear", segs=24, xform=None, smooth=True, sharp_deg=35):
+def lathe(name, profile, swatch, kind="gear", segs=24, xform=None, smooth=True, sharp_deg=35,
+          inward=False):
     """Spin a profile [(x, r)...] about the X axis. r == 0 at an end makes an apex.
     xform maps each (x, y, z) to its final place (default: as is)."""
     xform = xform or (lambda p: p)
@@ -170,7 +179,61 @@ def lathe(name, profile, swatch, kind="gear", segs=24, xform=None, smooth=True, 
     for x, r in prof:
         rings.append([xform((x, r * math.cos(2 * math.pi * i / segs), r * math.sin(2 * math.pi * i / segs)))
                       for i in range(segs)])
-    return loft(name, rings, swatch, kind, cap_start, cap_end, smooth=smooth, sharp_deg=sharp_deg)
+    return loft(name, rings, swatch, kind, cap_start, cap_end, smooth=smooth, sharp_deg=sharp_deg, inward=inward)
+
+
+def axis_xform(origin, axis):
+    """For lathe(): put the lathe's X axis along `axis`, starting at `origin` (mm)."""
+    o, a = Vector(origin), Vector(axis).normalized()
+    ref = Vector((0, 1, 0)) if abs(a.y) < 0.9 else Vector((1, 0, 0))
+    e1 = a.cross(ref).normalized()
+    e2 = a.cross(e1)
+    return lambda p: tuple(o + a * p[0] + e1 * p[1] + e2 * p[2])
+
+
+def sheet(name, loops, to_surface, swatch, kind="gear", toward=None, cuts=1):
+    """A curved sheet with holes: `loops` are closed 2D outlines (the outer one and any
+    holes), filled, subdivided and then lifted by to_surface(x, y) -> a point (mm)."""
+    bm = bmesh.new()
+    for loop in loops:
+        vs = [bm.verts.new((x, y, 0.0)) for x, y in loop]
+        for i, v in enumerate(vs):
+            bm.edges.new((v, vs[(i + 1) % len(vs)]))
+    bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=bm.edges[:])
+    if cuts:
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    for v in bm.verts:
+        v.co = Vector(to_surface(v.co.x, v.co.y)) * MM
+    return _finish(bm, name, swatch, kind, True, 35, toward=toward)
+
+
+def carve(obj, cutter, drop=None, sharp_deg=35):
+    """Cut the closed mesh `cutter` out of the closed mesh `obj` (the cutter is removed).
+    drop(point_mm) -> True marks vertices whose faces should then be deleted, for cut
+    walls nothing will ever see."""
+    mod = obj.modifiers.new("carve", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.solver = "EXACT"
+    mod.object = cutter
+    bpy.context.view_layer.update()
+    with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj],
+                                   selected_editable_objects=[obj]):
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(cutter)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    if drop:
+        dead = [f for f in bm.faces if all(drop(v.co / MM) for v in f.verts)]
+        bmesh.ops.delete(bm, geom=dead, context="FACES")
+    lim = math.radians(sharp_deg)
+    for f in bm.faces:
+        f.smooth = True
+    for e in bm.edges:
+        e.smooth = len(e.link_faces) != 2 or e.calc_face_angle(0.0) < lim
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
 
 
 def capsule_profile(x0, x1, r, n=8):
@@ -267,7 +330,7 @@ def empty(name, pos, forward=None, scale=None):
         m = Matrix.Identity(4)
     else:
         y = Vector(forward).normalized()  # Blender +Y is the GLB's -Z
-        z = Vector((0, 0, 1))
+        z = Vector((0, 0, 1)) if abs(y.z) < 0.95 else Vector((-1, 0, 0))
         x = y.cross(z).normalized()
         z = x.cross(y)
         m = Matrix((x, y, z)).transposed().to_4x4()
@@ -340,15 +403,21 @@ def grip_matrix(grip_origin, handle_bottom, handle_top):
     return rot @ Matrix.Translation(-Vector(grip_origin) * MM)
 
 
-def export_glb(name, parts, nodes, to_grip):
-    """Join parts by material kind, bake into the grip frame and write <name>.glb."""
+def export_glb(name, parts, nodes, to_grip, pivots=None):
+    """Join parts by material kind, bake into the grip frame and write <name>.glb.
+    pivots: {node: point_mm}. Parts tagged obj["gear_node"] = node become that mesh node
+    of their own, with its origin at the point, so the engine can turn it."""
     for o in bpy.context.selected_objects:
         o.select_set(False)
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     out = [root]
     kinds = (("gear", "body"), ("gear_glow", "glow"), ("gear_glass", "glass"))
+    moving = {node: [p for p in parts if p.get("gear_node") == node] for node in (pivots or {})}
+    parts = [p for p in parts if not p.get("gear_node")]
     groups = {kind: [p for p in parts if p["gear_kind"] == kind] for kind, _ in kinds}   # joining frees parts
+    groups.update(moving)
+    kinds = kinds + tuple((node, None) for node in moving)
     for kind, suffix in kinds:
         group = groups[kind]
         if not group:
@@ -361,9 +430,13 @@ def export_glb(name, parts, nodes, to_grip):
         if len(group) > 1:
             bpy.ops.object.join()
         obj = bpy.context.view_layer.objects.active
-        obj.name = obj.data.name = f"{name}_{suffix}"
+        obj.name = obj.data.name = f"{name}_{suffix}" if suffix else kind
         obj.matrix_world = to_grip @ obj.matrix_world
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        if not suffix:
+            at = to_grip @ (Vector(pivots[kind]) * MM)
+            obj.data.transform(Matrix.Translation(-at))
+            obj.matrix_world = Matrix.Translation(at)
         obj.parent = root
         out.append(obj)
     for e in nodes:

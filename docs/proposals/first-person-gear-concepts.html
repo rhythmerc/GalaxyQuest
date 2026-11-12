@@ -65,6 +65,9 @@ ol.ask b{font-weight:600}
 .aqua{fill:var(--g-aqua)} .coral{fill:var(--g-coral)} .glass{fill:var(--g-glass);fill-opacity:.75}
 .glass-s{fill:#d6eff7} .glove{fill:var(--g-glove)} .gshade{fill:var(--g-gshade);stroke:none} .dummy{fill:var(--g-dummy)} .inkf{fill:var(--g-ink)}
 .dark{fill:#27325a}
+.cut{fill:var(--g-board)}
+.flow{fill:none;stroke:var(--g-ink);stroke-width:1.2;stroke-dasharray:1 3.2;stroke-linecap:round}
+.ghost{fill:var(--g-glove);fill-opacity:.5;stroke:var(--g-ink);stroke-width:1;stroke-dasharray:2.5 2.5}
 .t{font:500 9px var(--mono);fill:var(--g-ink);stroke:none}
 .tb{font:600 10px var(--body);fill:var(--g-ink);stroke:none}
 .ld{stroke:var(--g-ink);stroke-width:.8;fill:none}
@@ -83,13 +86,13 @@ ol.ask b{font-weight:600}
 <div class="page">
 
 <header>
-  <div class="meta">Concept sheet 4 · 12 Nov 2026 · GalaxyQuest first person</div>
+  <div class="meta">Concept sheet 5 · 12 Nov 2026 · GalaxyQuest first person</div>
   <h1>First-Person Gear Concepts</h1>
   <p class="lead">Flat drafts of the gloves, the collector, the shooter and the backpack. The shapes and colours are agreed; this is the reference for modelling.</p>
-  <p class="note">Drawings are orthographic. Devices aim left, along the brief's −Z. What is decided is listed at the bottom.</p>
+  <p class="note">Drawings are orthographic. Devices aim left, along the brief's −Z. What is decided is listed at the bottom. Sheet 5 reworks the shooter after its first 3D blockout: an open muzzle, a proper trigger and guard, and a ball for the chamber.</p>
   <div class="keys">
     <span class="key"><span class="sw" style="background:var(--g-aqua)"></span>Aqua marks collecting: the collector's glow ring and its socket on the pack</span>
-    <span class="key"><span class="sw" style="background:var(--g-coral)"></span>Coral marks shooting: the shooter's crystal and its socket on the pack</span>
+    <span class="key"><span class="sw" style="background:var(--g-coral)"></span>Coral marks shooting: the shooter's muzzle ring and its socket on the pack</span>
     <span class="key"><span class="sw" style="background:var(--g-shell)"></span>Cream enamel shells</span>
     <span class="key"><span class="sw" style="background:var(--g-grip)"></span>Indigo rubber grips</span>
     <span class="key"><span class="sw" style="background:var(--g-brass)"></span>Brass bands and collars</span>
@@ -277,88 +280,201 @@ ol.ask b{font-weight:600}
 
 <section>
   <h2>Shooter</h2>
-  <p>A rounded pod with a crystal tip, held in the right hand. The glass dome on top is the star bit chamber, right in your eyeline when you aim. The bits inside are real: one for each star bit you hold, loose under the glass, so they slosh and rattle when you shake it.</p>
+  <p>A rounded pod with an open muzzle ringed in coral, held in the right hand. The glass ball on top is the star bit chamber, right in your eyeline when you aim. The bits inside are real: one for each star bit you hold, loose under the glass, so they slosh and rattle when you shake it.</p>
   <div class="plates">
     <figure>
       <div class="board">
         <svg viewBox="0 0 300 250" role="img" aria-label="Shooter, side view">
           <defs><path id="tb-s" d="M235,93 C258,93 270,72 272,36"/></defs>
           <use href="#tb-s" class="tube-o"/><use href="#tb-s" class="tube-i"/><use href="#tb-s" class="tube-r"/>
-          <path class="ol grip" d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
-          <path class="ol nf" d="M168,122 C148,124 148,152 174,152"/>
-          <path class="ol nf" d="M165,125 Q160,136 166,143"/>
+          <path class="nf" d="M122,118 C114,143 124,155 143,155 L178,155" stroke="#1b2440" stroke-width="10" stroke-linecap="round"/>
+          <path class="nf" d="M122,118 C114,143 124,155 143,155 L178,155" stroke="#45558c" stroke-width="6" stroke-linecap="round"/>
+          <path class="ol grip" d="M170,118 L204,118 L220,210 Q222,222 210,222 L190,222 Q180,222 178,212 Z"/>
+          <path class="nf" d="M172,155 L180,155" stroke="#45558c" stroke-width="6"/>
+          <path class="ol brass" d="M152,120 Q160,137 150,149 Q164,147 163,120 Z"/>
           <rect class="ol brass" x="222" y="79" width="14" height="28" rx="4"/>
-          <path class="ol coral" d="M72,80 L48,93 L72,106 Z"/>
-          <path class="ol shade" d="M104,70 L72,79 Q64,93 72,107 L104,116 Z"/>
-          <path class="ol glass" d="M130,64 A35,35 0 0 1 200,64 Z"/>
-          <g id="bits-main"></g>
+          <path class="ol shade" d="M104,70 L66,81 L66,105 L104,116 Z"/>
+          <rect class="ol coral" x="52" y="77" width="15" height="32" rx="7"/>
           <rect class="ol shell" x="95" y="62" width="130" height="62" rx="31"/>
-          <rect class="ol brass" x="126" y="59" width="78" height="8" rx="3"/>
+          <clipPath id="cp-side"><path d="M131,62 A31,31 0 0 1 193,62 Q162,94 131,62 Z"/></clipPath>
+          <path class="ol glass" d="M131,62 A31,31 0 0 1 193,62 Q162,94 131,62 Z"/>
+          <g clip-path="url(#cp-side)"><path class="ol thin shade" d="M120,72.8 L200,59.5 L200,100 L120,100 Z"/></g>
+          <g id="bits-main"></g>
+          <path class="nf" d="M131,62 Q162,94 193,62" stroke="#1b2440" stroke-width="7.5" stroke-linecap="round"/>
+          <path class="nf" d="M131,62 Q162,94 193,62" stroke="#e2aa3c" stroke-width="4" stroke-linecap="round"/>
           <rect class="ol brass" x="104" y="66" width="9" height="54" rx="3"/>
-          <path class="beam" d="M44,93 L6,93"/>
-          <text class="t" x="6" y="72">muzzle, −Z</text><path class="ld" d="M40,76 L52,89"/>
-          <rect class="ol brass thin" x="102" y="70" width="10" height="8" rx="2"/>
-          <rect class="ol shell" x="95" y="52" width="24" height="22" rx="5"/>
-          <rect class="ol grip thin" x="115" y="51" width="6" height="24" rx="3"/>
-          <rect class="ol coral thin" x="91" y="56" width="5" height="14" rx="2.5"/>
-          <path class="ld" d="M80,42 L96,53"/><text class="t" x="50" y="40">scope</text>
-          <text class="t" x="165" y="18" text-anchor="middle">chamber</text>
+          <path class="ld" stroke-dasharray="3 3" d="M56,85 L140,85 M56,101 L140,101"/>
+          <g id="bits-shot"></g>
+          <path class="beam" d="M30,93 L6,93"/>
+          <text class="t" x="6" y="64">muzzle, −Z</text><path class="ld" d="M40,68 L54,80"/>
+          <rect class="ol brass thin" x="102" y="76" width="10" height="8" rx="2"/>
+          <rect class="ol shell" x="95" y="58" width="24" height="22" rx="5"/>
+          <rect class="ol grip thin" x="115" y="57" width="6" height="24" rx="3"/>
+          <rect class="ol coral thin" x="91" y="62" width="5" height="14" rx="2.5"/>
+          <path class="ld" d="M80,42 L96,57"/><text class="t" x="50" y="40">scope</text>
+          <circle class="ghost" cx="140" cy="138" r="11"/>
+          <circle class="ghost" cx="163" cy="170.5" r="10.5"/><circle class="ghost" cx="165" cy="191.5" r="10.5"/><circle class="ghost" cx="167" cy="212.5" r="10.5"/>
+          <path class="ld" d="M96,150 L128,142"/><text class="t" x="34" y="150">gloved</text><text class="t" x="34" y="161">finger, Ø 22</text>
+          <path class="ld" d="M110,188 L152,176"/><text class="t" x="46" y="192">three more</text>
+          <text class="t" x="162" y="18" text-anchor="middle">chamber, a ball</text>
           <path class="ld" d="M233,108 L241,116"/><text class="t" x="232" y="126">socket_tube</text>
-          <path class="ld" d="M48,232 L236,232 M48,227 L48,237 M236,227 L236,237"/>
-          <text class="t" x="142" y="246" text-anchor="middle">188 mm</text>
-          <text class="t" x="8" y="246">side · 1:1</text>
+          <path class="ld" d="M52,236 L236,236 M52,231 L52,241 M236,231 L236,241"/>
+          <text class="t" x="144" y="247" text-anchor="middle">184 mm</text>
+          <text class="t" x="8" y="247">side · 1:1</text>
         </svg>
       </div>
-      <figcaption><b>Side.</b> The laser and the shots leave the crystal. The scope is a stub clipped to the near side of the nose, ahead of the dome and below its top, so the chamber stays in full view. The model's trigger can follow your index finger.</figcaption>
+      <figcaption><b>Side.</b> The muzzle is open: a 16 mm bore (dashed) runs from the chamber to a coral glow ring, and the shots and the laser leave through it. The trigger hooks forward and pivots to follow your index finger. The guard leaves room for a gloved finger ahead of it, and the handle is 14 mm longer so the other three fit below. The dashed circles are the fingers.</figcaption>
     </figure>
     <figure>
       <div class="board">
         <svg viewBox="0 0 300 250" role="img" aria-label="Shooter, front view, with the scope off to one side">
-          <rect class="ol grip" x="136" y="140" width="28" height="92" rx="10"/>
-          <ellipse class="ol glass" cx="150" cy="91" rx="26" ry="35"/>
+          <g transform="translate(0,-14)">
+          <rect class="ol grip" x="136" y="140" width="28" height="109" rx="10"/>
+          <rect class="ol grip" x="144" y="146" width="12" height="41" rx="5"/>
+          <clipPath id="cp-front"><circle cx="150" cy="90" r="31"/></clipPath>
+          <circle class="ol glass" cx="150" cy="90" r="31"/>
+          <g clip-path="url(#cp-front)"><rect class="shade" x="110" y="92.8" width="80" height="40"/></g>
+          <ellipse class="ol thin shade" cx="150" cy="92.8" rx="30.4" ry="5"/>
           <g id="bits-front"></g>
-          <path class="nf" d="M168,105 L185,92" stroke="#1b2440" stroke-width="11" stroke-linecap="round"/>
-          <path class="nf" d="M168,105 L185,92" stroke="#e2aa3c" stroke-width="7" stroke-linecap="round"/>
+          <circle class="nf ol" cx="150" cy="90" r="31"/>
+          <path class="nf" d="M174,107 L186,101" stroke="#1b2440" stroke-width="11" stroke-linecap="round"/>
+          <path class="nf" d="M174,107 L186,101" stroke="#e2aa3c" stroke-width="7" stroke-linecap="round"/>
           <circle class="ol shell" cx="150" cy="120" r="31"/>
-          <path class="nf" d="M126,100.5 A31,31 0 0 1 174,100.5" stroke="#1b2440" stroke-width="9" stroke-linecap="round"/>
-          <path class="nf" d="M126,100.5 A31,31 0 0 1 174,100.5" stroke="#e2aa3c" stroke-width="5.5" stroke-linecap="round"/>
-          <circle class="ol brass" cx="150" cy="120" r="27"/>
+          <path class="nf" d="M122.9,105 A31,31 0 0 1 177.1,105" stroke="#1b2440" stroke-width="7.5" stroke-linecap="round"/>
+          <path class="nf" d="M122.9,105 A31,31 0 0 1 177.1,105" stroke="#e2aa3c" stroke-width="4" stroke-linecap="round"/>
+          <circle class="ol brass" cx="150" cy="120" r="26.5"/>
           <circle class="ol shade" cx="150" cy="120" r="23"/>
-          <circle class="ol coral" cx="150" cy="120" r="13"/>
-          <path class="ld" d="M150,107 L150,133 M139,113.5 L161,126.5 M139,126.5 L161,113.5"/>
-          <circle class="ol brass" cx="187" cy="90" r="12"/>
-          <circle class="ol coral thin" cx="187" cy="90" r="8.5" fill-opacity=".7"/>
-          <path class="ld" d="M187,83 L187,97 M180,90 L194,90"/>
-          <path class="ld" d="M212,74 L198,84"/><text class="t" x="214" y="73">scope lens</text>
-          <path class="ld" d="M100,62 L128,72"/><text class="t" x="58" y="60">chamber</text>
+          <circle class="ol coral" cx="150" cy="120" r="16"/>
+          <circle class="ol dark" cx="150" cy="120" r="8"/>
+          <circle class="ol brass" cx="195" cy="96" r="12"/>
+          <circle class="ol coral thin" cx="195" cy="96" r="8.5" fill-opacity=".7"/>
+          <path class="ld" d="M195,89 L195,103 M188,96 L202,96"/>
+          <path class="ld" d="M222,76 L205,88"/><text class="t" x="224" y="75">scope lens</text>
+          <path class="ld" d="M92,62 L122,74"/><text class="t" x="20" y="60">chamber, Ø 62</text>
+          <path class="ld" d="M96,150 L138,128"/><text class="t" x="52" y="160">bore, Ø 16</text>
+          </g>
           <text class="t" x="8" y="242">front · 1:1</text>
         </svg>
       </div>
-      <figcaption><b>Front.</b> The scope sits beside the dome on the side nearer your face, so you sight past the chamber, not through it. Its coral lens carries a cross reticle that lines up with the laser. No magnification.</figcaption>
+      <figcaption><b>Front.</b> The chamber is a glass ball as wide as the body, sunk into it up to a brass rim, so it is round from every side. Sixty 10 mm bits fill it about three quarters of the way. The scope moves 5 mm further out so its sight line still passes beside the ball.</figcaption>
+    </figure>
+    <figure class="wide">
+      <div class="board">
+        <svg viewBox="0 0 600 196" role="img" aria-label="The empty chamber: a cut through the middle and a view from above, showing the feed port and the drain" style="min-width:520px">
+          <!-- cut through the middle -->
+          <g transform="translate(-29,-14) scale(1.3)">
+            <rect class="ol brass" x="222" y="79" width="14" height="28" rx="4"/>
+            <path class="ol shade" d="M104,70 L66,81 L66,105 L104,116 Z"/>
+            <rect class="ol coral" x="52" y="77" width="15" height="32" rx="7"/>
+            <rect class="ol shell" x="95" y="62" width="130" height="62" rx="31"/>
+            <rect class="ol brass" x="104" y="66" width="9" height="54" rx="3"/>
+            <path class="ol thin shade" d="M132,70.8 A60,60 0 0 0 192.9,60.7 A31,31 0 0 1 132,70.8 Z"/>
+            <path class="ol glass-s" d="M132,70.8 A31,31 0 1 1 192.9,60.7 A60,60 0 0 1 132,70.8 Z"/>
+            <path class="ol thin cut" d="M51,85 L142,85 Q146,85 146,81 L146,74.5 L162,74.5 L162,93 Q162,101 154,101 L51,101 Z"/>
+            <path class="ol thin cut" d="M237,85 L192,85 Q188,85 188,81 L188,64.4 L172,72.2 L172,93 Q172,101 180,101 L237,101 Z"/>
+            <path class="nf" d="M51,85 L51,101 M237,85 L237,101" stroke="#dfe6ee" stroke-width="3"/>
+            <circle class="ol thin brass" cx="131.5" cy="62" r="2.6"/><circle class="ol thin brass" cx="192.8" cy="61.5" r="2.6"/>
+            <circle class="ol thin brass" cx="146" cy="74.5" r="2.2"/><circle class="ol thin brass" cx="162" cy="74.5" r="2.2"/>
+            <circle class="ol thin brass" cx="172" cy="72.2" r="2.2"/><circle class="ol thin brass" cx="188" cy="64.4" r="2.2"/>
+            <g id="bits-cut"></g>
+            <path class="flow" d="M228,93 L190,93 Q180,93 180,84 L180,58"/><path class="inkf" d="M176,60 L180,51 L184,60 Z"/>
+            <path class="flow" d="M154,62 L154,84 Q154,93 144,93 L80,93"/><path class="inkf" d="M82,89 L73,93 L82,97 Z"/>
+          </g>
+          <path class="ld" d="M236,24 L208,56"/><text class="t" x="240" y="22">in, from the pack</text>
+          <path class="ld" d="M92,36 L168,78"/><text class="t" x="14" y="34">out, to the muzzle</text>
+          <path class="ld" d="M118,160 L112,120"/><text class="t" x="92" y="170">bore, Ø 16</text>
+          <path class="ld" d="M236,160 L222,118"/><text class="t" x="214" y="170">feed pipe</text>
+          <text class="tb" x="150" y="190" text-anchor="middle">Cut through the middle</text>
+          <!-- from above -->
+          <g transform="translate(252,84) scale(1.3)">
+            <rect class="ol brass" x="222" y="-14" width="14" height="28" rx="4"/>
+            <path class="ol shade" d="M104,-23 L66,-12 L66,12 L104,23 Z"/>
+            <rect class="ol coral" x="52" y="-16" width="15" height="32" rx="7"/>
+            <rect class="ol shell" x="95" y="-31" width="130" height="62" rx="31"/>
+            <rect class="ol brass" x="104" y="-27" width="9" height="54" rx="3"/>
+            <rect class="ol brass thin" x="102" y="26" width="10" height="10" rx="2"/>
+            <rect class="ol shell" x="95" y="34" width="24" height="22" rx="5"/>
+            <rect class="ol grip thin" x="115" y="33" width="6" height="24" rx="3"/>
+            <rect class="ol coral thin" x="91" y="38" width="5" height="14" rx="2.5"/>
+            <ellipse class="ol brass" cx="162" cy="0" rx="32.5" ry="29"/>
+            <circle class="ol shade" cx="162" cy="0" r="29.5"/>
+            <ellipse class="shell" cx="158" cy="0" rx="22" ry="21"/>
+            <circle class="ol thin brass" cx="154" cy="0" r="10.5"/><circle class="ol thin dark" cx="154" cy="0" r="8"/>
+            <ellipse class="ol thin brass" cx="180" cy="0" rx="9.6" ry="10.5"/><ellipse class="ol thin dark" cx="180" cy="0" rx="7.2" ry="8"/>
+            <circle class="ol glass" cx="162" cy="0" r="31" style="fill-opacity:.3"/>
+            <path class="air" style="stroke:#59648a" d="M88,45 L24,45 M124,45 L248,45"/>
+          </g>
+          <path class="ld" d="M440,26 L450,72"/><text class="t" x="420" y="22">out</text>
+          <path class="ld" d="M496,26 L488,72"/><text class="t" x="490" y="22">in</text>
+          <path class="ld" d="M318,168 L330,146"/><text class="t" x="290" y="178">sight line</text>
+          <text class="tb" x="462" y="190" text-anchor="middle">From above</text>
+        </svg>
+      </div>
+      <figcaption><b>The chamber, empty.</b> The floor is a cream dish set in the bottom of the ball, with two brass-rimmed ports. Bits from the pack come up the feed pipe and pop in at the back. The floor slopes to the drain at the front, which drops a bit into the bore to be fired. A refill arrives at one port as a shot leaves by the other.</figcaption>
+    </figure>
+    <figure class="wide">
+      <div class="board">
+        <svg viewBox="0 0 600 150" role="img" aria-label="Two muzzle designs, a glow ring and a crystal crown, each from the side and from the front" style="min-width:480px">
+          <g transform="translate(84,64) scale(1.5)">
+            <path class="ol shade" d="M56,-24 L15,-12 L15,12 L56,24 Z"/>
+            <rect class="ol brass" x="50" y="-27" width="9" height="54" rx="3"/>
+            <rect class="ol coral" x="0" y="-16" width="15" height="32" rx="7"/>
+            <path class="ld" stroke-dasharray="3 3" d="M2,-8 L64,-8 M2,8 L64,8"/>
+            <g id="bits-mz-a"></g>
+          </g>
+          <g transform="translate(236,64) scale(1.5)">
+            <circle class="ol brass" r="26.5"/><circle class="ol shade" r="23"/><circle class="ol coral" r="16"/><circle class="ol dark" r="8"/>
+          </g>
+          <g transform="translate(384,64) scale(1.5)">
+            <path class="ol shade" d="M56,-24 L15,-12 L15,12 L56,24 Z"/>
+            <rect class="ol brass" x="50" y="-27" width="9" height="54" rx="3"/>
+            <path class="ld" stroke-dasharray="3 3" d="M14,-8 L64,-8 M14,8 L64,8"/>
+            <path class="ol coral thin" d="M16,-13 L16,-5 L-2,-8 L-13,-15 L-1,-17 Z"/>
+            <path class="ol coral thin" d="M16,13 L16,5 L-2,8 L-13,15 L-1,17 Z"/>
+            <path class="ol coral thin" d="M16,-6 L16,6 L-1,7 L-11,0 L-1,-7 Z"/>
+            <path class="ld" d="M16,0 L-11,0"/>
+            <rect class="ol brass thin" x="12" y="-14.5" width="6" height="29" rx="2"/>
+            <g id="bits-mz-b"></g>
+          </g>
+          <g transform="translate(538,64) scale(1.5)">
+            <circle class="ol brass" r="26.5"/><circle class="ol shade" r="23"/><circle class="ol brass thin" r="14.5"/>
+            <path class="ol coral thin" d="M0,-8 L6,-13 L0,-21 L-6,-13 Z"/>
+            <path class="ol coral thin" d="M0,-8 L6,-13 L0,-21 L-6,-13 Z" transform="rotate(60)"/>
+            <path class="ol coral thin" d="M0,-8 L6,-13 L0,-21 L-6,-13 Z" transform="rotate(120)"/>
+            <path class="ol coral thin" d="M0,-8 L6,-13 L0,-21 L-6,-13 Z" transform="rotate(180)"/>
+            <path class="ol coral thin" d="M0,-8 L6,-13 L0,-21 L-6,-13 Z" transform="rotate(240)"/>
+            <path class="ol coral thin" d="M0,-8 L6,-13 L0,-21 L-6,-13 Z" transform="rotate(300)"/>
+            <circle class="ol dark" r="7.5"/>
+          </g>
+          <text class="tb" x="160" y="140" text-anchor="middle">A · Glow ring, chosen</text>
+          <text class="tb" x="461" y="140" text-anchor="middle">B · Crystal crown</text>
+        </svg>
+      </div>
+      <figcaption><b>Muzzle, two ways.</b> A is chosen. A rings the open bore in coral light, the twin of the collector's aqua ring. B keeps the crystal as six shards around the bore: spikier, and closer to the old tip. Either way a pod-sized bit passes through with room to spare.</figcaption>
     </figure>
     <figure class="wide">
       <div class="board">
         <svg viewBox="0 0 600 130" role="img" aria-label="Three shooter silhouettes: pod, gumball, jar" style="min-width:480px">
           <g class="inkf" transform="translate(52,10) scale(.42)">
-            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
-            <path class="glass ol" d="M130,64 A35,35 0 0 1 200,64 Z"/>
+            <path d="M170,118 L204,118 L220,210 Q222,222 210,222 L190,222 Q180,222 178,212 Z"/>
+            <path class="glass ol" d="M131,62 A31,31 0 0 1 193,62 Z"/>
             <rect x="95" y="62" width="141" height="62" rx="31"/>
-            <path d="M104,70 L72,79 Q64,93 72,107 L104,116 Z"/>
-            <path class="coral" d="M72,78 L44,93 L72,108 Z"/>
+            <path d="M104,70 L66,81 L66,105 L104,116 Z"/>
+            <rect class="coral" x="52" y="77" width="15" height="32" rx="7"/>
           </g>
           <g class="inkf" transform="translate(242,10) scale(.42)">
-            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+            <path d="M170,118 L204,118 L220,210 Q222,222 210,222 L190,222 Q180,222 178,212 Z"/>
             <rect x="84" y="78" width="60" height="30" rx="8"/>
             <rect x="120" y="100" width="110" height="26" rx="13"/>
             <circle class="glass ol" cx="172" cy="68" r="46"/>
-            <path class="coral" d="M84,78 L58,93 L84,108 Z"/>
+            <rect class="coral" x="71" y="78" width="14" height="30" rx="6"/>
           </g>
           <g class="inkf" transform="translate(432,10) scale(.42)">
-            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
+            <path d="M170,118 L204,118 L220,210 Q222,222 210,222 L190,222 Q180,222 178,212 Z"/>
             <rect x="74" y="84" width="160" height="38" rx="19"/>
             <rect class="glass ol" x="176" y="18" width="48" height="70" rx="12"/>
             <rect x="170" y="8" width="60" height="14" rx="5"/>
-            <path class="coral" d="M76,88 L50,103 L76,118 Z"/>
+            <rect class="coral" x="61" y="87" width="14" height="32" rx="6"/>
           </g>
           <text class="tb" x="110" y="118" text-anchor="middle">A · Pod, chosen</text>
           <text class="tb" x="300" y="118" text-anchor="middle">B · Gumball</text>
@@ -391,11 +507,11 @@ ol.ask b{font-weight:600}
           <rect class="ol brass thin" x="279" y="30" width="26" height="54" rx="13"/>
           <rect class="ol glass-s thin" x="282" y="33" width="20" height="48" rx="10"/>
           <g class="inkf" transform="translate(468,27.4) scale(-.32,.32)">
-            <path d="M170,118 L204,118 L218,196 Q220,208 208,208 L188,208 Q178,208 176,198 Z"/>
-            <path class="glass ol" d="M130,64 A35,35 0 0 1 200,64 Z"/>
+            <path d="M170,118 L204,118 L220,210 Q222,222 210,222 L190,222 Q180,222 178,212 Z"/>
+            <path class="glass ol" d="M131,62 A31,31 0 0 1 193,62 Z"/>
             <rect x="95" y="62" width="141" height="62" rx="31"/>
-            <path d="M104,70 L72,79 Q64,93 72,107 L104,116 Z"/>
-            <path class="coral" d="M72,78 L44,93 L72,108 Z"/>
+            <path d="M104,70 L66,81 L66,105 L104,116 Z"/>
+            <rect class="coral" x="52" y="77" width="15" height="32" rx="7"/>
           </g>
           <g id="bits-out"></g>
           <text class="tb" x="62" y="110" text-anchor="middle">shrinks going in</text>
@@ -405,11 +521,11 @@ ol.ask b{font-weight:600}
           <text class="tb" x="530" y="110" text-anchor="middle">grows coming out</text>
         </svg>
       </div>
-      <figcaption><b>The journey.</b> A collected bit flies to the bell and shrinks to pod size as it crosses the ring. A fired bit pops out of the crystal small and swells to full size over its first half metre.</figcaption>
+      <figcaption><b>The journey.</b> A collected bit flies to the bell and shrinks to pod size as it crosses the ring. A fired bit pops out of the muzzle small and swells to full size over its first half metre.</figcaption>
     </figure>
   </div>
   <p><b>The chamber is a small simulation.</b> Each bit is a ball in a bowl: it feels real gravity and every shake and tilt of your hand, bumps the glass and its neighbours, and settles. Sixty balls cost almost nothing to simulate and draw in one batch. It is cosmetic only, outside the game's own logic, so replays and the star bit count are untouched.</p>
-  <p><b>The count stays exact.</b> The pod holds your first 60 star bits, one ball each. Past 60 the pod stays full and the pack's window rises to show the rest. Each shot takes one ball out of the dome, and while the pack has spares a new one drops in from the tube.</p>
+  <p><b>The count stays exact.</b> The pod holds your first 60 star bits, one ball each. Past 60 the pod stays full and the pack's window rises to show the rest. Each shot takes one ball out of the chamber, and while the pack has spares a new one drops in from the tube.</p>
 </section>
 
 <section>
@@ -506,7 +622,7 @@ ol.ask b{font-weight:600}
           </g>
           <g transform="translate(216,206)">
             <circle class="ol glass thin" cx="9" cy="14" r="8"/>
-            <path class="ol coral thin" d="M-5,32 L0,46 L5,32 Z"/>
+            <rect class="ol coral thin" x="-6.5" y="34" width="13" height="7" rx="3"/>
             <rect class="ol shell thin" x="-9" y="0" width="18" height="36" rx="9"/>
           </g>
           <circle class="ol glove" cx="80" cy="214" r="15"/><circle class="ol glove" cx="240" cy="214" r="15"/>
@@ -527,7 +643,7 @@ ol.ask b{font-weight:600}
           <use href="#tw-s" class="tube-o sm"/><use href="#tw-s" class="tube-i sm"/><use href="#tw-s" class="tube-r sm"/>
           <g transform="translate(458,208)">
             <circle class="ol glass thin" cx="9" cy="14" r="8"/>
-            <path class="ol coral thin" d="M-5,32 L0,46 L5,32 Z"/>
+            <rect class="ol coral thin" x="-6.5" y="34" width="13" height="7" rx="3"/>
             <rect class="ol shell thin" x="-9" y="0" width="18" height="36" rx="9"/>
           </g>
           <rect class="ol dummy" x="-13" y="0" width="26" height="84" rx="13" transform="translate(438,134) rotate(10)"/>
@@ -548,10 +664,10 @@ ol.ask b{font-weight:600}
       <tbody>
         <tr><td>Glove, each</td><td class="n">110 × 208 × 45</td><td class="n">≤ 3,000</td><td>16 joints, pose keys 0 to 5</td></tr>
         <tr><td>Collector</td><td class="n">183 long, Ø 122 mouth</td><td class="n">≤ 2,500</td><td><code>intake</code>, <code>socket_tube</code>, <code>holster</code>, fan</td></tr>
-        <tr><td>Shooter</td><td class="n">188 long, Ø 62 body</td><td class="n">≤ 2,500</td><td><code>muzzle</code>, <code>socket_tube</code>, <code>holster</code>, <code>chamber</code> (the dome's centre and radius)</td></tr>
+        <tr><td>Shooter</td><td class="n">184 long, Ø 62 body and chamber</td><td class="n">≤ 3,000</td><td><code>muzzle</code>, <code>socket_tube</code>, <code>holster</code>, <code>trigger</code>, <code>chamber</code> and <code>chamber_floor</code> (the ball and the floor's sphere), <code>chamber_in</code>, <code>chamber_out</code></td></tr>
         <tr><td>Backpack</td><td class="n">260 × 365 × 150</td><td class="n">≤ 3,000</td><td>two tube sockets, a window fill node scaled by the count</td></tr>
         <tr><td>Scope, each</td><td class="n">24 long, Ø 22</td><td class="n">inside its device's 2,500</td><td><code>scope_lens</code> (the lens centre, looking along −Z)</td></tr>
-        <tr><td>Star bit, pod size</td><td class="n">Ø 11</td><td class="n">about 24 each</td><td>one small mesh, drawn up to 60 times in one batch</td></tr>
+        <tr><td>Star bit, pod size</td><td class="n">Ø 10</td><td class="n">about 24 each</td><td>one small mesh, drawn up to 60 times in one batch</td></tr>
         <tr><td>Tubes</td><td class="n">Ø 28, ribbed</td><td class="n">a few hundred</td><td>drawn by the engine, pale mint and see-through</td></tr>
       </tbody>
     </table>
@@ -564,7 +680,7 @@ ol.ask b{font-weight:600}
   <ol class="ask">
     <li><b>Gloves.</b> Five fingers, plain white, no cuff.</li>
     <li><b>Collector.</b> The Bell.</li>
-    <li><b>Shooter.</b> The Pod, without the fin.</li>
+    <li><b>Shooter.</b> The Pod, without the fin. An open muzzle with a coral glow ring, a trigger that hooks forward inside a roomy guard, and a ball for the chamber with a feed port and a drain in its floor.</li>
     <li><b>Colour coding.</b> Aqua collects, coral shoots. They echo Mario's blue and red without matching them.</li>
     <li><b>Materials.</b> Cream enamel, indigo rubber and brass, as drawn.</li>
     <li><b>Pack.</b> One tall window on the back, as drawn.</li>
@@ -593,9 +709,15 @@ ol.ask b{font-weight:600}
     }
   }
   var main=document.getElementById('bits-main');
-  if(main) stack(main,165,60,[7,6,4],4.5,9,9);
+  if(main) (function(){var d=10.4,k=0,col=0;for(var x=137.5;x<=188;x+=d,col++){var y=70.8-0.166*(x-132)-4.6-(col%2?1.5:0);for(;y>=49;y-=d*0.9,k++){if(Math.hypot(x-162,y-63)<=26) bit(main,x,y,5,k+col);}}})();
   var pack=document.getElementById('bits-pack');
   if(pack) stack(pack,150,203,[3,4,4,4,4,4],5,10,19);
+  function fillRegion(g,x0,x1,y0,y1,s,inside){
+    var d=2*s*1.04,k=0,row=0;
+    for(var y=y1;y>=y0;y-=d*0.88,row++){
+      for(var x=x0+(row%2?d/2:0);x<=x1;x+=d,k++){ if(inside(x,y)) bit(g,x,y,s,k); }
+    }
+  }
   function fillDome(g,cx,by,R,s){
     var d=2*s*1.04,k=0;
     for(var h=s;h+s<R;h+=d*0.88){
@@ -604,7 +726,11 @@ ol.ask b{font-weight:600}
     }
   }
   var fb=document.getElementById('bits-front');
-  if(fb) fillDome(fb,150,100,24,5.5);
+  if(fb) fillRegion(fb,119,181,77,90,5,function(x,y){return Math.hypot(x-150,y-90)<=25.5;});
+  var cut=document.getElementById('bits-cut'); if(cut){bit(cut,212,93,5,0);bit(cut,180,70,5,1);bit(cut,154,80,5,3);bit(cut,112,93,5,2);bit(cut,38,93,5.5,4);}
+  var shot=document.getElementById('bits-shot'); if(shot) bit(shot,40,93,5,2);
+  var mza=document.getElementById('bits-mz-a'); if(mza){bit(mza,36,0,5,2);bit(mza,-11,0,5.5,2);bit(mza,-27,0,7,2);}
+  var mzb=document.getElementById('bits-mz-b'); if(mzb){bit(mzb,-22,0,5.5,4);bit(mzb,-37,0,7,4);}
   var bin=document.getElementById('bits-in'),bout=document.getElementById('bits-out');
   if(bin){bit(bin,24,57,14,0);bit(bin,58,57,10,0);bit(bin,84,57,7,0);bit(bin,104,57,4.5,0);}
   if(bout){bit(bout,478,57,4.5,2);bit(bout,498,57,7,2);bit(bout,524,57,10,2);bit(bout,560,57,14,2);}

@@ -30,7 +30,7 @@ one vacuums star bits in, the other shoots them.
   - Gloves: five fingers, plain white, **no cuff** and no colour.
   - Collector: the bell mouth. Shooter: the rounded pod, **no fin**.
   - Colour coding: aqua for collecting (the intake ring, its socket on the
-    pack), coral for shooting (the crystal tip, its socket). They echo
+    pack), coral for shooting (the muzzle's glow ring, its socket). They echo
     Mario's blue and red without matching them.
   - Materials: cream enamel shells, indigo rubber grips, brass bands.
   - Backpack: a rounded canister with one tall window.
@@ -39,7 +39,16 @@ one vacuums star bits in, the other shoots them.
     the aim. No magnification. It must not hurt the silhouette or cover
     the chamber: the collector's sits on the bell's top lip, the
     shooter's is clipped to the side of the nose nearer the face, ahead
-    of the dome and below its top.
+    of the chamber and below its top, far enough out that its sight line
+    passes beside the ball.
+  - **The shooter after its first blockout** (sheet 5):
+    - an open muzzle, a 16 mm bore with a coral glow ring around it (no
+      crystal: the bits have to come out of somewhere);
+    - a trigger that hooks forward and a strap guard with room for a
+      gloved finger (22 mm) ahead of it, on a handle long enough for the
+      other three below;
+    - the chamber is a glass ball as wide as the body (62 mm), round from
+      every side, with a dished floor and two ports in it.
 - **Real star bits in the shooter's chamber**: loose, physically jiggling
   bits that match the game's count, not banded fill meshes. Bits shrink as
   they enter the collector and grow as they leave the shooter (see "Star
@@ -80,11 +89,12 @@ one vacuums star bits in, the other shoots them.
 
 ### Shooter (right hip, right hand)
 
-- **Silhouette:** a compact, rounded blaster with a clear muzzle tip (a
-  crystal or a lens).
+- **Silhouette:** a compact, rounded blaster with an open muzzle ringed
+  in coral light.
 - **Look:**
-  - A see-through dome on top holds loose star bits, one for each you
-    hold (see "Star bits in the chamber").
+  - A glass ball on top holds loose star bits, one for each you hold (see
+    "Star bits in the chamber").
+  - The trigger is a part of its own, so it can follow the index finger.
 - **Behaviour:**
   - While drawn, it is the main pointer: the laser comes out of its muzzle,
     not the controller.
@@ -107,19 +117,26 @@ one vacuums star bits in, the other shoots them.
 
 ### Star bits in the chamber
 
-- Each bit in the dome is a small ball in a simulation of its own: real
+- Each bit in the chamber is a small ball in a simulation of its own: real
   gravity, the hand's shakes and tilts, the glass and its neighbours. It
   is cosmetic, outside the game's logic (`MR::getStarPieceNum` only sets
   how many there are), so replays are unaffected.
-- **Sizes:** the dome is about 35 mm in radius. About 60 bits of 11 mm
-  fill it; all 999 would have to be about 4.5 mm each.
+- **Sizes:** the chamber is a ball of 31 mm radius. Sixty bits of 10 mm
+  fill it about three quarters of the way; all 999 would have to be about
+  4 mm each.
+- **Shape:** the bits live inside two spheres at once: the glass ball and
+  a larger one (60 mm radius) whose underside is the dished floor. That
+  is the whole collision test.
+- **Ports:** the floor has two brass-rimmed openings. Refills come up the
+  feed port at the back (from the tube socket); the floor slopes to the
+  drain at the front, which drops into the bore. A shot takes the bit
+  nearest the drain; a refill pops out of the feed port.
 - **Decided:** the pod holds the first 60, one ball each. Past that it
   stays full and the backpack's window shows the rest, which gives the
-  window a real meaning. A shot
-  takes one ball out, and while the pack has spares another drops in from
-  the tube.
+  window a real meaning. A shot takes one ball out, and while the pack
+  has spares another comes in.
 - **Size change:** a collected bit shrinks to pod size as it crosses the
-  intake ring; a fired one leaves the crystal small and swells to full
+  intake ring; a fired one leaves the muzzle small and swells to full
   size over its first half metre.
 - Draw the bits as one instanced batch of a tiny mesh (about 24
   triangles).
@@ -159,13 +176,18 @@ gear will share or extend):
   - `muzzle` (shooter): the laser and shots' origin, and its aim direction
     (-Z).
   - `intake` (collector): the vacuum cone's origin and axis (-Z).
-  - `chamber` (shooter): the dome's centre, its scale the inner radius;
+  - `chamber` (shooter): the glass ball's centre, its scale the radius;
     the engine simulates and draws the bits inside it.
+  - `chamber_floor` (shooter): the floor's sphere, the same way.
+  - `chamber_in`, `chamber_out` (shooter): the feed port and the drain,
+    each aiming (-Z) the way a bit travels through it.
+  - `trigger` (shooter): the trigger's mesh, its origin at the pivot; it
+    turns about its own X.
   - `scope_lens` (both devices): the lens's centre, looking along -Z.
   - `window_fill` (backpack): a node scaled 0..1 on Y for the fill level.
   - `holster`: on each device, the point that docks at the hip.
 - **Budget:** the frame is GPU-bound on Quest 3 (see TECHNICAL.md's perf
-  notes). Aim for **≤ 3k triangles per glove and ≤ 2.5k per device**, one
+  notes). Aim for **≤ 3k triangles per glove and per device**, one
   material each, and one texture each at 512² or less.
   - Textures are currently KTX2 (Basis UASTC). PNG or vertex colours are
     fine to hand over; engineering converts them.

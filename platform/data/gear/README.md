@@ -15,9 +15,10 @@ sheet beside it. Everything here is generated: don't edit the GLBs by hand.
   Every vertex's UV sits on a swatch.
 - Each piece is a root node with up to three meshes under it, by material:
   - `<piece>_body`: opaque (`gear`);
-  - `<piece>_glow`: emissive (`gear_glow`), e.g. the crystal;
+  - `<piece>_glow`: emissive (`gear_glow`), e.g. the muzzle's ring;
   - `<piece>_glass`: alpha blended (`gear_glass`), drawn last.
 - Named empties aim along their own -Z.
+- A moving part is a mesh node of its own, its origin at the pivot.
 
 ## shooter.glb (blockout)
 
@@ -27,7 +28,14 @@ sheet beside it. Everything here is generated: don't edit the GLBs by hand.
 | `socket_tube` | Where the tube attaches; -Z leaves the device. |
 | `scope_lens` | The scope's front lens centre: the reticle goes here. |
 | `holster` | The point that docks at the hip (placeholder: the body's centre). |
-| `chamber` | The star bit chamber: a unit sphere under this node's transform is the glass canopy's ellipsoid. The bits live inside it and outside the body, a cylinder of radius 31 mm about the `holster`-`muzzle` axis. |
+| `trigger` | The trigger's mesh, its origin at the pivot. Turn it about its own X to pull it. |
+| `chamber` | The star bit chamber: a unit sphere under this node's transform is the glass ball (31 mm radius). |
+| `chamber_floor` | A unit sphere under this node is the sphere (60 mm radius) whose underside is the dished floor. |
+| `chamber_in` | The feed port at the back of the floor; -Z is the way a refill arrives. |
+| `chamber_out` | The drain at the front of the floor; -Z is the way a shot leaves, down into the bore. |
+
+The bits live inside both spheres, `chamber` and `chamber_floor`: two distance tests per
+ball. The ports are 16 mm across, like the bore.
 
 `starbit_small.glb` is the pod-sized bit (24 triangles, 5 mm collision radius, white:
 tint each instance). The pod holds 60.

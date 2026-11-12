@@ -2488,21 +2488,27 @@ void beginFrame(const FrameInfo& frame) {
         sCullValid = false;  // the game culls with its own camera, which this is
     } else if (sVrMode && sDevFirstPerson && (r.camera().flags & PORT_GX_CAMERA_PLAYER)) {
         // First person (rough, for fun): life size (a game unit a
-        // centimetre), Mario's feet on the floor where you stood as it
-        // began, so your eyes are your own height above them; the world's up
+        // centimetre), Mario's feet on the real floor where you stood as it
+        // began, so your eyes are your own height above them (the floor from
+        // the runtime's STAGE space: the stage space's y = 0 is the head's
+        // height as the session began, and feet there put the eyes at
+        // Mario's feet; without one, kEyeHeight below that); the world's up
         // held as the up (a level horizon), its facing turned only by snap
         // turns; Mario left out of the eyes.  Jumps carry you with him.
         const gpu::CameraInfo& cam = r.camera();
         const float kUnit = 0.01f;           // metres a game unit
         const float kCentreToFeet = 70.0f;   // Mario's centre above his feet, game units
+        const float kEyeHeight = 1.6f;       // the head over the floor when the runtime has no floor, metres
         xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
         xm::Vec3 up{0, 1, 0};
+        float floorY = frame.floorKnown ? frame.floorY : -kEyeHeight;
         if (!fpWas) {
             xm::Vec3 f{cam.playerFront[0], 0.0f, cam.playerFront[2]};
             sFpForward = xm::length(f) > 1e-3f ? xm::normalize(f) : xm::Vec3{0, 0, -1};
-            sFpOrigin = {head.x, 0.0f, head.z};
-            port_log("vr: first person on");
+            sFpOrigin = {head.x, floorY, head.z};
+            port_log("vr: first person on: the head %.2f m over the %s floor", head.y - floorY, frame.floorKnown ? "real" : "assumed");
         }
+        sFpOrigin.y = floorY;  // (a recentre moves the stage space)
         sFirstPersonShown = true;
         gpu::setHidePlayer(true);
         xm::Vec3 feet = xm::Vec3{cam.player[0], cam.player[1], cam.player[2]} - up * kCentreToFeet;

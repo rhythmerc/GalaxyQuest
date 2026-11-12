@@ -380,9 +380,10 @@ into `platform/data/vr_camera.txt` in the repository.
 rendering, saved like the rest (`dev_*` lines).
 
 - **First person** (off; developer builds): a rough first-person view, for
-  fun: you are Mario, life size (a game unit a centimetre), his feet on the
-  floor where you stood as you switched it on, so you look out from your
-  own height; the horizon level; the stick goes where you look; the right
+  fun: you are Mario, life size (a game unit a centimetre), his feet on
+  your real floor (the headset's own floor level) where you stood as you
+  switched it on, so you look out from your own height, sitting or
+  standing; the horizon level; the stick goes where you look; the right
   stick's snap turns turn the world round you; A jumps, and you with him.
   The controllers, the laser and star bits work as usual; Mario himself is
   not drawn. A global switch only: never a place's.

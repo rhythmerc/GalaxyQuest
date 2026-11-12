@@ -30,6 +30,12 @@ struct FrameInfo {
     // SpaceWarp: the frame's motion vectors will be rendered (renderMotion),
     // so the eyes keep the scene's depth.
     bool motion;
+    // The real floor's height in stage space (metres; the runtime's STAGE
+    // space, located each frame), when the runtime knows it.  The stage
+    // space's origin is the head's position as the session began, not the
+    // floor.
+    bool floorKnown;
+    float floorY;
 };
 
 // Near and far planes of the eye projections, metres (the depth images

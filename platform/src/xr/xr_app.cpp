@@ -97,6 +97,9 @@ struct App {
     // updateAppSpace), and pitched by the view tilt (setTiltedAppSpace).
     XrSpace appSpace = XR_NULL_HANDLE;
     XrSpace localSpace = XR_NULL_HANDLE, viewSpace = XR_NULL_HANDLE;
+    // The runtime's STAGE space, if it has one: its origin is on the real
+    // floor (the first-person view's feet go there; FrameInfo::floorY).
+    XrSpace floorSpace = XR_NULL_HANDLE;
     bool facePlayerDue = false;  // a session began, or the player recentred the view: the app's space is set to the head's pose
     XrTime facePlayerAfter = 0;  // not before this time (when a recentring takes effect)
     // Where the head was and which way it faced (about the vertical) when
@@ -714,6 +717,20 @@ void initSession(App& a) {
     XR_CHECK(xrCreateReferenceSpace(a.session, &rs, &a.localSpace));
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
     XR_CHECK(xrCreateReferenceSpace(a.session, &rs, &a.viewSpace));
+    {
+        uint32_t n = 0;
+        xrEnumerateReferenceSpaces(a.session, 0, &n, nullptr);
+        std::vector<XrReferenceSpaceType> types(n);
+        if (n && XR_SUCCEEDED(xrEnumerateReferenceSpaces(a.session, n, &n, types.data()))) {
+            for (XrReferenceSpaceType t : types) {
+                if (t == XR_REFERENCE_SPACE_TYPE_STAGE) {
+                    rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
+                    if (XR_FAILED(xrCreateReferenceSpace(a.session, &rs, &a.floorSpace))) a.floorSpace = XR_NULL_HANDLE;
+                }
+            }
+        }
+        port_log("vr: the floor: %s", a.floorSpace ? "the runtime's STAGE space" : "not known (no STAGE space)");
+    }
 
     XrSessionActionSetsAttachInfo att{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     att.countActionSets = 1;
@@ -1692,6 +1709,18 @@ vr::FrameInfo frameInfo(const App& a, const XrView views[2], XrTime time) {
         frame.cullTanX = fmaxf(frame.cullTanX, tx);
         frame.cullTanY = fmaxf(frame.cullTanY, ty);
         frame.eyes[e] = eyeInfo(a, views[e], e);
+    }
+    // The floor: the head's height over it (in STAGE) taken from its height
+    // in the app's space.  (With a view tilt the app's up leans; the floor
+    // is then where it would be untilted.)
+    if (a.floorSpace) {
+        const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT;
+        XrSpaceLocation inFloor{XR_TYPE_SPACE_LOCATION}, inApp{XR_TYPE_SPACE_LOCATION};
+        if (XR_SUCCEEDED(xrLocateSpace(a.viewSpace, a.floorSpace, time, &inFloor)) && (inFloor.locationFlags & need) &&
+            XR_SUCCEEDED(xrLocateSpace(a.viewSpace, a.appSpace, time, &inApp)) && (inApp.locationFlags & need)) {
+            frame.floorKnown = true;
+            frame.floorY = inApp.pose.position.y - inFloor.pose.position.y;
+        }
     }
     return frame;
 }

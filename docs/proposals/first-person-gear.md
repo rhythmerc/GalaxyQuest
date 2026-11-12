@@ -37,7 +37,8 @@ one vacuums star bits in, the other shoots them.
   - **A scope on each device**: a small stub (about 24 mm long, 22 mm
     across) with a lens in the device's colour and a reticle aligned to
     the aim. No magnification. It must not hurt the silhouette or cover
-    the chamber: the collector's sits on the bell's top lip, the
+    the chamber: the collector's sits just behind the bell's top lip, its
+    brass base running down to hug the bell (not perched over it); the
     shooter's is clipped to the side of the nose nearer the face, ahead
     of the chamber and below its top, far enough out that its sight line
     passes beside the ball.
@@ -51,8 +52,10 @@ one vacuums star bits in, the other shoots them.
       every side, with a dished floor and two ports in it.
   - **The collector's grip** (sheet 6): a handle sized for a gloved hand
     (four 22 mm fingers below the barrel), with a trigger on its front: an
-    oval aqua button in a brass bezel, standing 6 mm out under the index
-    finger, like a Touch controller's grip button.
+    oval button in a darker shade of the grip's indigo, in a brass bezel,
+    standing 6 mm out under the index finger, like a Touch controller's
+    grip button.
+  - **The collector only pulls while its trigger is held.**
 - **Real star bits in the shooter's chamber**: loose, physically jiggling
   bits that match the game's count, not banded fill meshes. Bits shrink as
   they enter the collector and grow as they leave the shooter (see "Star
@@ -83,10 +86,12 @@ one vacuums star bits in, the other shoots them.
   pistol-style handle.
 - **Look:** a glowing intake ring at the mouth, and a soft "air" shimmer
   in its cone while it is pulling. A trigger button on the grip follows
-  the left index trigger (what it does is an open question below).
+  the left index trigger.
 - **Behaviour:**
-  - While drawn, it is a pointer: star bits it points at (within a cone)
-    are collected, as the original pointer's touch collects them.
+  - While drawn with its trigger held, it is a pointer: star bits it
+    points at (within a cone) are collected, as the original pointer's
+    touch collects them. With the trigger released it collects nothing:
+    the ring dims and the fan stops.
   - Collected bits visibly fly into the mouth: the game's own fly-to-
     pointer, ending at the nozzle.
   - The left stick still moves Mario, so the left hand holds the device and
@@ -298,10 +303,6 @@ The hips and back need a body position.
 
 ## Open questions
 
-- What does the collector's trigger do? Today the collector pulls
-  whatever it points at with no button. Options: it only pulls while the
-  trigger is held, or it always pulls and the trigger widens or
-  strengthens the cone.
 
 - With both devices holstered, does the right hand still point at the
   world (a finger laser) or only at menus?

@@ -23,7 +23,7 @@ MOUTH_X = -114.0                        # the front of the glow ring
 RING_X, RING_R = -107.5, 56.5           # the ring's section: its centre, 13 x 9 mm
 THROAT_X, THROAT_R = -40.0, 23.5
 FAN_X = -47.0
-SCOPE_C = Vector((-103.0, 0.0, 73.0))   # on the bell's top lip
+SCOPE_C = Vector((-92.0, 0.0, 73.0))    # just behind the lip, on a saddle that hugs the bell
 HANDLE_TOP = Vector((19.0, 0.0, -16.0))
 HANDLE_BOTTOM = Vector((33.0, 0.0, -121.0))
 GRIP_ORIGIN = Vector((27.0, 0.0, -70.0))
@@ -97,11 +97,11 @@ def build():
 
     parts.append(g.loft("bezel", [oval(-6, 15.5, 9.5), oval(1.0, 15.5, 9.5), oval(1.6, 15, 9), oval(1.6, 13.2, 7.2)],
                         "brass"))
-    button = g.loft("button", [oval(-2, 13, 7), oval(4, 13, 7), oval(5.6, 10.5, 5.2)], "aqua",
+    button = g.loft("button", [oval(-2, 13, 7), oval(4, 13, 7), oval(5.6, 10.5, 5.2)], "dark",
                     cap_end=tuple(face + fwd * 6.2))
     button["gear_node"] = "trigger"
     parts.append(button)
-    # Scope: a stub on the bell's top lip, on a short brass arm.
+    # Scope: a stub just behind the lip. Its brass base runs down and hugs the bell.
     sx0, sx1 = SCOPE_C.x - 11, SCOPE_C.x + 11
     place = lambda p: (p[0], p[1] + SCOPE_C.y, p[2] + SCOPE_C.z)  # noqa: E731
     parts.append(g.lathe("scope", [(sx0, 9), (sx0, 11), (sx1, 11), (sx1, 9), (sx0, 9)], "shell", segs=12, xform=place))
@@ -111,7 +111,20 @@ def build():
                          "grip", segs=12, xform=place))
     parts.append(g.disc("scope_lens_front", (sx0 + 1, SCOPE_C.y, SCOPE_C.z), 9.2, "aqua", "gear_glass", segs=12))
     parts.append(g.disc("scope_lens_rear", (sx1 - 1, SCOPE_C.y, SCOPE_C.z), 9.2, "glass", "gear_glass", segs=12))
-    parts.append(g.box("scope_arm", (14, 9, 8), Matrix.Translation((SCOPE_C.x, 0, 61.0)), "brass"))
+    def bell_r(x):   # the bell's outside radius at this X
+        for (xa, ra), (xb, rb) in zip(fine, fine[1:]):
+            if xb <= x <= xa:
+                return ra + (rb - ra) * (x - xa) / (xb - xa)
+        return fine[-1][1]
+
+    fine = cubic((-28, 25), (-55, 27), (-80, 37), (-104, 55), 40)
+    rings = []
+    for x in (-101.0, -96.0, -91.0, -86.0, -81.0):
+        r = bell_r(x) - 0.8
+        half = math.asin(16.0 / r)
+        ring = [(x, r * math.sin(half * k / 2), r * math.cos(half * k / 2)) for k in (-2, -1, 0, 1, 2)]
+        rings.append(ring + [(x, 7.0, SCOPE_C.z - 9.5), (x, -7.0, SCOPE_C.z - 9.5)])
+    parts.append(g.loft("scope_base", rings, "brass", cap_start="fan", cap_end="fan"))
 
     nodes = [
         g.empty("intake", (MOUTH_X, 0, 0), forward=(-1, 0, 0)),

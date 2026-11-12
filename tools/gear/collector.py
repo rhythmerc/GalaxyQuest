@@ -101,7 +101,7 @@ def build():
                     cap_end=tuple(face + fwd * 6.2))
     button["gear_node"] = "trigger"
     parts.append(button)
-    # Scope: a stub just behind the lip. Its brass base runs down and hugs the bell.
+    # Scope: a stub just behind the lip. Its base, in the bell's cream, runs down and hugs the bell.
     sx0, sx1 = SCOPE_C.x - 11, SCOPE_C.x + 11
     place = lambda p: (p[0], p[1] + SCOPE_C.y, p[2] + SCOPE_C.z)  # noqa: E731
     parts.append(g.lathe("scope", [(sx0, 9), (sx0, 11), (sx1, 11), (sx1, 9), (sx0, 9)], "shell", segs=12, xform=place))
@@ -124,7 +124,7 @@ def build():
         half = math.asin(16.0 / r)
         ring = [(x, r * math.sin(half * k / 2), r * math.cos(half * k / 2)) for k in (-2, -1, 0, 1, 2)]
         rings.append(ring + [(x, 7.0, SCOPE_C.z - 9.5), (x, -7.0, SCOPE_C.z - 9.5)])
-    parts.append(g.loft("scope_base", rings, "brass", cap_start="fan", cap_end="fan"))
+    parts.append(g.loft("scope_base", rings, "shell", cap_start="fan", cap_end="fan"))
 
     nodes = [
         g.empty("intake", (MOUTH_X, 0, 0), forward=(-1, 0, 0)),

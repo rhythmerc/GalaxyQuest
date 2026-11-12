@@ -38,7 +38,8 @@ one vacuums star bits in, the other shoots them.
     across) with a lens in the device's colour and a reticle aligned to
     the aim. No magnification. It must not hurt the silhouette or cover
     the chamber: the collector's sits just behind the bell's top lip, its
-    brass base running down to hug the bell (not perched over it); the
+    base, in the bell's cream, running down to hug the bell (not perched
+    over it); the
     shooter's is clipped to the side of the nose nearer the face, ahead
     of the chamber and below its top, far enough out that its sight line
     passes beside the ball.

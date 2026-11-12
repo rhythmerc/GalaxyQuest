@@ -34,6 +34,9 @@ one vacuums star bits in, the other shoots them.
     Mario's blue and red without matching them.
   - Materials: cream enamel shells, indigo rubber grips, brass bands.
   - Backpack: a rounded canister with one tall window.
+  - **A scope on each device**, its lens in the device's colour. The
+    collector's rides on the bell's top lip; the shooter's bridges the
+    chamber dome on two legs.
 - **Real star bits in the shooter's chamber**: loose, physically jiggling
   bits that match the game's count, not banded fill meshes. Bits shrink as
   they enter the collector and grow as they leave the shooter (see "Star
@@ -154,6 +157,7 @@ gear will share or extend):
   - `intake` (collector): the vacuum cone's origin and axis (-Z).
   - `chamber` (shooter): the dome's centre, its scale the inner radius;
     the engine simulates and draws the bits inside it.
+  - `scope_lens` (both devices): the lens's centre, looking along -Z.
   - `window_fill` (backpack): a node scaled 0..1 on Y for the fill level.
   - `holster`: on each device, the point that docks at the hip.
 - **Budget:** the frame is GPU-bound on Quest 3 (see TECHNICAL.md's perf
@@ -259,6 +263,11 @@ The hips and back need a body position.
 - The size tween on collected and fired bits.
 
 ## Open questions
+
+- What the scopes do: a tinted lens with a reticle aligned to the
+  device's aim (nearly free), or real magnification (a second scene pass,
+  on a GPU-bound frame; perhaps a small view only while the scope is at
+  the eye)? Proposed: the reticle first.
 
 - Pod capacity: 60 readable bits with the overflow in the pack, or every
   bit up to 999 as fine glitter?

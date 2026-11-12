@@ -34,9 +34,12 @@ one vacuums star bits in, the other shoots them.
     Mario's blue and red without matching them.
   - Materials: cream enamel shells, indigo rubber grips, brass bands.
   - Backpack: a rounded canister with one tall window.
-  - **A scope on each device**, its lens in the device's colour. The
-    collector's rides on the bell's top lip; the shooter's bridges the
-    chamber dome on two legs.
+  - **A scope on each device**: a small stub (about 24 mm long, 22 mm
+    across) with a lens in the device's colour and a reticle aligned to
+    the aim. No magnification. It must not hurt the silhouette or cover
+    the chamber: the collector's sits on the bell's top lip, the
+    shooter's is clipped to the side of the nose nearer the face, ahead
+    of the dome and below its top.
 - **Real star bits in the shooter's chamber**: loose, physically jiggling
   bits that match the game's count, not banded fill meshes. Bits shrink as
   they enter the collector and grow as they leave the shooter (see "Star
@@ -110,8 +113,9 @@ one vacuums star bits in, the other shoots them.
   how many there are), so replays are unaffected.
 - **Sizes:** the dome is about 35 mm in radius. About 60 bits of 11 mm
   fill it; all 999 would have to be about 4.5 mm each.
-- **Proposed (open):** the pod holds the first 60, one ball each. Past
-  that it stays full and the backpack's window shows the rest. A shot
+- **Decided:** the pod holds the first 60, one ball each. Past that it
+  stays full and the backpack's window shows the rest, which gives the
+  window a real meaning. A shot
   takes one ball out, and while the pack has spares another drops in from
   the tube.
 - **Size change:** a collected bit shrinks to pod size as it crosses the
@@ -264,13 +268,6 @@ The hips and back need a body position.
 
 ## Open questions
 
-- What the scopes do: a tinted lens with a reticle aligned to the
-  device's aim (nearly free), or real magnification (a second scene pass,
-  on a GPU-bound frame; perhaps a small view only while the scope is at
-  the eye)? Proposed: the reticle first.
-
-- Pod capacity: 60 readable bits with the overflow in the pack, or every
-  bit up to 999 as fine glitter?
 
 - With both devices holstered, does the right hand still point at the
   world (a finger laser) or only at menus?
